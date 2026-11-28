@@ -2,7 +2,10 @@
 
     host 127.0.0.1:8100 ──► edge ──► GET  /<service>/healthz | /metrics | /openapi.json
                                      GET  /customers/healthz | /metrics | /openapi.json
-                                     POST /gateway/actions/backoff | /gateway/actions/rate-cap
+                                     GET  /gateway/deploys
+                                     POST /gateway/actions/backoff | rate-cap | rollback | rollforward
+                                          | notify-async | rotate-credential | pool-size
+                                     POST /ledger/actions/disk-quota
                                      POST /<service>/actions/restart
                                      anything else: 404, logged
 
@@ -73,6 +76,13 @@ ALLOW: tuple[Allowed, ...] = (
     ),
     Allowed("POST", "gateway", "/actions/backoff", "gateway: turn retry backoff on or off"),
     Allowed("POST", "gateway", "/actions/rate-cap", "gateway: cap one key's rate"),
+    Allowed("GET", "gateway", "/deploys", "gateway: the deploy log, newest first"),
+    Allowed("POST", "gateway", "/actions/rollback", "gateway: roll back one deploy"),
+    Allowed("POST", "gateway", "/actions/rollforward", "gateway: apply a rolled-back deploy again"),
+    Allowed("POST", "gateway", "/actions/notify-async", "gateway: queue notifications or wait for them"),
+    Allowed("POST", "gateway", "/actions/rotate-credential", "gateway: take a new ledger credential or set one back"),
+    Allowed("POST", "gateway", "/actions/pool-size", "gateway: set the ledger connection pool's size"),
+    Allowed("POST", "ledger", "/actions/disk-quota", "ledger: set one shard's disk quota"),
     *(Allowed("POST", s, "/actions/restart", f"{s}: restart (no undo)") for s in SERVICES),
 )
 _INDEX = {(a.method, f"/{a.service}{a.path}"): a for a in ALLOW}

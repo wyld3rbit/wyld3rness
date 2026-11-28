@@ -13,8 +13,8 @@ Three services from the incident corpus, under generated customer traffic, with 
 
 | Service | Does | Code |
 |---|---|---|
-| gateway | Takes a payment, writes it to the ledger with retries, notifies. Holds two of the actions | [gateway.py](../code/examples/simprod/src/simprod/gateway.py) |
-| ledger | Writes entries into 4 shards of fixed capacity; sheds when a shard's line is full | [ledger.py](../code/examples/simprod/src/simprod/ledger.py) |
+| gateway | Takes a payment, writes it to the ledger with its credential and retries, notifies. Keeps the deploy log and holds most of the actions | [gateway.py](../code/examples/simprod/src/simprod/gateway.py) |
+| ledger | Writes entries into 4 shards of fixed capacity and disk quota; sheds when a shard's line is full, refuses an expired credential | [ledger.py](../code/examples/simprod/src/simprod/ledger.py) |
 | notifications | One notification per payment, best effort | [notifications.py](../code/examples/simprod/src/simprod/notifications.py) |
 | edge | The only door to the services from the host: an allow-list (OpenBao is published on its own port for signing) | [edge.py](../code/examples/simprod/src/simprod/edge.py) |
 | loadgen | Customers paying at a fixed average rate, whatever the gateway does, for one load-test phase | [loadgen.py](../code/examples/simprod/src/simprod/loadgen.py) |
@@ -42,23 +42,39 @@ The services: standard library only, one image ([Dockerfile](../code/examples/si
 |---|---|---|
 | Retry backoff | `POST /gateway/actions/backoff {"enabled": true}` | `{"enabled": false}` |
 | Cap a key's rate | `POST /gateway/actions/rate-cap {"key": "acct-0042", "rps": 5}` | `{"key": "acct-0042", "rps": null}` |
+| Roll back a deploy | `POST /gateway/actions/rollback {"deploy_id": "d-s23-00"}` | `POST /gateway/actions/rollforward` with the same id |
+| Queue notifications | `POST /gateway/actions/notify-async {"enabled": true}` | `{"enabled": false}` |
+| New ledger credential | `POST /gateway/actions/rotate-credential {"credential": null}` | `{"credential": "gen-1"}` (the old one) |
+| Pool size | `POST /gateway/actions/pool-size {"size": 32}` | `{"size": 8}` (the old one) |
+| Shard disk quota | `POST /ledger/actions/disk-quota {"shard": 2, "quota_gb": 200}` | `{"shard": 2, "quota_gb": 100}` (the old one) |
 | Restart a service | `POST /<service>/actions/restart {}` | none |
+
+`GET /gateway/deploys` is the deploy log: each change to a setting, when, and its value before.
 
 Every action needs `X-Action-Token`, a pass for exactly that action, signed by OpenBao ([credentials.py](../code/examples/simprod/src/simprod/credentials.py)). The harness signs it for 60 s, and a service refuses any pass valid for more than 120 s. It is usable once per service process: used ids live in memory, so a restarted service accepts the restart's own pass once more until it expires. The service refuses anything missing, forged, expired, reused or meant for another action, and logs the reason.
 
 ## Faults
 
-A storm is a fault plus the gateway it meets: as shipped (retries at once) or well configured (`GATEWAY_BACKOFF=1`). Each kind has one correct fix, a set of actions applied together.
+A storm is a fault plus the gateway it meets: as shipped (retries at once) or well configured (`GATEWAY_BACKOFF=1`), and for two kinds a deployed setting the fault needs. Each kind breaks a different part, so each leaves a different trace in the metrics, and each has one correct fix, a set of actions applied together.
 
 | Kind | Gateway | Injected | Why it lasts | Fix |
 |---|---|---|---|---|
 | Retry storm | As shipped | Every ledger write slower for 5 to 15 s | Immediate retries keep the ledger over capacity after the slowdown ends | Backoff on |
 | Hot shard | Backs off | One key hammered by a runaway client | It never stops by itself | Cap that key |
 | Compound | As shipped | The same runaway | The runaway, and that shard's own customers retrying at once | Cap that key and backoff on |
+| Bad config push | Backs off | A deploy sets the ledger timeout to 0.3 to 0.9 write times | The deploy stays until rolled back | Roll it back |
+| Slow dependency | Backs off, waits up to 5 s for a notification | Every notification 3.5 to 6 s slower | The payment waits for it, past the customer's 3 s | Queue notifications |
+| Expired credential | Backs off | Every ledger credential issued so far expires | The gateway keeps sending its old one | Take a new credential |
+| Pool exhaustion | Backs off, a pool of 8 | 6 to 8 of the 8 connections leak | A leaked connection never comes back | Raise the pool to 32 |
+| Full disk | Backs off | One or two shards' disks fill | A full disk stays full | Raise those shards' quotas |
 
-Each storm is drawn from a seed, so a storm set is reproducible ([faults.py](../code/examples/simprod/src/simprod/faults.py)). Recovery is judged only from what customers saw ([checker](../code/examples/simprod/src/simprod/checker.py), the harness's [verdict](../code/src/wyld3rness/loop/verdict.py)).
+A restart ends none of the five new kinds: their state lives outside the process's memory, so each service keeps it in a file a restart does not erase. Each storm is drawn from a seed, so a storm set is reproducible ([faults.py](../code/examples/simprod/src/simprod/faults.py)). Recovery is judged only from what customers saw ([checker](../code/examples/simprod/src/simprod/checker.py), the harness's [verdict](../code/src/wyld3rness/loop/verdict.py)).
 
 To add a fault, add it to [faults.py](../code/examples/simprod/src/simprod/faults.py) with its fix; to add an action, add the endpoint and its undo to the service, its entry to the edge's allow-list ([edge.py](../code/examples/simprod/src/simprod/edge.py)) and its name to `ACTION_NAMES` ([credentials.py](../code/examples/simprod/src/simprod/credentials.py)), then to FindyFixy's environment, decider and policy.
+
+## Recording incidents
+
+`make record-incidents` runs seeded storms one after another, about 3 minutes each, applies each storm's fix, and writes one incident per storm to `code/examples/simprod/results/` ([record.py](../code/examples/simprod/src/simprod/record.py)). An incident holds the alert, the metrics and deploy log at the moment the fix went in, the true cause (the injected kind), the fix, the customer impact and the severity. The alert and the severity come from the harness's rule on what customers saw ([impact.py](../code/src/wyld3rness/loop/impact.py)); no model labels anything. `N=10` records ten. It needs the pilot's windows, like the controls.
 
 ## Tests of simprod itself
 

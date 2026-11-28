@@ -90,8 +90,14 @@ services:
     environment:
       GATEWAY_TIMEOUT_MS: ${GATEWAY_TIMEOUT_MS:-500}
       GATEWAY_RETRIES: ${GATEWAY_RETRIES:-3}
-      # 0: retries fire at once, as shipped. A hot-shard storm deploys it at 1.
+      # 0: retries fire at once, as shipped. Every storm but a retry storm or a
+      # compound deploys it at 1 (src/simprod/faults.py).
       GATEWAY_BACKOFF: ${GATEWAY_BACKOFF:-0}
+      # How long a payment waits for its notification, and how many ledger
+      # connections the gateway may hold. A slow-dependency storm deploys a long
+      # wait, a pool storm a small pool.
+      GATEWAY_NOTIFY_TIMEOUT_MS: ${GATEWAY_NOTIFY_TIMEOUT_MS:-500}
+      GATEWAY_POOL: ${GATEWAY_POOL:-64}
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
     volumes:

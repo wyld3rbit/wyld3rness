@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
+from pathlib import Path
 import re
 import sys
 import threading
@@ -81,6 +82,41 @@ def log(service: str, event: str, **fields: Any) -> None:
     with _log_lock:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
+
+
+class StateFile:
+    """A service's fault state on the container's disk: it outlives a restart, not a recreate.
+
+    The restart action ends the process and Docker starts it again in the same
+    container, so a file there is still present; a fresh container (every storm
+    resets the services) starts without it. That is the line between what a
+    restart can fix (memory: queues, settings changed at run time) and what it
+    cannot (a full disk, an expired credential, a deploy, a slow upstream).
+    Written whole to a temporary file and renamed, so a crash never leaves half
+    a file.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> JSON:
+        """What was saved, or {} when nothing was."""
+        try:
+            loaded = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return loaded if isinstance(loaded, dict) else {}
+
+    def save(self, state: JSON) -> None:
+        """Replace what was saved."""
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state))
+        tmp.replace(self.path)
+
+
+def state_from_env() -> StateFile:
+    """The container's state file: SIMPROD_STATE, by default under /tmp."""
+    return StateFile(Path(os.environ.get("SIMPROD_STATE", "/tmp/simprod-state.json")))
 
 
 # ---- Metrics ------------------------------------------------------------------------

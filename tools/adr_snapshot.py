@@ -59,6 +59,7 @@ RECORDS: dict[int, int] = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6}
 # ADR pictures kept byte for byte, by ADR number (see the docstring). 1 to 4 were
 # drawn from the one-lane page; 5 is the in-app eval gate as first accepted.
 # 6 is frozen since Day 6 relabelled the Tracing box, which 6 shows as planned.
+# 7 is frozen since Day 7 gave each box its icon, which 7 was accepted without.
 FROZEN = {
     1: "87c495615b5f14a3bc67bd4e33907c444fa58057731744e89eb3813d680cfcfb",
     2: "244bb1d66ecb89649da913d5178a8554d80b5a0312fcb5112a2dfe24ecdd1f53",
@@ -66,6 +67,7 @@ FROZEN = {
     4: "a387d05a9fbd9564d59fd59e0b69c195ecf0aba4fd7cf7fa940b1f94523d2912",
     5: "ca6999cfd79e413a76eb39e5f30a89374aa9c7fe10e2ccd7e0b899f5aee639a2",
     6: "b9ab084af8717aa7c4e2c4c3e853d5daaea4525aacf476fdc855104b10ef5f42",
+    7: "73f7e611aa70d5153c9d0cf064caa962a119ad6c05f3537e61692be75089eae7",
 }
 
 # Planned nodes added to the page after a phase closed. They are drawn only from

@@ -158,6 +158,8 @@ def test_a_run_that_cannot_be_judged_runs_once_more_and_both_are_kept(monkeypatc
 
     monkeypatch.setattr(controls, "run_storm", fake_run)
     monkeypatch.setattr(controls, "CONTROLS_STORMS", 3)
+    monkeypatch.setattr(controls, "WAIT_S", 30)
+    monkeypatch.setattr(controls, "HOLD_S", 30)
     monkeypatch.setattr(controls.loadtest, "conditions", dict)
     monkeypatch.setattr(controls, "results_path", lambda name: tmp_path / "out.json")
     assert controls.controls() == 0
