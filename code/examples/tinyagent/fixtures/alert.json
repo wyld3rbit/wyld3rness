@@ -1,0 +1,11 @@
+{
+  "id": "THUMB-1",
+  "alert": "the thumbnail queue's oldest job is over 5 minutes old",
+  "metrics": {
+    "queue_depth": 4200,
+    "enqueue_per_s": 41,
+    "dequeue_per_s": 0,
+    "workers_alive": 0,
+    "storage_put_p99_ms": 38
+  }
+}

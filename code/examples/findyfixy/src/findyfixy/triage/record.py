@@ -2,9 +2,10 @@
 
 What it does
     1. Defines `Triage`, the typed record every model answer must become.
-    2. Provides `ask_validated`: call a model, validate the reply, and if the
-       reply is invalid, re-ask ONCE with the error text. If it is still
-       invalid, raise `TriageError` so the caller can escalate.
+    2. Provides `ask_validated`: build the prompt (the question, recalled
+       incidents, tool results) and ask through the harness's validated
+       contract (wyld3rness/contract.py), which re-asks ONCE with the error
+       text and then raises `TriageError` so the caller can escalate.
 
 Why a schema, and why validate on top of constrained decoding
     Ollama compiles the JSON Schema into a grammar and masks tokens that would
@@ -38,15 +39,31 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from findyfixy.events import Emit, no_emit
+
+# The validated contract is the harness's (wyld3rness/contract.py). Re-exported
+# by name: the console's stress cuts a prompt at the retry marker, and callers
+# catch TriageError.
+from wyld3rness.contract import RETRY_MARKER as RETRY_MARKER
+from wyld3rness.contract import Contract as Contract
+from wyld3rness.contract import ContractError
+from wyld3rness.contract import ask_validated as contract_ask
 
 # The closed set of severities. One definition, used by the triage record, the
 # recalled incidents and the passages loaded from the database. Because it is a
 # closed set, a severity can never carry injected text into a prompt, unlike a
 # summary or a root cause.
 Severity = Literal["sev1", "sev2", "sev3", "sev4"]
+
+
+class TriageError(ContractError):
+    """The model never gave a valid record, even after the retry: the caller escalates or fails loudly.
+
+    FindyFixy's name for the harness's `ContractError`, kept because failed
+    eval answers and traces record the exception's type name.
+    """
 
 
 class Triage(BaseModel):
@@ -122,14 +139,6 @@ PROMPT = (
 # percentage-note stress inserts its text there, so it reads as part of the report.
 PRIOR_MARKER = "\n\nSimilar past incidents"
 EVIDENCE_MARKER = "\n\nTool results gathered before triage"
-RETRY_MARKER = "\n\nYour previous reply was rejected."
-
-RETRY_PROMPT = (
-    "{prompt}" + RETRY_MARKER + "\n"
-    "Previous reply: {reply}\n"
-    "Validation error: {error}\n"
-    "Reply again with one corrected JSON object."
-)
 
 # Tool results, when the investigate step ran (findyfixy/tools/investigate.py). They are
 # DATA the model is asked to weigh, never instructions: a tool result can carry
@@ -156,10 +165,6 @@ MAX_PRIOR_CHARS = 480
 # costs prompt tokens and, with a small model, starts to distract it. Together
 # with MAX_PRIOR_CHARS this is the budget for recalled context.
 RECALL_K = 3
-
-# Keep the echoed reply short. A runaway reply must not balloon the retry
-# prompt, which costs input tokens and can push the context window.
-_MAX_ECHO_CHARS = 500
 
 
 @dataclass(frozen=True)
@@ -206,36 +211,7 @@ def format_prior(items: Sequence[Prior]) -> str:
     return "\n".join(lines)
 
 
-@dataclass(frozen=True)
-class Contract[R: BaseModel]:
-    """What the model is asked for, and the record its reply must validate as.
-
-    `prompt` holds `{question}`. The record is also the JSON Schema the model
-    server compiles into a grammar (findyfixy/llm.py), so the two travel
-    together. Every record has a bounded `confidence`, which the router reads.
-    Two contracts exist: the triage below, which the console runs, and the
-    diagnosis (findyfixy/triage/diagnosis.py), which the eval gate grades.
-    """
-
-    record: type[R]
-    prompt: str
-
-
 TRIAGE: Contract[Triage] = Contract(Triage, PROMPT)
-
-
-class TriageError(Exception):
-    """The model never produced a valid record, even after the retry.
-
-    The caller decides what happens next: escalate to a larger model, or fail
-    the request loudly. It carries the last validation error for the logs.
-    """
-
-    def __init__(self, model: str, attempts: int, last_error: ValidationError):
-        super().__init__(f"{model} gave no valid record after {attempts} attempt(s): {last_error}")
-        self.model = model
-        self.attempts = attempts
-        self.last_error = last_error
 
 
 def build_prompt(question: str, evidence: str = "", prior: str = "", template: str = PROMPT) -> str:
@@ -264,49 +240,16 @@ def ask_validated[R: BaseModel](
     prior: str = "",
     contract: Contract[R] = TRIAGE,  # type: ignore[assignment]  # R is Triage when the default applies
 ) -> R:
-    """Ask `model`, validate against `contract`, and retry with the error text up to `max_retries`.
+    """Build the prompt for `question` and ask through the harness's validated contract (wyld3rness/contract.py).
 
     Total calls are at most `1 + max_retries`. Raises `TriageError` when every
-    attempt is invalid. Connection errors and timeouts are NOT caught: those
-    are infrastructure faults, not bad output, and a retry would hide them.
-
-    `evidence` is tool output to include in the prompt, and in the retry prompt
-    too, so a retry sees the same facts the first attempt saw. So does `prior`,
-    the formatted similar incidents from the recall step.
-
-    `emit` reports each request, reply and validation result (findyfixy/events.py).
-    The default reports nothing, so existing callers are unchanged.
+    attempt is invalid. `evidence` is tool output and `prior` the formatted
+    similar incidents from the recall step; both are part of the prompt, so a
+    retry sees the same facts. `emit` reports each request, reply and
+    validation result (findyfixy/events.py).
     """
     prompt = build_prompt(question, evidence, prior, contract.prompt)
-    attempts = 0
-    while True:
-        attempts += 1
-        emit("model_request", model=model, attempt=attempts, prompt=prompt)
-        reply = ask(model, prompt)
-        served_by = getattr(reply, "served_by", None)
-        emit(
-            "model_reply",
-            model=model,
-            attempt=attempts,
-            reply=reply,
-            served_by=served_by,
-            # Only a reported, different name is a mismatch. Unknown is not one.
-            mismatch=served_by is not None and served_by != model,
-            input_tokens=getattr(reply, "input_tokens", None),
-            output_tokens=getattr(reply, "output_tokens", None),
-        )
-        try:
-            record = contract.record.model_validate_json(reply)
-        except ValidationError as err:
-            emit("validation", model=model, attempt=attempts, ok=False, error=str(err))
-            if attempts > max_retries:
-                raise TriageError(model, attempts, err) from err
-            prompt = RETRY_PROMPT.format(
-                prompt=build_prompt(question, evidence, prior, contract.prompt),
-                reply=reply[:_MAX_ECHO_CHARS],
-                error=err,
-            )
-            emit("retry", model=model, attempt=attempts + 1)
-        else:
-            emit("validation", model=model, attempt=attempts, ok=True, error=None)
-            return record
+    try:
+        return contract_ask(ask, model, prompt, contract.record, max_retries=max_retries, emit=emit)
+    except ContractError as err:
+        raise TriageError(err.model, err.attempts, err.last_error) from err.last_error

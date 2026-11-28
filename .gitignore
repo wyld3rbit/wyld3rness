@@ -67,3 +67,6 @@ CLAUDE.md
 
 # Load-test and control results from the simulated production (code/examples/simprod)
 /code/examples/simprod/results/
+
+# The harness built and installed alone, with the tiny agent (make harness-install)
+.harness-install/

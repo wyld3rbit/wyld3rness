@@ -1,0 +1,17 @@
+[project]
+name = "tinyagent"
+version = "0.1.0"
+description = "The smallest agent on the wyld3rness harness: one typed model call and one note, every step in the event log"
+license = "Apache-2.0"
+requires-python = ">=3.13,<3.14"
+# The harness and nothing else: no LangGraph, no database driver, no FindyFixy.
+# `make harness-install` installs it beside the harness's built wheel in a fresh
+# environment, outside the workspace, to show that the harness stands alone.
+dependencies = ["wyld3rness"]
+
+[project.scripts]
+tinyagent = "tinyagent.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14"]
+build-backend = "uv_build"

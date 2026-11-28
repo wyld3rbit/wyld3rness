@@ -98,13 +98,13 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 "examples/findyfixy/src/findyfixy/evals/queries.py" = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["wyld3rness", "findyfixy", "simprod"]
+known-first-party = ["wyld3rness", "findyfixy", "simprod", "tinyagent"]
 # `import x` and `from x import y` sorted together by module name, as the code already is.
 force-sort-within-sections = true
 
 [tool.mypy]
 python_version = "3.13"
-files = ["src", "examples/findyfixy/src", "examples/simprod/src"]
+files = ["src", "examples/findyfixy/src", "examples/simprod/src", "examples/tinyagent/src"]
 warn_unused_ignores = true
 warn_redundant_casts = true
 check_untyped_defs = true
