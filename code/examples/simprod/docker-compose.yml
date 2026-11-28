@@ -97,7 +97,7 @@ services:
       # connections the gateway may hold. A slow-dependency storm deploys a long
       # wait, a pool storm a small pool.
       GATEWAY_NOTIFY_TIMEOUT_MS: ${GATEWAY_NOTIFY_TIMEOUT_MS:-500}
-      GATEWAY_POOL: ${GATEWAY_POOL:-64}
+      GATEWAY_POOL: ${GATEWAY_POOL:-1024}
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
     volumes:

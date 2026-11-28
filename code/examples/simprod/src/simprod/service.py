@@ -314,6 +314,10 @@ class Service:
         self.routes = {(r.method, r.path): r for r in [*builtin, *routes]}
         self.metrics.counter("http_requests_total", "Requests served, by route and status")
         self.metrics.histogram("http_request_duration_ms", "Time to serve a request, by route")
+        self.metrics.counter(
+            "http_client_gone_total",
+            "Connections the caller closed before the answer: work done for a caller that gave up",
+        )
 
     def openapi(self) -> JSON:
         """The OpenAPI 3.1 spec, generated from the route table."""
@@ -433,6 +437,14 @@ def _handler_for(service: Service) -> type[BaseHTTPRequestHandler]:
             """Serve a POST through the service's dispatch."""
             self._serve()
 
+        def handle_one_request(self) -> None:
+            """One request; a client that closed its connection is counted, not printed as a traceback."""
+            try:
+                super().handle_one_request()
+            except (BrokenPipeError, ConnectionResetError):
+                service.metrics.inc("http_client_gone_total")
+                self.close_connection = True
+
         def _serve(self) -> None:
             """Read the body, dispatch, write the response; a client that hung up is not an error."""
             length = int(self.headers.get("Content-Length") or 0)
@@ -448,6 +460,7 @@ def _handler_for(service: Service) -> type[BaseHTTPRequestHandler]:
                 self.wfile.write(data)
             except (BrokenPipeError, ConnectionResetError):
                 # The client gave up (a gateway timeout): the work was done for nobody.
+                service.metrics.inc("http_client_gone_total")
                 self.close_connection = True
 
         def log_message(self, format: str, *args: Any) -> None:

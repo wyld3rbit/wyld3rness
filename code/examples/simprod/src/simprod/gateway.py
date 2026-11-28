@@ -84,6 +84,12 @@ BACKOFF_BASE_S = 0.05
 BACKOFF_CAP_S = 1.0
 BUDGET_RATIO = 0.1  # retries earned per request
 BUDGET_MAX = 10.0  # retries that can be saved up for a burst
+# The pool as shipped is effectively unbounded: more connections than the gateway's
+# threads could ever hold. A small pool is a bulkhead, and a bulkhead is itself a
+# defence against a retry storm: with 64 connections, at most 64 writes wait on the
+# ledger, its queues drain once the slowdown ends, and the storm ends by itself
+# (measured in the pilot of fault version 3). Only the pool storm deploys a small one.
+UNBOUNDED_POOL = 1024
 NOTIFY_QUEUE = 1000  # queued notifications waiting to be sent; beyond it one is dropped and counted
 CREDENTIAL_TIMEOUT_S = 2.0
 TOP_WINDOW_S = 10  # the top-keys gauge covers the last this many seconds
@@ -255,7 +261,7 @@ class Gateway:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         rng: random.Random | None = None,
-        pool_size: int = 64,
+        pool_size: int = UNBOUNDED_POOL,
         wall: Callable[[], float] = time.time,
         state: StateFile | None = None,
     ) -> None:
@@ -722,7 +728,7 @@ def main() -> None:
         backoff=env_flag("GATEWAY_BACKOFF"),
         notify_timeout_s=env_float("GATEWAY_NOTIFY_TIMEOUT_MS", 500) / 1000,
     )
-    pool = int(env_float("GATEWAY_POOL", 64))
+    pool = int(env_float("GATEWAY_POOL", UNBOUNDED_POOL))
     gw = Gateway(ledger.call, notify.call, policy, Metrics(), pool_size=pool, state=state_from_env())
     log(
         NAME,

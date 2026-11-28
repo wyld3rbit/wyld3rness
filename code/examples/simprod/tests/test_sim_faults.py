@@ -60,7 +60,7 @@ def test_each_storm_deploys_the_gateway_its_fault_needs() -> None:
     assert by["config_push"].gateway_env == {
         "GATEWAY_BACKOFF": "1",
         "GATEWAY_NOTIFY_TIMEOUT_MS": "500",
-        "GATEWAY_POOL": "64",
+        "GATEWAY_POOL": "1024",
     }
 
 

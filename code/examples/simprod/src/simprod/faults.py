@@ -95,6 +95,7 @@ import random
 import sys
 from typing import Literal
 
+from simprod.gateway import UNBOUNDED_POOL
 from simprod.loadgen import KEYS
 from simprod.service import Upstream
 
@@ -164,7 +165,7 @@ class Storm:
         return {
             "GATEWAY_BACKOFF": "1" if self.gateway_backoff else "0",
             "GATEWAY_NOTIFY_TIMEOUT_MS": str(SLOW_NOTIFY_TIMEOUT_MS if self.kind == "slow_dependency" else 500),
-            "GATEWAY_POOL": str(DEPLOYED_POOL if self.kind == "pool_exhaustion" else 64),
+            "GATEWAY_POOL": str(DEPLOYED_POOL if self.kind == "pool_exhaustion" else UNBOUNDED_POOL),
         }
 
     def fix(self, rate: float) -> list[Action]:

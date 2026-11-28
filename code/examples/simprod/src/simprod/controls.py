@@ -78,10 +78,10 @@ PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 2 * len(KINDS), 90  # 2 of each k
 CONTROLS_SEED, CONTROLS_STORMS = 11, 3 * len(KINDS)  # 3 of each kind
 # Set from the pilot before the controls run, as twice the slowest scripted
 # recovery and twice the longest good stretch nobody fixed (see the docstring).
-# None until the pilot of fault version 3 has run: `make controls` and
-# `make record-incidents` refuse. Version 2's pilot gave WAIT 30 and HOLD 30.
-WAIT_S: int | None = None
-HOLD_S: int | None = None
+# The pilot of fault version 3 (8 kinds, 16 storms): scripted recovery 4.9 to
+# 9.9 s after acting, no good second under nobody. Version 2's gave WAIT 30 and HOLD 30.
+WAIT_S: int | None = 20
+HOLD_S: int | None = 30
 MAX_GAP_S = 2.5  # longest allowed time between two scrapes after the fault: one fast-failing scrape at most
 # Every compose setting the storm arithmetic rests on (faults.py), pinned so a value
 # exported in the shell cannot change the storms. The compose defaults match (tests check).
