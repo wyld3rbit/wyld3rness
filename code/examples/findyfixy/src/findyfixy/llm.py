@@ -12,6 +12,7 @@ Nothing runs at import time except importing the client library.
 from typing import Any
 
 from langchain_ollama import ChatOllama
+from pydantic import BaseModel
 
 from findyfixy.triage.record import Reply, Triage
 
@@ -48,7 +49,7 @@ def answer_options() -> dict[str, Any]:
     }
 
 
-def ollama_ask(model: str, prompt: str) -> str:
+def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage) -> str:
     """The real `ask`: call one Ollama model and return its raw reply text.
 
     `format=<JSON Schema>` turns on constrained decoding: Ollama masks tokens
@@ -67,7 +68,7 @@ def ollama_ask(model: str, prompt: str) -> str:
     Fails when: Ollama is not running (connection error), the model is not
     pulled (404), or the server stalls past the timeout. Nothing here retries.
     """
-    llm = ChatOllama(model=model, format=Triage.model_json_schema(), **answer_options())
+    llm = ChatOllama(model=model, format=schema.model_json_schema(), **answer_options())
     return reply_from(llm.invoke(prompt))
 
 
