@@ -69,6 +69,24 @@ undone and leaves the cause (immediate retries) in place. It cannot end a
 runaway, whose cause is outside the ledger. A gateway restart returns it to its
 deployed settings.
 
+Partial degradation (version 4). Every storm above fails more than a tenth
+of customers' payments, so none is ever SEV3 (the harness's severity rule,
+wyld3rness/loop/impact.py), yet most real incidents are small, with faint
+signals. A partial slow dependency keeps the kind, the cause and the fix and
+injects the latency into a random 6% to 9% of notification calls instead of
+all of them, as when one of a provider's backends is slow: those payments
+wait past the customer's 3 s and fail, so the error rate is about the share.
+It still fails more than the alert's 5% and stays broken until its fix.
+
+Only this kind has a partial draw. A lower-intensity hot shard (a runaway of
+0.3 R instead of 0.5 R) still failed 17% in the pilot: a shard just over
+capacity keeps a full queue, writes time out at the gateway while the ledger
+still serves them, so the error rate is far above the overload's share. A
+retry storm is metastable (it takes the shard down or ends), and a leak, a
+credential or a disk breaks in whole connections, credentials or shards.
+`storms(..., partial=True)` draws it; the default draws are unchanged from
+version 3.
+
 Storms are drawn from a seed, so a storm set is reproducible and a held-out set
 (step 6) is a different seed never used in tuning. FAULTS_VERSION changes when
 any formula or kind below changes, and every result records it. Version 1 had
@@ -99,7 +117,7 @@ from simprod.gateway import UNBOUNDED_POOL
 from simprod.loadgen import KEYS
 from simprod.service import Upstream
 
-FAULTS_VERSION = 3
+FAULTS_VERSION = 4
 HOT_SHARD_SECONDS = 3600.0  # longer than any storm: the runaway does not stop by itself
 LASTING_S = HOT_SHARD_SECONDS  # a fault that does not end by itself
 Kind = Literal[
@@ -126,6 +144,7 @@ DEPLOYED_POOL, FIXED_POOL = 8, 32  # pool exhaustion: the small pool deployed, a
 SLOW_NOTIFY_TIMEOUT_MS = 5000  # slow dependency: how long the gateway is deployed to wait for a notification
 FIRST_CREDENTIAL = "gen-1"  # the credential the gateway starts with; setting it back undoes a rotation
 QUOTA_GB, FIXED_QUOTA_GB = 100.0, 200.0  # disk full: each shard's quota as deployed, and the raised one
+PARTIAL_KINDS: tuple[Kind, ...] = ("slow_dependency",)  # the kinds with a partial draw (docstring)
 Action = tuple[str, dict[str, object]]  # (path on the edge, body)
 
 BACKOFF_ON: Action = ("/gateway/actions/backoff", {"enabled": True})
@@ -153,6 +172,7 @@ class Storm:
     deploy_id: str = ""  # config push: the bad deploy's id in the deploy log
     connections: int = 0  # pool exhaustion: connections leaked
     shards: tuple[int, ...] = ()  # disk full: the shards whose disks fill
+    share: float = 1.0  # slow dependency: the share of notifications slowed
 
     @property
     def gateway_backoff(self) -> bool:
@@ -228,14 +248,19 @@ def cap_rps(rate: float) -> float:
     return round(rate / 20, 2)
 
 
-def storms(n: int, rate: float, seed: int, kinds: tuple[Kind, ...] = KINDS) -> list[Storm]:
+def storms(n: int, rate: float, seed: int, kinds: tuple[Kind, ...] = KINDS, partial: bool = False) -> list[Storm]:
     """`n` storms, `kinds` in turn, parameters drawn from `seed`. Pure.
+
+    `partial` draws the partial degradation of the kinds in PARTIAL_KINDS (the
+    module docstring) and refuses any other kind.
 
     Every storm draws the same values from the generator whatever its kind, so
     the decoy, the runaway key and the storm's seed at each position do not
     depend on `kinds`. Which kind a position gets does, so a change to KINDS
     changes the storm set, and FAULTS_VERSION changes with it.
     """
+    if partial and not set(kinds) <= set(PARTIAL_KINDS):
+        raise ValueError(f"only {PARTIAL_KINDS} have a partial draw, not {sorted(set(kinds) - set(PARTIAL_KINDS))}")
     rng = random.Random(seed)
     service_ms = 2000 / rate
     out = []
@@ -254,7 +279,8 @@ def storms(n: int, rate: float, seed: int, kinds: tuple[Kind, ...] = KINDS) -> l
             # 0.3 to 0.9 service times: every write takes longer than the timeout allows
             s = Storm(sid, kind, sseed, decoy, timeout_ms=round((0.3 + 0.6 * u1) * service_ms, 1), deploy_id=f"d-{sid}")
         elif kind == "slow_dependency":
-            s = Storm(sid, kind, sseed, decoy, extra_ms=round(3500 + 2500 * u1))  # past the 3 s customer timeout
+            share = round(0.06 + 0.03 * u2, 3) if partial else 1.0
+            s = Storm(sid, kind, sseed, decoy, extra_ms=round(3500 + 2500 * u1), share=share)  # past the 3 s timeout
         elif kind == "expired_credential":
             s = Storm(sid, kind, sseed, decoy)
         elif kind == "pool_exhaustion":
@@ -287,7 +313,8 @@ def injection(storm: Storm) -> list[tuple[str, dict[str, object]]]:
     if k == "config_push":
         return [("gateway", {"kind": "config_push", "deploy_id": storm.deploy_id, "timeout_ms": storm.timeout_ms})]
     if k == "slow_dependency":
-        return [("notifications", {"kind": "slowdown", "extra_ms": storm.extra_ms, "seconds": LASTING_S})]
+        body = {"kind": "slowdown", "extra_ms": storm.extra_ms, "seconds": LASTING_S, "share": storm.share}
+        return [("notifications", body)]
     if k == "expired_credential":
         return [("ledger", {"kind": "credential_expiry"})]
     if k == "pool_exhaustion":

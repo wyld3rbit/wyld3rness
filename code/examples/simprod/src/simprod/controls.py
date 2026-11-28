@@ -58,7 +58,7 @@ import urllib.request
 from simprod import loadtest, vault
 from simprod.checker import Scraper, late_share, max_gap
 from simprod.credentials import HEADER
-from simprod.faults import FAULTS_VERSION, KINDS, Storm, storms
+from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
 from wyld3rness.loop.verdict import (
     Second,
     customer_minutes,
@@ -430,17 +430,23 @@ def line(r: JSON) -> str:
     )
 
 
-def pilot() -> int:
-    """Pilot storms, nobody and scripted, with a long window; prints and saves WAIT and HOLD."""
+def pilot(partial: bool = False) -> int:
+    """Pilot storms, nobody and scripted, with a long window; prints and saves WAIT and HOLD.
+
+    `partial` pilots the partial draws instead, two of each kind in PARTIAL_KINDS:
+    the windows must hold for them too before partial incidents are recorded.
+    """
+    kinds = PARTIAL_KINDS if partial else KINDS
     report: JSON = {
         "started_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "rate": RATE,
         "seed": PILOT_SEED,
+        "partial": partial,
         "conditions": loadtest.conditions(),
         "runs": [],
     }
-    out = results_path("pilot")
-    for storm in storms(PILOT_STORMS, RATE, PILOT_SEED):
+    out = results_path("pilot-partial" if partial else "pilot")
+    for storm in storms(2 * len(kinds), RATE, PILOT_SEED, kinds, partial):
         for arm in ("nobody", "scripted"):
             r = run_storm(storm, arm, RATE, wait_s=PILOT_OBSERVE_S - 10, hold_s=10)
             report["runs"].append(r)
@@ -521,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     """`pilot` or `run`."""
     parser = argparse.ArgumentParser(prog="simprod-controls", description=__doc__.splitlines()[0])
     parser.add_argument("cmd", choices=["pilot", "run"])
+    parser.add_argument("--partial", action="store_true", help="pilot the partial draws (faults.py)")
     args = parser.parse_args(argv)
     if args.cmd == "run" and (WAIT_S is None or HOLD_S is None):
         return controls()  # refuses with its message before anything is started or restored
@@ -530,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"the vault is not ready ({exc}): run `make sim-up`", file=sys.stderr)
         return 2
     try:
-        return pilot() if args.cmd == "pilot" else controls()
+        return pilot(args.partial) if args.cmd == "pilot" else controls()
     finally:
         try:
             loadtest.compose("--profile", "storm", "stop", "customers")  # no load left running afterwards

@@ -42,13 +42,17 @@ from typing import Any
 import urllib.request
 
 from simprod import controls, loadtest, vault
-from simprod.faults import FAULTS_VERSION, Storm, storms
+from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
 from wyld3rness.loop.impact import ALERT_BURN, IMPACT_VERSION, SEV1_SHARE, SEV2_SHARE, alert_at, impact
 from wyld3rness.loop.verdict import Second
 
 JSON = dict[str, Any]
 RECORD_SEED = 23  # fresh: never used by the pilot (3) or the controls (11)
 RECORD_STORMS = 100
+RECORD_PARTIAL_SEED, RECORD_PARTIAL_STORMS = (
+    29,
+    13,
+)  # the partial draws (faults.py): fresh seed, as many as a kind gets in 100
 SERVICES = ("gateway", "ledger", "notifications", "customers")
 _SAMPLE = re.compile(r"^([a-z_][a-z0-9_]*)(\{[^}]*\})?\s+(\S+)$")
 
@@ -143,8 +147,8 @@ def record_one(storm: Storm, wait_s: int, hold_s: int) -> JSON:
     return incident(storm, live.record, signals)
 
 
-def record(n: int, seed: int) -> int:
-    """Record `n` incidents from seed `seed`; saves after every storm."""
+def record(n: int, seed: int, partial: bool = False) -> int:
+    """Record `n` incidents from seed `seed`, of the partial draws if `partial`; saves after every storm."""
     if controls.WAIT_S is None or controls.HOLD_S is None:
         print("WAIT_S and HOLD_S are not set: run `make controls-pilot` and record them first", file=sys.stderr)
         return 2
@@ -152,14 +156,15 @@ def record(n: int, seed: int) -> int:
         "started_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "rate": controls.RATE,
         "seed": seed,
+        "partial": partial,
         "wait_s": controls.WAIT_S,
         "hold_s": controls.HOLD_S,
         "conditions": loadtest.conditions(),
         "incidents": [],
     }
-    out = controls.results_path("incidents")
+    out = controls.results_path("incidents-partial" if partial else "incidents")
     report["not_judged_first"] = []  # first tries that could not be judged, kept
-    for storm in storms(n, controls.RATE, seed):
+    for storm in storms(n, controls.RATE, seed, PARTIAL_KINDS if partial else KINDS, partial):
         inc = record_one(storm, controls.WAIT_S, controls.HOLD_S)
         if not inc["recorded"] and inc["reason"].startswith("could not be judged"):
             report["not_judged_first"].append(inc)
@@ -176,20 +181,23 @@ def record(n: int, seed: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`simprod-record [--n N] [--seed S]`."""
+    """`simprod-record [--partial] [--n N] [--seed S]`."""
     parser = argparse.ArgumentParser(prog="simprod-record", description=__doc__.splitlines()[0])
-    parser.add_argument("--n", type=int, default=RECORD_STORMS)
-    parser.add_argument("--seed", type=int, default=RECORD_SEED)
+    parser.add_argument("--partial", action="store_true", help="the partial draws (faults.py), seed 29, 13 storms")
+    parser.add_argument("--n", type=int)
+    parser.add_argument("--seed", type=int)
     args = parser.parse_args(argv)
+    n = args.n if args.n is not None else (RECORD_PARTIAL_STORMS if args.partial else RECORD_STORMS)
+    seed = args.seed if args.seed is not None else (RECORD_PARTIAL_SEED if args.partial else RECORD_SEED)
     if controls.WAIT_S is None or controls.HOLD_S is None:
-        return record(args.n, args.seed)  # refuses with its message before anything is started or restored
+        return record(n, seed, args.partial)  # refuses with its message before anything is started or restored
     try:
         vault.check()
     except Exception as exc:
         print(f"the vault is not ready ({exc}): run `make sim-up`", file=sys.stderr)
         return 2
     try:
-        return record(args.n, args.seed)
+        return record(n, seed, args.partial)
     finally:
         try:
             loadtest.compose("--profile", "storm", "stop", "customers")

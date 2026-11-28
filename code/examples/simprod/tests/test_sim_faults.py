@@ -8,6 +8,7 @@ from simprod.faults import (
     DEPLOYED_POOL,
     FAULTS_VERSION,
     KINDS,
+    PARTIAL_KINDS,
     Admins,
     Storm,
     cap,
@@ -138,3 +139,20 @@ def test_a_storm_round_trips_through_json(capsys, monkeypatch) -> None:
     out = json.loads(capsys.readouterr().out)
     assert out["injected"] == json.loads(json.dumps(asdict(storm))) and out["faults_version"] == FAULTS_VERSION
     assert len(out["state"]) == 2  # one answer per full shard
+
+
+def test_a_partial_slow_dependency_slows_a_share_and_keeps_the_cause_and_the_fix() -> None:
+    partial = storms(10, 200, seed=5, kinds=PARTIAL_KINDS, partial=True)
+    full = storms(10, 200, seed=5, kinds=PARTIAL_KINDS)
+    for p, f in zip(partial, full, strict=True):
+        assert (p.kind, p.decoy, p.seed, p.extra_ms) == (f.kind, f.decoy, f.seed, f.extra_ms)
+        assert p.fix(200) == f.fix(200)
+        assert 0.06 <= p.share <= 0.09 and f.share == 1.0
+        assert injection(p)[0][1]["share"] == p.share
+
+
+def test_only_the_partial_kinds_have_a_partial_draw() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="partial draw"):
+        storms(8, 200, seed=5, partial=True)

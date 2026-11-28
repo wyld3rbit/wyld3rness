@@ -122,3 +122,17 @@ def test_main_refuses_before_touching_any_service(monkeypatch) -> None:
     monkeypatch.setattr(record.loadtest, "restore", lambda: touched.append("restore"))
     monkeypatch.setattr(record.vault, "check", lambda: touched.append("vault"))
     assert record.main([]) == 2 and touched == []
+
+
+def test_partial_recording_takes_its_own_seed_and_count(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(record.controls, "WAIT_S", None)
+    monkeypatch.setattr(record, "record", lambda n, seed, partial=False: calls.append((n, seed, partial)) or 2)
+    record.main(["--partial"])
+    record.main([])
+    record.main(["--partial", "--n", "4", "--seed", "0"])
+    assert calls == [
+        (record.RECORD_PARTIAL_STORMS, record.RECORD_PARTIAL_SEED, True),
+        (record.RECORD_STORMS, record.RECORD_SEED, False),
+        (4, 0, True),
+    ]

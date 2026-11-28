@@ -42,3 +42,27 @@ def test_a_restart_keeps_the_slowdown_until_its_end(tmp_path) -> None:
     wall[0] = 1061.0
     later = Notifications(0.0, Metrics(), clock=lambda: 9.0, state=state, wall=lambda: wall[0])
     assert later.delay_s() == 0.0
+
+
+def test_a_slowdown_on_a_share_hits_each_notification_with_that_chance() -> None:
+    import random
+
+    slept: list[float] = []
+    n = Notifications(0.0, Metrics(), sleep=slept.append, clock=lambda: 0.0, rng=random.Random(1))
+    n.set_fault(Request({"kind": "slowdown", "extra_ms": 4000, "seconds": 60, "share": 0.1}, {}))
+    for _ in range(2000):
+        n.notify(Request({"key": "acct-0001"}, {}))
+    assert 0.08 < sum(s == 4.0 for s in slept) / 2000 < 0.12 and set(slept) == {0.0, 4.0}
+    assert n.fault_state()["share"] == 0.1
+    assert n.set_fault(Request({"kind": "slowdown", "extra_ms": 1, "seconds": 1, "share": 0}, {})).status == 400
+    assert n.set_fault(Request({"kind": "slowdown", "extra_ms": 1, "seconds": 1, "share": 1.5}, {})).status == 400
+
+
+def test_a_restart_keeps_the_share_of_the_slowdown(tmp_path) -> None:
+    from simprod.service import StateFile
+
+    state = StateFile(tmp_path / "state.json")
+    n = Notifications(0.0, Metrics(), clock=lambda: 0.0, state=state, wall=lambda: 1000.0)
+    n.set_fault(Request({"kind": "slowdown", "extra_ms": 4000, "seconds": 60, "share": 0.07}, {}))
+    again = Notifications(0.0, Metrics(), clock=lambda: 0.0, state=state, wall=lambda: 1010.0)
+    assert again.share == 0.07 and again.delay_s() == 4.0

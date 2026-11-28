@@ -69,15 +69,16 @@ load-test:
 # (nobody, the scripted fix, a wrong fix undone) against their bars.
 # Need sim-up. Results in examples/simprod/results/.
 controls-pilot:
-	$(RUN) simprod-controls pilot
+	$(RUN) simprod-controls pilot $(if $(PARTIAL),--partial)
 
 controls:
 	$(RUN) simprod-controls run
 
 # record-incidents: one incident per seeded storm, every label computed by code
 # (docs/simprod.md). About 3 minutes a storm; N=100 by default. Needs the pilot's WAIT and HOLD.
+# PARTIAL=1 (on both targets) runs the partial draws instead: 13 storms that land under a tenth failed (SEV3).
 record-incidents:
-	$(RUN) simprod-record $(if $(N),--n $(N))
+	$(RUN) simprod-record $(if $(PARTIAL),--partial) $(if $(N),--n $(N))
 
 audit:
 	uv export --frozen --all-packages --format requirements-txt --no-emit-workspace -o .audit-req.txt > /dev/null
