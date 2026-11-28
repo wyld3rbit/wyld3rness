@@ -118,3 +118,35 @@ def test_counter_values_print_exactly_past_a_million() -> None:
     assert "big_total 1000001\n" in m.render()
     m.inc("big_total", by=0.5)
     assert "big_total 1000001.5\n" in m.render()
+
+
+def test_a_caller_that_hangs_up_is_counted_not_raised() -> None:
+    import socket
+    import struct
+    import threading
+    import time
+
+    from simprod.service import start
+
+    gone = threading.Event()
+
+    def slow(req: Request) -> Response:
+        gone.wait(5)  # answer only after the caller has reset its connection
+        time.sleep(0.1)
+        return Response(200, {"x": "y" * 100_000})  # larger than one send, so the write meets the reset
+
+    s = Service("demo", [Route("GET", "/slow", slow, "Slow")])
+    server = start(s, 0, "127.0.0.1")
+    try:
+        c = socket.create_connection(("127.0.0.1", server.server_address[1]))
+        c.sendall(b"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n")
+        time.sleep(0.1)
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # close with a reset
+        c.close()
+        gone.set()
+        deadline = time.monotonic() + 5
+        while s.metrics.value("http_client_gone_total") < 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert s.metrics.value("http_client_gone_total") == 1
+    finally:
+        server.shutdown()

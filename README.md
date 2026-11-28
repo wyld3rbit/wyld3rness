@@ -25,7 +25,7 @@ On-call where agents handle incidents end to end and people govern the system in
 
 | What happens in an incident | Who does it | Status |
 |---|---|---|
-| An alert starts the incident | code | planned |
+| An alert starts the incident | code | the alert rule built; incidents recorded from simprod's 8 fault kinds, first run pending |
 | Gather what is needed first: metrics, past incidents, recent deploys | code | recall of past incidents built; the rest planned |
 | Find the cause | model, one small step | triage built; judged on cause planned |
 | Choose a fix, as a typed action | model, one small step | planned |

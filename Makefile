@@ -12,7 +12,7 @@
 help:
 	@echo "First time:       make setup"
 	@echo "Start / stop:     make up   make down"
-	@echo "Simulated prod:   make sim-up   make sim-down   make load-test   make controls-pilot   make controls   (inspect on 127.0.0.1:8100)"
+	@echo "Simulated prod:   make sim-up   make sim-down   make load-test   make controls-pilot   make controls   make record-incidents   (inspect on 127.0.0.1:8100)"
 	@echo "Run the product:  make console   make triage   make ingest"
 	@echo "Measure / test:   make test   make test-harness   make lint   make eval-retrieval"
 	@echo "Answer quality:   make eval   make eval-gate   make eval-baseline   make eval-negative"
@@ -22,11 +22,11 @@ help:
 	@echo "Freeze baseline:  make eval-freeze REPORT=examples/findyfixy/reports/eval-<timestamp>.json"
 	@echo "Compare runs:     make eval-compare REPORT=examples/findyfixy/reports/eval-<timestamp>.json"
 	@echo "Trace backend:    make obs-secrets   make obs-up   make obs-down   make obs-prices   (Langfuse on 127.0.0.1:3000)"
-	@echo "Decision records:  make adr-snapshot   (redraw the diagram in each ADR)"
+	@echo "Decision records:  make adr-snapshot   (redraw the diagram in each ADR and each decision diagram)"
 	@echo "Before a commit:  make check   make audit"
 
 # Product targets: see code/Makefile for what each one runs.
-setup up down sim-up sim-down load-test controls-pilot controls console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
+setup up down sim-up sim-down load-test controls-pilot controls record-incidents console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
 	$(MAKE) -C code $@
 
 # Targets that take a value are forwarded explicitly, because the pattern rule
@@ -42,7 +42,8 @@ eval-compare:
 
 # One architecture picture per phase for the ADRs in docs/adr/, drawn from the live page.
 adr-snapshot:
-	python3 tools/adr_snapshot.py
+	$(UV_TOOLS) --offline --python 3.13 python tools/adr_snapshot.py
+	$(UV_TOOLS) --offline --python 3.13 python tools/diagram.py
 
 # check: the documentation drift check, the repository tools' tests and the
 # privacy scan of the tree.

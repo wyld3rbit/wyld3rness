@@ -246,7 +246,9 @@ class Sampler:
 def phase(name: str, rate: int, seconds: int, seed: int, ledger: Mapping[str, str]) -> JSON:
     """Recreate the services with these ledger settings, run the load, sample the VM. One phase."""
     env = {**PINNED, **ledger}
-    compose("up", "-d", "--wait", "--force-recreate", "ledger", "notifications", "gateway", env=env)
+    compose(
+        "up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", "ledger", "notifications", "gateway", env=env
+    )
     edge = compose("ps", "-q", "edge", capture=True).strip()
     if not edge:
         raise RuntimeError("the edge container is not running: run `make sim-up` first")
@@ -382,7 +384,7 @@ def _run(report: JSON, save: Callable[[], None]) -> None:
 def restore() -> None:
     """Put the services back on the compose defaults, so inspection afterwards sees the documented system."""
     try:
-        compose("up", "-d", "--wait", "--force-recreate", "ledger", "notifications", "gateway")
+        compose("up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", "ledger", "notifications", "gateway")
     except subprocess.CalledProcessError as exc:
         print(f"could not restore the default settings ({exc}): run `make sim-up`", file=sys.stderr)
 

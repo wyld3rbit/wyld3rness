@@ -6,6 +6,7 @@ Notable changes to wyld3rness and its example app. The format follows [Keep a Ch
 
 ### Harness
 
+- **Alert and severity rule.** `code/src/wyld3rness/loop/impact.py`: an incident starts when users fail five times faster than the SLO allows, and its severity is the share of user requests that failed (SEV1 over half, SEV2 over a tenth, SEV3 below), written down before any run.
 - **Eval gate.** Runs an app on golden cases with known answers. Labels such as severity are matched exactly, and a judge model scores faithfulness, response relevancy, context recall and action quality. Each run is compared with a frozen baseline, with seeded bootstrap intervals, and fails on a measured regression or a judge failure rate above its cap. A negative control can never become a baseline. ([ADR 0005](docs/adr/0005-gate-releases-on-measured-answer-quality.md))
 - **One interface for any app.** `SystemUnderTest` (`describe`, `answer`, `summarise`) separates the harness from the app. A test fails if the harness imports anything but the standard library, its declared dependencies and itself. ([ADR 0006](docs/adr/0006-eval-gate-as-harness-component-attested-in-ci.md))
 - **Attested CI gate.** A full, clean, passing run writes an attestation: the hash of every answer-affecting file, found from the eval's import closure plus declared data, lock and compose files. CI recomputes the hashes in its own job and fails a change no passing run covers. ([ADR 0006](docs/adr/0006-eval-gate-as-harness-component-attested-in-ci.md))
@@ -22,6 +23,7 @@ Notable changes to wyld3rness and its example app. The format follows [Keep a Ch
 
 ### Simulated production: simprod
 
+- **Eight fault kinds and a recorder.** Five kinds join the three: a bad config push, a slow dependency, an expired credential, pool exhaustion and a full disk, each with its fix, its undo and the deployed setting it needs; the gateway gains a deploy log, a connection pool, queued notifications and a rotatable ledger credential, the ledger credential checks and disk quotas. `make record-incidents` writes one incident per seeded storm with the alert, the signals, the deploys, the true cause, the fix, the impact and the severity. The pilot of the eight kinds set WAIT 20 s and HOLD 30 s. It also found that a small connection pool ends a retry storm by itself (a bulkhead caps the writes waiting on the ledger), so the gateway ships with an effectively unbounded pool and only the pool storm deploys a small one; a caller that hangs up is counted (`http_client_gone_total`) instead of logged. Fault version 4 adds a partial slow dependency (the latency injected into 6% to 9% of notification calls), so small, SEV3 incidents are recorded too (`PARTIAL=1`); a lower-intensity hot shard was tried and still failed 17%, so it was left out. The default draws are unchanged.
 - **simprod.** Three services under generated customer traffic, seeded faults that hurt them and typed actions that fix them, behind an allow-list edge, with a one-time signed pass per action from OpenBao. `make sim-up` starts it; `make load-test` and `make controls` test it. The harness gains the recovery rule, the action type and the pass it relies on (`code/src/wyld3rness/loop/`).
 
 ### Tooling and security
@@ -30,6 +32,7 @@ Notable changes to wyld3rness and its example app. The format follows [Keep a Ch
 - A privacy scanner in the pre-commit and pre-push hooks blocks personal data and secrets in files and commit metadata.
 - Ruff and mypy in the hooks and in CI. CI runs with a read-only token and no secrets, with actions pinned by commit.
 - `make check` covers documentation drift, the repository tools' tests and the privacy scan.
+- Decision diagrams are drawn from a spec by `tools/diagram.py` with the console page's icons; the page's boxes carry their icons again.
 - Every guide is in `docs/`, with the design and strategy in one document, `docs/design.md`. The root README is written for the user, `AGENTS.md` is for coding agents, and each package keeps a short README of its own.
 
 ### Known issues

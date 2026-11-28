@@ -8,6 +8,7 @@ The tests of the `wyld3rness` harness. They drive it with the fakes in `code/src
 - `code/tests/test_attest.py` tests the CI gate on temp trees, including a workspace with two source roots and the command line run alone with no site-packages.
 - `code/tests/test_runner.py`, `code/tests/test_metrics.py`, `code/tests/test_judge.py`, `code/tests/test_report.py`, `code/tests/test_stats.py`, `code/tests/test_provenance.py` and `code/tests/test_cli.py` cover the eval runner, the metrics and their judge, the report and baseline rules, the statistics, the run's provenance and the command line.
 - `code/tests/test_trace.py` tests the span tree and provider with an in-memory exporter, including that a hung or refusing backend does not slow the code that makes spans. `code/tests/test_eval_tracing.py` covers eval cases as traces with their scores.
+- `code/tests/test_verdict.py` and `code/tests/test_impact.py` test the loop's rules on synthetic user streams: when users count as recovered, when the alert fires, and the severity ladder at its edges. `code/tests/test_credential.py` tests the one-time pass.
 - `code/tests/test_prices.py` covers the price table parser and its sync to Langfuse, and `code/tests/test_langfuse_env.py` checks the Langfuse secrets writer against its compose file.
 
 ## FindyFixy's tests
@@ -21,3 +22,7 @@ The example app's tests, next to the behaviour they cover. They use fakes, so th
 - `code/examples/findyfixy/tests/test_page_truth.py` keeps the architecture page honest: each box's `data-code` must match the code (built means it exists, planned means it does not), and every event kind the code can emit must have a handler on the page.
 - `code/examples/findyfixy/tests/js/replay.js` plays events through the page's own script, for `code/examples/findyfixy/tests/test_page_lag.py` and `code/examples/findyfixy/tests/test_page_truth.py`.
 - `code/examples/findyfixy/tests/integration/` needs a live model and database, so `make test` leaves it out.
+
+## simprod's tests
+
+`code/examples/simprod/tests/` tests each service, every fault kind's injection, fix and undo, the edge's allow-list, the one-time pass, the recorder's labels, and the controls' bookkeeping, with fakes and services on loopback ports. The live checks are `make controls-pilot`, `make controls` and `make record-incidents` ([simprod](simprod.md)).

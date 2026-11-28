@@ -26,7 +26,8 @@ def stack():
     public, admin = ledger_mod.build(lg, exit=lambda code: None)
     servers = [start(public, 0, "127.0.0.1"), start(admin, 0, "127.0.0.1")]
     n = notify_mod.Notifications(0.0, Metrics())
-    servers.append(start(notify_mod.build(n, exit=lambda code: None), 0, "127.0.0.1"))
+    n_public, n_admin = notify_mod.build(n, exit=lambda code: None)
+    servers += [start(n_public, 0, "127.0.0.1"), start(n_admin, 0, "127.0.0.1")]
     ledger_port, notify_port = servers[0].server_address[1], servers[2].server_address[1]
     gw = gw_mod.Gateway(
         Upstream("127.0.0.1", ledger_port).call,
@@ -34,7 +35,8 @@ def stack():
         gw_mod.Policy(0.5, 3),
         Metrics(),
     )
-    servers.append(start(gw_mod.build(gw, exit=lambda code: None), 0, "127.0.0.1"))
+    gw_public, gw_admin = gw_mod.build(gw, exit=lambda code: None)
+    servers += [start(gw_admin, 0, "127.0.0.1"), start(gw_public, 0, "127.0.0.1")]
     gw_port = servers[-1].server_address[1]
     ups = {
         "gateway": Upstream("127.0.0.1", gw_port),

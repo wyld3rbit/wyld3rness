@@ -18,6 +18,7 @@ dependencies = ["wyld3rness"]
 simprod-loadtest = "simprod.loadtest:main"
 simprod-controls = "simprod.controls:main"
 simprod-vault = "simprod.vault:main"
+simprod-record = "simprod.record:main"
 
 [tool.uv.sources]
 wyld3rness = { workspace = true }

@@ -15,11 +15,16 @@ RUN apt-get update \
       libc6=2.41-12+deb13u5 \
       libc-bin=2.41-12+deb13u5 \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --no-create-home simprod
+ && useradd --system --uid 10001 --no-create-home simprod \
+ && mkdir -p /var/lib/simprod && chown simprod /var/lib/simprod
+# Fault state a restart must not erase (service.py StateFile): a volume, writable
+# under the read-only root, kept by a restart and renewed with each fresh container
+# (the storms reset with --renew-anon-volumes).
+VOLUME /var/lib/simprod
 
 # No bytecode files (the root filesystem is read-only at run time) and no
 # buffered output (a log line must reach `docker compose logs` when it is written).
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SIMPROD_STATE=/var/lib/simprod/state.json
 
 WORKDIR /app
 COPY src/simprod /app/simprod
