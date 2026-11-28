@@ -114,6 +114,7 @@ def reset(storm: Storm, rate: int) -> None:
         "-d",
         "--wait",
         "--force-recreate",
+        "--renew-anon-volumes",  # a fresh fault-state volume too: no fault carried over (service.py StateFile)
         "ledger",
         "notifications",
         "gateway",

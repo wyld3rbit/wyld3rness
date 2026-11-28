@@ -53,7 +53,7 @@ down:
 # 127.0.0.1:8100 (docs/simprod.md). sim-down stops it; `make down` too.
 sim-up:
 	$(RUN) simprod-vault init
-	docker compose -f $(SIM_COMPOSE) up -d --build --wait
+	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes
 	$(RUN) simprod-vault setup
 
 sim-down:
