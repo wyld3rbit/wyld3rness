@@ -120,6 +120,7 @@ from wyld3rness.eval.stats import (
     BOOTSTRAP_SEED,
     CORE_AGGREGATE_KEYS,
     CORE_RECORD_KEYS,
+    METRIC_NAMES,
     MetricName,
     Report,
     aggregate,
@@ -365,8 +366,9 @@ def score_case(
     on_event: EvalEmit = no_eval_emit,
     tree: SpanTree | None = None,
     scores: ScoreSink | None = None,
+    metrics: Sequence[MetricName] = METRIC_NAMES,
 ) -> None:
-    """Judge one answered case with the four metrics. Fills `record` in place.
+    """Judge one answered case with `metrics` (all four by default). Fills `record` in place.
 
     Emits one `metric_scored` per metric, then `case_scored`. Takes an
     `Answer`, not an optional one, so a case with a run error cannot reach it.
@@ -377,9 +379,12 @@ def score_case(
     child per metric. With `scores`, every label match and every metric that
     did not fail is sent as a score on the trace.
     """
-    judge_tree = tree.follow("judge") if tree is not None else None
+    # No judge span for a labels-only case: nothing is judged.
+    judge_tree = tree.follow("judge") if tree is not None and metrics else None
     try:
-        results = _judge(case, record, answer, judge=judge, embed=embed, on_event=on_event, judge_tree=judge_tree)
+        results = _judge(
+            case, record, answer, judge=judge, embed=embed, on_event=on_event, judge_tree=judge_tree, names=metrics
+        )
     except BaseException as err:
         if judge_tree is not None:  # end the span even on a bug, so its children are not orphaned
             judge_tree.finish(error=f"{type(err).__name__}: {err}")
@@ -400,8 +405,9 @@ def _judge(
     embed: Embed,
     on_event: EvalEmit,
     judge_tree: SpanTree | None,
+    names: Sequence[MetricName] = METRIC_NAMES,
 ) -> dict[str, MetricResult]:
-    """The four metrics, in order, each in its own span when tracing. Fills `record`, returns the results."""
+    """The metrics in `names`, in the fixed order, each in its own span when tracing. Fills `record`, returns them."""
     text, contexts = answer.text, list(answer.contexts)
     # In the fixed metric order, one at a time, so the judge sees the same call
     # sequence as before events existed and a viewer sees each score as it lands.
@@ -414,7 +420,7 @@ def _judge(
         ("action_quality", lambda: action_quality(judge, answer.action or "", case.reference)),
     )
     results: dict[str, MetricResult] = {}
-    for name, compute in metrics:
+    for name, compute in (m for m in metrics if m[0] in names):
         if judge_tree is not None:
             # Current while the metric runs, so each judge call nests under it.
             judge_tree.open("metric", name, attributes={"eval.metric": name}, current=True)
@@ -528,6 +534,7 @@ def _aggregates(
     labels: Sequence[str],
     seed: int,
     warn: Callable[[str], None] = lambda _msg: None,
+    metrics: Sequence[MetricName] = METRIC_NAMES,
 ) -> dict[str, Any]:
     """Overall, then one aggregate per group, each with the app's `summarise` merged in.
 
@@ -538,7 +545,7 @@ def _aggregates(
 
     def one(subset: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The harness aggregate plus the app's extras. Harness keys always win."""
-        core = aggregate(subset, labels=labels, seed=seed)
+        core = aggregate(subset, labels=labels, seed=seed, metrics=metrics)
         extra = dict(sut.summarise(subset))
         for key in sorted(set(extra) & set(core)):
             warn(f"warning: summarise() key {key!r} clashes with a harness aggregate key and was dropped")
@@ -568,6 +575,7 @@ def run_eval(
     scores: ScoreSink | None = None,
     judge_identity: str | None = None,
     prior: PriorScores | None = None,
+    metrics: Sequence[MetricName] = METRIC_NAMES,
 ) -> Report:
     """Run every case and return the report dict. No I/O apart from optional tracing.
 
@@ -597,7 +605,14 @@ def run_eval(
     carry its `judge_key`. With `prior` as well, a case whose key matches the
     attested run's takes that run's scores instead of being judged. The
     report's `reuse` says how many cases were reused and from where.
+
+    `metrics` is the judge metrics to score, all four by default. Empty grades
+    the cases on their labels alone: no judge is called, and the gate's bar is
+    the label matches (an app whose answer is a closed set, graded exactly).
     """
+    unknown = sorted(set(metrics) - set(METRIC_NAMES))
+    if unknown:
+        raise ValueError(f"unknown judge metrics: {unknown}")
     if not 1 <= workers <= MAX_WORKERS:
         raise ValueError(f"workers must be between 1 and {MAX_WORKERS}, got {workers}")
     validate(cases, sut)
@@ -648,6 +663,7 @@ def run_eval(
             on_event=on_event,
             tree=item.tree,
             scores=scores,
+            metrics=metrics,
         )
         with progress_lock:
             judged_count += 1
@@ -668,13 +684,28 @@ def run_eval(
     for a in answered:
         if a.answer is None:
             continue
+        if not metrics:
+            # Labels only: no judge call, but the record keeps the answer and its
+            # contexts, the label matches go to the trace, and the case closes.
+            score_case(
+                a.case,
+                a.record,
+                a.answer,
+                judge=judge,
+                embed=embed,
+                on_event=on_event,
+                tree=a.tree,
+                scores=scores,
+                metrics=(),
+            )
+            continue
         item = _ToJudge(a.case, a.record, a.answer, a.tree)
         if judge_identity is not None:
             item.record["judge_key"] = judge_key(judge_identity, item.case, item.answer)
         found = prior.match(item.case.id, item.record["judge_key"]) if prior and item.record["judge_key"] else None
         if prior is not None and found is not None:
-            metrics, judged_in = found
-            _reuse(item, metrics, judged_in, on_event, scores)
+            prior_metrics, judged_in = found
+            _reuse(item, prior_metrics, judged_in, on_event, scores)
             reused += 1
             progress(f"[reused] {item.case.id}: judge inputs identical to {prior.run}, scored in {judged_in}")
         else:
@@ -694,7 +725,7 @@ def run_eval(
     return {
         "provenance": dict(provenance),
         "timing": timing,
-        "aggregates": _aggregates(records, sut, labels, seed, warn=progress),
+        "aggregates": _aggregates(records, sut, labels, seed, warn=progress, metrics=metrics),
         "cases": records,
         # `from` is the attested report the scores were taken from, and only when one was.
         "reuse": {

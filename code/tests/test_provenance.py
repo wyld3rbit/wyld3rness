@@ -103,3 +103,14 @@ def test_without_a_staged_tree_the_commit_is_used(monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv(pv.STAGED_TREE_ENV, raising=False)
     monkeypatch.setattr(pv, "git_info", lambda repo: ("abc1234", False))
     assert pv.source_info(tmp_path) == ("abc1234", False)
+
+
+def test_only_the_judge_that_scores_is_stamped() -> None:
+    """A labels-only run names no judge, so an unused judge can never make a baseline incomparable."""
+    labels_only = provenance(metrics=(), digest=lambda m: pytest.fail("a labels-only run looked up the judge"))
+    assert (labels_only["judge_model"], labels_only["judge_digest"], labels_only["prompt_versions"]) == (
+        "none",
+        "none",
+        {},
+    )
+    assert set(provenance(metrics=("faithfulness",))["prompt_versions"]) == {"faithfulness"}

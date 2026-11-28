@@ -37,6 +37,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from findyfixy.evals.golden import GoldenCase
+from findyfixy.triage.diagnosis import Diagnosis, fix_label
 from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
 from wyld3rness.eval.case import Case
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
 # `Retriever.hybrid_rerank` and `Retriever.brief`.
 Candidates = Callable[[str, int], Sequence[Prior]]
 
-# The one label FindyFixy is scored on. Its record keys are `severity`,
+# The triage's one label (the synthetic set, frozen). Its record keys are `severity`,
 # `severity_match` and `expected_severity`, as in every saved report.
 SEVERITY = "severity"
 
@@ -124,6 +125,17 @@ def render_answer(triage: Triage) -> str:
     return f"Severity {triage.severity}. Component {triage.component}. Next action: {triage.next_action}"
 
 
+def triage_reading(triage: Triage) -> tuple[str, str | None, dict[str, str]]:
+    """What the harness reads from a triage: the judge's text, the proposed action, the labels."""
+    return render_answer(triage), triage.next_action, {SEVERITY: triage.severity}
+
+
+def diagnosis_reading(diagnosis: Diagnosis) -> tuple[str, str | None, dict[str, str]]:
+    """What the harness reads from a diagnosis: no judge reads it, so the text and action are the labels."""
+    fix = fix_label(diagnosis.fix)
+    return f"Cause {diagnosis.cause}. Fix {fix}.", fix, {"cause": diagnosis.cause, "fix": fix}
+
+
 def render_contexts(priors: Sequence[Prior]) -> list[str]:
     """One string per recalled incident, formatted and capped as in the prompt."""
     return [format_prior([p]) for p in priors]
@@ -161,8 +173,13 @@ class FindyFixy:
         k: int = RECALL_K,
         threshold: float = THRESHOLD,
         run_tracer: RunTracer | None = None,
+        reading: Callable[[Any], tuple[str, str | None, dict[str, str]]] = triage_reading,
     ) -> None:
         """Hold the wiring. Nothing runs until `answer`.
+
+        `reading` turns the graph's record into the harness's answer: the
+        triage's (the default) or the diagnosis's, matching the contract the
+        graph was built with.
 
         `run_tracer`, when tracing is on, opens a FindyFixy run trace around
         each case's graph run; it nests under the harness's case span. The
@@ -176,6 +193,7 @@ class FindyFixy:
         self._large_model = large_model
         self._k = k
         self._threshold = threshold
+        self._reading = reading
 
     def describe(self) -> dict[str, Any]:
         """The settings that shape an answer, for the report's provenance."""
@@ -217,11 +235,12 @@ class FindyFixy:
         if spans is not None:
             spans.finish_run(output=triage.model_dump(), model_used=state.get("model_used"))
         recalled = [p.incident_id for p in seen]
+        text, action, answer_labels = self._reading(triage)
         return Answer(
-            text=render_answer(triage),
+            text=text,
             contexts=render_contexts(seen),
-            action=triage.next_action,
-            labels={SEVERITY: triage.severity},
+            action=action,
+            labels=answer_labels,
             meta={
                 "recalled_ids": recalled,
                 "twin_recalled": twin_id is not None and twin_id in recalled,

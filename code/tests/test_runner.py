@@ -618,3 +618,29 @@ def test_a_run_error_case_is_scored_in_the_answer_pass_and_never_judged() -> Non
     alone = FakeJudge()
     run([case("g2")], judge=alone)
     assert judge.prompts == alone.prompts
+
+
+def test_a_labels_only_run_never_calls_the_judge_and_scores_the_labels() -> None:
+    """An app graded by exact match on a closed set declares no judge metrics."""
+
+    class NoJudge(FakeJudge):
+        def ask(self, prompt: str, schema: Any) -> Any:
+            raise AssertionError("a labels-only run called the judge")
+
+    seen, on_event = recorder()
+    report = run([case("c1"), case("c2", kind="y")], judge=NoJudge(), metrics=(), on_event=on_event)
+    scores = report["aggregates"]["overall"]["scores"]
+    assert set(scores) == {"kind_match"} and scores["kind_match"]["mean"] == 0.5
+    assert all(c["metrics"] == {} for c in report["cases"]) and report["timing"]["judge_s"] >= 0
+    # The answer is kept for audit and every case closes, as in a judged run.
+    assert all(c["answer"] is not None for c in report["cases"])
+    assert [d["id"] for k, d in seen if k == "case_scored"] == ["c1", "c2"]
+    assert "metric_scored" not in [k for k, _ in seen]
+
+
+def test_a_subset_of_metrics_scores_only_those_and_an_unknown_one_is_refused() -> None:
+    report = run([case("c1")], metrics=("faithfulness",))
+    assert set(report["cases"][0]["metrics"]) == {"faithfulness"}
+    assert set(report["aggregates"]["overall"]["scores"]) == {"kind_match", "faithfulness"}
+    with pytest.raises(ValueError, match="unknown judge metrics"):
+        run([case("c1")], metrics=("vibes",))

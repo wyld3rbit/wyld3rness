@@ -111,6 +111,7 @@ ENTRY_POINTS = {
     for m in (
         "console.server",
         "evals.answers",
+        "evals.baselines",
         "evals.retrieval",
         "triage.graph",
         "tools.direct_run",
@@ -148,7 +149,17 @@ def test_only_entry_points_import_the_composition_root_and_settings() -> None:
 
 # Pure domain code: rules and data shapes with no vendor client. These modules
 # can then be tested with plain values and reused with any model server.
-PURE_MODULES = ("triage/record", "events", "evals/golden", "paths", "settings", "evals/adapter")
+PURE_MODULES = (
+    "triage/record",
+    "triage/diagnosis",
+    "events",
+    "evals/golden",
+    "evals/diagnosis",
+    "recorded",
+    "paths",
+    "settings",
+    "evals/adapter",
+)
 VENDOR_CLIENTS = ("langchain", "ollama", "psycopg", "pgvector", "sentence_transformers", "mcp")
 
 

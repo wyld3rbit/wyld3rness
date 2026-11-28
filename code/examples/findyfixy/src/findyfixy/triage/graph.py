@@ -49,7 +49,7 @@ Test it:  uv run pytest
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 import time
-from typing import TYPE_CHECKING, Literal, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.graph import END, StateGraph
@@ -64,8 +64,11 @@ if TYPE_CHECKING:
 from findyfixy.llm import ollama_ask
 from findyfixy.settings import MissingEnvironment, load_env, read_models
 from findyfixy.tools.investigate import Investigator, analyse, content_text, format_evidence, investigation_prompt
+from findyfixy.triage.diagnosis import Diagnosis
 from findyfixy.triage.record import (
+    TRIAGE,
     Ask,
+    Contract,
     Prior,
     Triage,
     TriageError,
@@ -110,7 +113,7 @@ class S(TypedDict, total=False):
     """
 
     question: str
-    triage: Triage | None
+    triage: Triage | Diagnosis | None  # the contract's record (`build_graph`)
     model_used: str
     evidence: str
     prior: str
@@ -136,6 +139,7 @@ def build_graph(
     investigator: Investigator | None = None,
     investigate_model: str | None = None,
     recall: Recall | None = None,
+    contract: "Contract[Any]" = TRIAGE,
 ) -> TriageGraph:
     """Wire the router and return a compiled graph, ready for `.invoke()`.
 
@@ -163,6 +167,10 @@ def build_graph(
     similar past incidents for the question and puts them in both models' prompts
     as `prior`. Retrieval before generation: if the right incident never reaches
     the prompt, no prompt recovers it. With no `recall` the graph is unchanged.
+
+    `contract` (findyfixy/triage/record.py) is what both models are asked for:
+    the triage by default, or the diagnosis the eval gate grades. `ask` must
+    constrain the reply to the same record's schema.
     """
 
     def recall_node(state: S) -> S:
@@ -269,13 +277,14 @@ def build_graph(
         def node(state: S) -> S:
             emit("node_entered", node=name, model=model)
             try:
-                triage = ask_validated(
+                triage: Triage | Diagnosis | None = ask_validated(
                     ask,
                     model,
                     state["question"],
                     emit=emit,
                     evidence=state.get("evidence", ""),
                     prior=state.get("prior", ""),
+                    contract=contract,
                 )
             except TriageError:
                 if not tolerate_invalid:
