@@ -52,7 +52,7 @@ make help         # everything else
 ## Usage
 
 ```bash
-make console      # run a triage or an eval and watch each step
+make console      # the incident room: each action the loop claims beside the service's own record, checked
 make eval         # score FindyFixy on the golden cases through the harness (live models, minutes)
 make sim-up       # start simprod, the simulated production
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses

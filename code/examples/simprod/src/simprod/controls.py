@@ -390,9 +390,31 @@ def run_bounded(argv: Sequence[str], timeout_s: float) -> tuple[str, int | str]:
         os.killpg(proc.pid, signal.SIGKILL)
         output, _ = proc.communicate()
         return output, "timeout"
+    except BaseException:  # this driver is being stopped (an interrupt): the loop's group goes with it
+        with suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        raise
 
 
-def run_loop_storm(storm: Storm, cmd: Sequence[str], incident: str, rate: int, wait_s: float, hold_s: float) -> JSON:
+_EVENT_LOCK = threading.Lock()
+
+
+def event_line(kind: str, **data: Any) -> None:
+    """One event as a JSON line on stdout, for a viewer that runs this driver (`--events`).
+
+    `wall` is the wall clock when it was printed, so a viewer can place the
+    loop's own records (stamped in UTC) on the storm's clock.
+    """
+    line = json.dumps({"event": kind, "wall": round(time.time(), 3), **data}) + "\n"
+    with _EVENT_LOCK:  # the scraper's thread and the main thread both print: one whole line at a time
+        sys.stdout.write(line)
+        sys.stdout.flush()
+
+
+def run_loop_storm(
+    storm: Storm, cmd: Sequence[str], incident: str, rate: int, wait_s: float, hold_s: float, notify: Notify = quiet
+) -> JSON:
     """Run `storm` with the loop as its arm: the loop command runs as its own process from `t_act` until it ends.
 
     The verdict is this driver's own, from its own scraper, measured from the
@@ -400,7 +422,7 @@ def run_loop_storm(storm: Storm, cmd: Sequence[str], incident: str, rate: int, w
     (`agree`). The loop is given the edge, the vault and the windows, never the
     storm: what was injected stays sealed.
     """
-    with live_storm(storm, "loop", rate, wait_s, hold_s) as live:
+    with live_storm(storm, "loop", rate, wait_s, hold_s, notify) as live:
         record = live.record
         offset = time.time() - live.now()  # wall clock minus the storm's clock
         output, record["loop_exit"] = run_bounded(loop_argv(cmd, incident, wait_s, hold_s), LOOP_TIMEOUT_S)
@@ -598,8 +620,14 @@ def controls() -> int:
     return 0 if report["bars"]["pass"] else 1
 
 
-def loop_storms(cmd: Sequence[str], n: int, seed: int) -> int:
-    """`n` storms with the loop as the arm, WAIT and HOLD from the pilot; prints each and saves them all."""
+def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False) -> int:
+    """`n` storms with the loop as the arm, WAIT and HOLD from the pilot; prints each and saves them all.
+
+    `events` also prints each storm's start, phases, customer seconds and
+    result as JSON lines (`event_line`), for a viewer such as FindyFixy's
+    console. The fault is in the start line: the viewer is a person; the loop
+    is never given it.
+    """
     if WAIT_S is None or HOLD_S is None:
         print("WAIT_S and HOLD_S are not set: run `make controls-pilot` and record them first", file=sys.stderr)
         return 2
@@ -615,9 +643,26 @@ def loop_storms(cmd: Sequence[str], n: int, seed: int) -> int:
         "runs": [],
     }
     out = results_path("loop")
-    for storm in storms(n, RATE, seed):
+    notify: Notify = event_line if events else quiet
+    for number, storm in enumerate(storms(n, RATE, seed), start=1):
         incident = f"{storm.id}-{started:%Y%m%dT%H%M%SZ}"
-        r = run_loop_storm(storm, cmd, incident, RATE, WAIT_S, HOLD_S)
+        notify("storm_started", storm=storm.id, fault=storm.kind, incident=incident, number=number, of=n)
+        r = run_loop_storm(storm, cmd, incident, RATE, WAIT_S, HOLD_S, notify)
+        loop_summary = r["loop"] or {}
+        notify(
+            "storm_result",
+            storm=storm.id,
+            fault=storm.kind,
+            incident=incident,
+            recovered=r["recovered"],
+            recovered_at=r["recovered_at"],
+            customer_minutes=r["customer_minutes"],
+            agree=r["agree"],
+            invalid=r["invalid"],
+            ended=loop_summary.get("ended"),
+            reason=loop_summary.get("reason"),
+            kept=loop_summary.get("kept", []),
+        )
         report["runs"].append(r)
         loop = r["loop"] or {}
         print(line(r), flush=True)
@@ -641,6 +686,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--loop-cmd", default="", help="the loop command, for `loop` (it gets the incident's flags)")
     parser.add_argument("--storms", type=int, default=LOOP_STORMS, help="how many storms, for `loop`")
     parser.add_argument("--seed", type=int, default=LOOP_SEED, help="the storms' seed, for `loop`")
+    parser.add_argument("--events", action="store_true", help="also print each storm's events as JSON lines")
     args = parser.parse_args(argv)
     if args.cmd == "loop" and not args.loop_cmd:
         print("`loop` needs --loop-cmd: the command that handles one incident", file=sys.stderr)
@@ -654,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         if args.cmd == "loop":
-            return loop_storms(shlex.split(args.loop_cmd), args.storms, args.seed)
+            return loop_storms(shlex.split(args.loop_cmd), args.storms, args.seed, args.events)
         return pilot(args.partial) if args.cmd == "pilot" else controls()
     finally:
         try:

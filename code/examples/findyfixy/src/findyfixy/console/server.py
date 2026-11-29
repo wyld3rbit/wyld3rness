@@ -11,7 +11,11 @@ What it does
     streamed event is tagged with its `source`, "app" or "harness", so the
     page can tell the two vocabularies apart.
 
-        GET  /         the page (docs/architecture.html)
+        GET  /         the incident room (console/static/oncall.html, console/oncall.py)
+        GET  /architecture  the architecture diagram (console/static/architecture.html)
+        GET  /oncall/events  SSE stream of the room, replayed from any point, never ending
+        POST /oncall/start  run storms with the loop as the arm: {"storms": 1..8, "decider"}
+        POST /oncall/stop   stop that run; the driver cleans up, then is killed if still there
         GET  /config   questions, fake scenarios, which modes are available
         POST /run      start one run (or a hunt): {"mode", "question"?, "scenario"?}
         POST /eval     start one eval run: {"mode", "cases": 1..N}, N the set's size
@@ -99,12 +103,15 @@ from findyfixy.console.fakes import (
     fake_eval,
     inject_bad_first_reply,
 )
+from findyfixy.console.oncall import Busy as RoomBusy
+from findyfixy.console.oncall import Room, StartRequest
 from findyfixy.console.stress import DESCRIPTIONS, STRESSES, Stress, make_ollama_ask
+from findyfixy.diagnose import DEFAULT_EDGE, DEFAULT_LOG
 from findyfixy.events import Emit, Event, make_emit, make_stamped_emit
 from findyfixy.llm import answer_options, ollama_ask
 from findyfixy.observability.adapter import EventSpans, traced_sink
 from findyfixy.observability.tracing import open_tracing
-from findyfixy.paths import EVALS, PAGE, ROOT, WORKSPACE
+from findyfixy.paths import EVALS, PAGE, ROOM_PAGE, ROOT, WORKSPACE
 from findyfixy.retrieval.incidents import DEFAULT_PATH, Incident, load_incidents
 from findyfixy.settings import load_env, optional_models
 from findyfixy.tools.deploys import make_deploys_tool
@@ -658,8 +665,18 @@ QUIET_ROUTES = ("/version", "/favicon.ico")
 UNTRACED_ROUTES = (*QUIET_ROUTES, "/events")
 
 
-def make_handler(hub: RunHub, page: Path, dev_root: Path | None = None) -> type[BaseHTTPRequestHandler]:
+def make_handler(
+    hub: RunHub,
+    page: Path,
+    dev_root: Path | None = None,
+    room: Room | None = None,
+    room_page: Path | None = None,
+) -> type[BaseHTTPRequestHandler]:
     """Build the request handler class bound to `hub` and the page path.
+
+    With a `room` (findyfixy/console/oncall.py), `/` is the incident room's
+    page and the architecture diagram moves to `/architecture`; the room adds
+    its own stream and its Start and Stop.
 
     `dev_root`, when given, turns on dev mode: `/version` reports a fingerprint
     of the watched files and this process's start time, and `/config` says so.
@@ -749,10 +766,14 @@ def make_handler(hub: RunHub, page: Path, dev_root: Path | None = None) -> type[
             if not self._host_ok():
                 return self._json(HTTPStatus.FORBIDDEN, {"error": "bad host"})
             url = urlparse(self.path)
-            if url.path == "/":
-                if not page.is_file():
+            home = room_page if room is not None and room_page is not None else page
+            if url.path in ("/", "/architecture"):
+                shown = home if url.path == "/" else page
+                if not shown.is_file():
                     return self._send(HTTPStatus.OK, b"page not built yet", "text/plain")
-                return self._send(HTTPStatus.OK, page.read_bytes(), "text/html; charset=utf-8")
+                return self._send(HTTPStatus.OK, shown.read_bytes(), "text/html; charset=utf-8")
+            if url.path == "/oncall/events" and room is not None:
+                return self._room_events(room, parse_qs(url.query))
             if url.path == "/favicon.ico":
                 # The page declares an inline icon, so browsers normally never ask.
                 # Some still do. Answer "no content" instead of a 404 in the log.
@@ -797,7 +818,9 @@ def make_handler(hub: RunHub, page: Path, dev_root: Path | None = None) -> type[
             if path == "/stop":
                 # No body is read, and none is needed. Close, as above.
                 return self._json(HTTPStatus.OK, {"stopping": hub.stop()})
-            if path not in ("/run", "/eval"):
+            if path == "/oncall/stop" and room is not None:
+                return self._json(HTTPStatus.OK, {"stopping": room.stop()})
+            if path not in ("/run", "/eval", "/oncall/start") or (path == "/oncall/start" and room is None):
                 return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 return self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "send JSON"})
@@ -810,6 +833,10 @@ def make_handler(hub: RunHub, page: Path, dev_root: Path | None = None) -> type[
             self.close_connection = False  # body is about to be read in full
             try:
                 body = self.rfile.read(length)
+                if path == "/oncall/start":
+                    assert room is not None
+                    room.start(StartRequest.model_validate_json(body))
+                    return self._json(HTTPStatus.ACCEPTED, {"started": True})
                 if path == "/eval":
                     run_id = hub.start_eval(EvalRequest.model_validate_json(body))
                 else:
@@ -818,9 +845,36 @@ def make_handler(hub: RunHub, page: Path, dev_root: Path | None = None) -> type[
                 return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(err)})
             except NotConfigured as err:
                 return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(err)})
-            except Busy:
+            except (Busy, RoomBusy):
                 return self._json(HTTPStatus.CONFLICT, {"error": "a run is in flight"})
             self._json(HTTPStatus.ACCEPTED, {"run": run_id})
+
+        def _room_events(self, room: Room, query: dict[str, list[str]]) -> None:
+            """Stream the room's events as SSE from `from`, for as long as the viewer stays."""
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            try:
+                sent = int(query.get("from", ["0"])[0])
+                last = self.headers.get("Last-Event-ID")  # a browser reconnecting says what it already has
+                if last is not None:
+                    sent = int(last) + 1
+            except ValueError:
+                sent = 0
+            try:
+                while True:
+                    new, after = room.wait_for(sent, _KEEPALIVE_SECONDS)
+                    if not new:
+                        self.wfile.write(b": keepalive\n\n")
+                    for i, event in enumerate(new):
+                        self.wfile.write(f"id: {after - len(new) + i}\ndata: {json.dumps(event.wire())}\n\n".encode())
+                    sent = after
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return  # the viewer left; the room goes on
 
         def _events(self, query: dict[str, list[str]]) -> None:
             """Stream the latest run as SSE until its terminal event."""
@@ -864,9 +918,10 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     dev_root: Path | None = None,
+    room: Room | None = None,
 ) -> ThreadingHTTPServer:
     """Build the server. Port 0 picks a free port (tests use it)."""
-    server = ThreadingHTTPServer((host, port), make_handler(hub, PAGE, dev_root))
+    server = ThreadingHTTPServer((host, port), make_handler(hub, PAGE, dev_root, room, ROOM_PAGE))
     server.daemon_threads = True
     return server
 
@@ -946,9 +1001,18 @@ def main(argv: list[str] | None = None) -> None:
             live_eval=live_eval_suite,
         )
         dev = WORKSPACE if os.environ.get("FINDYFIXY_DEV") else None
-        server = serve(hub, port=port, dev_root=dev)
+        room = Room(
+            edge=DEFAULT_EDGE,
+            log_path=DEFAULT_LOG,
+            compose_file=WORKSPACE / "examples" / "simprod" / "docker-compose.yml",
+            workspace=WORKSPACE,
+        ).watch()
+        server = serve(hub, port=port, dev_root=dev, room=room)
         port = server.server_address[1]
-        print(f"Console: http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
+        print(
+            f"Console: http://127.0.0.1:{port}  (the incident room; the diagram at /architecture; Ctrl-C to stop)",
+            flush=True,
+        )
         live = "on" if hub.live_available else "off (set SMALL_MODEL, LARGE_MODEL)"
         print(f"Live mode: {live}", flush=True)
         traces = f"on, to {tracing.config.host}" if tracing else "off (start Langfuse: make obs-up)"
@@ -958,6 +1022,7 @@ def main(argv: list[str] | None = None) -> None:
         except KeyboardInterrupt:
             pass
         finally:
+            room.close()
             server.server_close()
 
 

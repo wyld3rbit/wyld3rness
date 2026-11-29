@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-11-29T02:12:44+00:00",
+  "created_utc": "2026-11-29T03:52:24+00:00",
   "files": {
     "examples/findyfixy/data/deploys.json": "c1c9fa59e3c07706a618dc5d65a461b34a08c71b50491cfb537713e135e9b2f8",
     "examples/findyfixy/data/golden.jsonl": "2d005967149bbc1fc3e9572ba042a5edbac13e471f3b4ffc9cbbb4a7d1d22a1f",
@@ -23,7 +23,7 @@
     "examples/findyfixy/src/findyfixy/observability/__init__.py": "b79bb0b0dfddabb2264d5d7ffb397160755fb499fab0a128243a2e1711ad0f6f",
     "examples/findyfixy/src/findyfixy/observability/adapter.py": "b7030d80a110fed39cfbed137e260b6fd60dc9b73ab2c3cda33ca5bda184d581",
     "examples/findyfixy/src/findyfixy/observability/tracing.py": "cec9ca98905a0bcd7781c3d174b5fcf8f12af6e949e14972054d58f7a465b875",
-    "examples/findyfixy/src/findyfixy/paths.py": "3b6a4c64cb00b0862566bc4d729fd86e0e660cf889d3776391a7d72907b9b985",
+    "examples/findyfixy/src/findyfixy/paths.py": "dd4a9dd437dd9bbf502df0414b9872d8f4ff247f2733776f32b20fe007050af5",
     "examples/findyfixy/src/findyfixy/recorded.py": "bc4ab2c863d4e2a1c271fa953df4a8577c8ba61487fcf0db214bfca3d041c82f",
     "examples/findyfixy/src/findyfixy/retrieval/__init__.py": "c225ffeedeea1d14646e379ecf9c677731eaffdc9bf7a650688991214b2960b4",
     "examples/findyfixy/src/findyfixy/retrieval/corpus.py": "9a1ad4d3801ccec0f47d988a7450925d4303f4096f7fb96c047fe3997085a249",
@@ -67,7 +67,7 @@
     "src/wyld3rness/trace/tracing.py": "835850ae71fe44a5bda840ee0c50bf7928fc88d222abd499238c9f1b61421cd4",
     "uv.lock": "38dcf2deb0e80171562c8681fec44eff97c15d30689db9484338dc33e22bd2b6"
   },
-  "fingerprint": "bf6016600b308bf447d12084c6ec6450988038e070771c15565bf1295b17da45",
+  "fingerprint": "85fb28bde20c073129751295c209122e9fdd7333adf52d2f2cab20b8dc13f49b",
   "inputs": {
     "entry_modules": [
       "findyfixy.evals.answers"
@@ -85,16 +85,16 @@
     ]
   },
   "report": {
-    "name": "eval-20261129T021243Z.json",
-    "sha256": "083ead582d96fb493c9331e13928ea4b364a99dbcd802890eead1af1df874764"
+    "name": "eval-20261129T035224Z.json",
+    "sha256": "1c70f9b458570c5b67cd52e63422665257a9eac2b9987cae0e767b286fda0e6e"
   },
   "run": {
-    "git_sha": "tree-fa90f231baef",
+    "git_sha": "tree-6de3ccade9d6",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
     "small_model": "qwen3:4b-instruct",
-    "timestamp_utc": "2026-11-29T02:07:50+00:00"
+    "timestamp_utc": "2026-11-29T03:47:33+00:00"
   },
   "verdict": "pass",
   "version": 2
