@@ -12,7 +12,10 @@
     A static map of the system as it stood after Part 6, before the loop could
     act: the harness in the top lane, FindyFixy (the app it tests) below. The
     console serves it at /parts-1-6, beside the incident room at /. It runs
-    nothing and has no script. Hover a box for its In, Out and Logic.
+    nothing. Its one script shows a box's In, Out and Logic in the panel under
+    the diagram when the box is pointed at, focused or tapped (a browser's own
+    tooltip is slow and, inside an image-role diagram, often not shown at all).
+    The text goes in with textContent only.
 
   Frozen
     The page stays at Part 6. Later architecture pictures are drawn from the
@@ -71,6 +74,11 @@
   .edge { fill: none; stroke: var(--line); stroke-width: 2; }
   .edge.tool { stroke-dasharray: 5 5; stroke: #fbbf24; }
   .edge-label { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+  .node { cursor: pointer; }
+  .node.on rect, .node.on polygon, .node:focus rect, .node:focus polygon { stroke-width: 3; }
+  .node:focus { outline: none; }
+  .what { white-space: pre-line; margin: 0; color: var(--text); }
+  h2 { font-size: 15px; margin: 0 0 6px; }
   .node rect, .node polygon { fill: var(--bg); stroke: var(--accent); stroke-width: 1.5; }
   .node .t { fill: var(--text); font-size: 14px; font-weight: 600; text-anchor: middle; }
   .node .s { fill: var(--muted); font-size: 11px; text-anchor: middle; }
@@ -93,7 +101,7 @@
 <body>
 <header>
   <h1>Parts 1–6: before autonomy</h1>
-  <p><a href="/">← Incident room</a> · How the system stood after Part 6: it answered questions and was measured and traced, but it could not act. Top lane: the harness. Bottom lane: FindyFixy. Dashed boxes were not built yet. Hover a box for what it does.</p>
+  <p><a href="/">← Incident room</a> · How the system stood after Part 6: it answered questions and was measured and traced, but it could not act. Top lane: the harness. Bottom lane: FindyFixy. Dashed boxes were not built yet. Point at or tap a box to see what it does.</p>
   <ol class="parts">
     <li><b>Day 1</b> A small model answers first, and the route sends a low-confidence answer to the large model. <span class="adr">ADR 0001</span></li>
     <li><b>Day 2</b> Every model reply and every tool argument is validated; the investigate step can look up recent deploys. <span class="adr">ADR 0002</span></li>
@@ -263,6 +271,31 @@
       <span class="l-harness">harness control</span>
     </div>
   </section>
+  <section class="panel" aria-live="polite">
+    <h2 id="what">Point at or tap a box</h2>
+    <p id="what-text" class="what">Its input, its output and its logic show here.</p>
+  </section>
 </main>
+<script>
+"use strict";
+/* Show the box under the pointer (or focused, or tapped) in the panel below: its name and its <title> text. */
+(function () {
+  const head = document.getElementById("what"), text = document.getElementById("what-text");
+  document.querySelectorAll("svg g.node").forEach(function (box) {
+    const name = box.querySelector("text.t"), title = box.querySelector("title");
+    if (!name || !title) return;
+    box.setAttribute("tabindex", "0");
+    const show = function () {
+      head.textContent = name.textContent;
+      text.textContent = title.textContent;
+      document.querySelectorAll("svg g.node.on").forEach(function (b) { b.classList.remove("on"); });
+      box.classList.add("on");
+    };
+    box.addEventListener("mouseenter", show);
+    box.addEventListener("focus", show);
+    box.addEventListener("click", show);
+  });
+})();
+</script>
 </body>
 </html>
