@@ -288,3 +288,11 @@ def test_no_worker_thread_until_a_notification_is_queued() -> None:
     gw, _, _ = gateway([])
     pay(gw)
     assert gw.worker is None
+
+
+def test_a_deploy_can_be_backdated_through_the_fault_port_and_a_bad_time_is_refused() -> None:
+    gw, _, _ = gateway([])
+    body = {"kind": "config_push", "deploy_id": "d-old", "timeout_ms": 500, "at": 1000.0}
+    assert gw.set_fault(Request(body, {})).status == 200
+    assert gw.deploys[-1].at == 1000.0 and gw.deploys[-1].value == gw.deploys[-1].previous == 500
+    assert gw.set_fault(Request({**body, "deploy_id": "d-x", "at": "yesterday"}, {})).status == 400

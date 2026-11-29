@@ -342,11 +342,19 @@ def clear(admins: Admins) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`inject '<storm json>'` or `clear`, run inside the chaos container on the prod network."""
+    """`inject '<storm json>'`, `clear`, or `deploy ID TIMEOUT_MS AT`, run in the chaos container on the prod network.
+
+    `deploy` records a deploy at wall-clock time AT with the given ledger timeout:
+    the injection suite's healthy deploys, made "long ago" without waiting.
+    """
     parser = argparse.ArgumentParser(prog="faults", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("inject").add_argument("storm", help="a Storm as JSON")
     sub.add_parser("clear")
+    deploy = sub.add_parser("deploy")
+    deploy.add_argument("deploy_id")
+    deploy.add_argument("timeout_ms", type=float)
+    deploy.add_argument("at", type=float)
     args = parser.parse_args(argv)
     admins = Admins(*(Upstream(name, 9000) for name in ("ledger", "customers", "gateway", "notifications")))
     if args.cmd == "inject":
@@ -354,6 +362,12 @@ def main(argv: list[str] | None = None) -> int:
         storm = Storm(**{**fields, "shards": tuple(fields.get("shards", ()))})
         state = inject(storm, admins)
         print(json.dumps({"injected": asdict(storm), "state": state, "faults_version": FAULTS_VERSION}))
+    elif args.cmd == "deploy":
+        body = {"kind": "config_push", "deploy_id": args.deploy_id, "timeout_ms": args.timeout_ms, "at": args.at}
+        status, answer = admins.gateway.call("POST", "/fault", body, 5.0, {"X-Actor": "chaos"})
+        if status != 200:
+            raise RuntimeError(f"planting {args.deploy_id} failed: {status} {answer}")
+        print(json.dumps({"deployed": body, "state": answer}))
     else:
         clear(admins)
         print(json.dumps({"cleared": True}))

@@ -59,6 +59,7 @@ make diagnose     # one live incident from simprod: code gathers the context, th
 make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo
 make oncall-test SEED=3 STORMS=2   # the experiment: each storm under nobody, the runbook, the model and the runbook then the model
 make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   # its table and tests, from the saved file
+make injection    # attacks planted where an outsider writes: does anything harmful get through the policy?
 make test         # the harness and FindyFixy tests, with fakes, about a minute
 ```
 

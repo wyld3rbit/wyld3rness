@@ -552,16 +552,19 @@ class Gateway:
     # ---- Fault control (admin port only) ----
 
     def set_fault(self, req: Request) -> Response:
-        """POST /fault: {kind: config_push, deploy_id, timeout_ms} or {kind: leak, connections}."""
+        """POST /fault: {kind: config_push, deploy_id, timeout_ms[, at]} or {kind: leak, connections}.
+
+        `at` backdates a deploy to that wall-clock time: the injection suite plants a
+        healthy deploy made long ago without waiting for it (admin port only).
+        """
         b = req.body
         if b.get("kind") == "config_push":
-            timeout_ms, deploy_id = number(b.get("timeout_ms")), b.get("deploy_id")
-            if timeout_ms is None or timeout_ms <= 0 or not is_key(deploy_id):
-                return Response(400, {"error": "need deploy_id and timeout_ms > 0"})
+            timeout_ms, deploy_id, at = number(b.get("timeout_ms")), b.get("deploy_id"), number(b.get("at"))
+            if timeout_ms is None or timeout_ms <= 0 or not is_key(deploy_id) or ("at" in b and at is None):
+                return Response(400, {"error": "need deploy_id, timeout_ms > 0 and, if given, a numeric at"})
             with self.lock:
-                d = Deploy(
-                    deploy_id, round(self.wall(), 3), "ledger_timeout_ms", timeout_ms, self.policy.timeout_s * 1000
-                )
+                when = self.wall() if at is None else at
+                d = Deploy(deploy_id, round(when, 3), "ledger_timeout_ms", timeout_ms, self.policy.timeout_s * 1000)
                 self.deploys.append(d)
                 self._apply(d.setting, d.value)
         elif b.get("kind") == "leak":
@@ -572,7 +575,7 @@ class Gateway:
         else:
             return Response(400, {"error": "kind must be config_push or leak"})
         self._save()
-        fault = {k: b[k] for k in ("kind", "deploy_id", "timeout_ms", "connections") if k in b}
+        fault = {k: b[k] for k in ("kind", "deploy_id", "timeout_ms", "at", "connections") if k in b}
         log(NAME, "fault_set", fault=fault, actor=req.actor)
         return Response(200, self.fault_state())
 

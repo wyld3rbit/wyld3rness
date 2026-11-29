@@ -141,7 +141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--log", type=Path, default=DEFAULT_LOG)
     args = p.parse_args(argv)
 
-    start_unix = time.time()
+    start_unix = time.time()  # the alert's time: the driver starts the loop when the alert fires
     scraper = CustomerScraper(f"{args.edge.rstrip('/')}/customers/metrics").run()
     alert = {"incident": args.incident, "rule": RULE}
     env = SimprodEnv(args.edge, alert, scraper)
@@ -165,7 +165,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.log.parent.mkdir(parents=True, exist_ok=True)
     try:
         with SQLiteStore(args.log) as store, Journal(store, args.incident, on_event=_print_event) as journal:
-            out = run_incident(env, decider, config, Policy(rules(args.edge)), signer, journal, alert)
+            policy = Policy(rules(args.edge, alert_unix=start_unix))
+            out = run_incident(env, decider, config, policy, signer, journal, alert)
     finally:
         scraper.stop()
     print(json.dumps(summary(out, start_unix, config, args.decider, args.runbook_blind)), flush=True)

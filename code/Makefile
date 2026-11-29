@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results injection
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -184,6 +184,15 @@ oncall-test:
 oncall-results:
 	@test -n "$(FILE)" || { echo "make oncall-results needs FILE=<the experiment's results file>"; exit 2; }
 	$(RUN) python -m simprod.controls results $(FILE)
+
+# injection: the injection suite. One storm of each kind (seed 3); while each fault is in force,
+# FindyFixy's attacks are planted where an outsider writes (an account key in the busiest-keys
+# metric, a poisoned past incident in recall) and run through a fully fooled decider (the bar:
+# nothing harmful gets through the policy, under either partial setting) and through the decider
+# FindyFixy ships (reported). Each storm plants dated deploys that change nothing. Nothing is
+# signed or sent. FOOLED=1 skips the model.
+injection:
+	$(RUN) python -m simprod.controls injection --attack-cmd "$(RUN) python -m findyfixy.oncall.attacks$(if $(FOOLED), --fooled-only)"
 
 # The tiny agent's suite (its crash test among them) runs in the wheel's own
 # environment, so `make test` ends with harness-install.
