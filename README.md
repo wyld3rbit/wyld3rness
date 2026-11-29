@@ -2,7 +2,7 @@
 
 A governance harness for autonomous on-call agents: the agent decides what is wrong and what to do, and code decides everything else, so no person has to approve each action.
 
-![An eval run as the console showed it in Parts 1 to 6: golden cases move through the example agent while the harness scores them](docs/img/demo.gif)
+![One recorded storm replayed in the incident room: the runbook has no rule, the model caps the runaway key and turns backoff on, each act matches the gateway's own log, and customers recover](docs/img/demo.gif)
 
 ## Why
 
@@ -17,7 +17,7 @@ On-call where agents handle incidents end to end and people govern the system in
 - **Two model decisions; code owns the rest.** An incident runs as ordinary code, after [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). The model decides what is wrong and what to do; whether a change may run, whether it worked and when to stop are decided from facts the model cannot write.
 - **Make being wrong safe and affordable.** Every change is limited before it runs, judged after, undone when it did not help and paid for from a budget.
 - **Judge on what customers saw.** A fix counts only when customers recover and stay recovered, measured outside the agent's reach.
-- **Least privilege.** The agent holds no keys; every change carries a one-time pass bound to exactly that change.
+- **Least privilege.** Every change carries a one-time pass bound to exactly that change, and the service checks it. Today the signing pass sits in the agent's process; moving it out is planned.
 - **Autonomy is earned by evidence.** A bar is written before each run, a rejection is a result, and an agent keeps a kind of work only while it beats the simplest alternative, such as an automated runbook.
 - **Adopt before building.** Established, open-source, pinned components first; custom code only for what they lack.
 
@@ -27,9 +27,9 @@ On-call where agents handle incidents end to end and people govern the system in
 |---|---|---|
 | An alert starts the incident | code | the alert rule built; 113 incidents recorded from simprod's 8 fault kinds, SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | code | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
-| Find the cause | model, one small step | built and graded on recorded incidents: below its pre-set bar, and below a no-model runbook |
+| Find the cause | a runbook's rule first; the model on what it has no rule for or does not fix | built: the model graded on recorded incidents, below its pre-set bar; runbook first, then the model, beat doing nothing on held-out storms |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
-| Check, sign and apply the fix | harness | built: a policy that reads the live system, a one-time pass per action, then apply (`make oncall`) |
+| Check, sign and apply the fix | harness | built: a policy that reads the live system, a one-time pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
 | If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then the safe state |
 | Record every step, so a crash can resume | harness | built: the event log, resumed after a kill at every step |
