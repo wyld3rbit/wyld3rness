@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -148,6 +148,18 @@ triage:
 #   make diagnose INCIDENT=LIVE-20261128T235900Z   (resume that incident)
 diagnose:
 	$(RUN) python -m findyfixy.diagnose $(if $(INCIDENT),--incident $(INCIDENT))
+
+# oncall: simprod storms with FindyFixy's loop as the arm. At the moment simprod's
+# scripted fix would act, the driver runs the loop command as its own process; the
+# loop gathers, diagnoses, checks the policy, signs and applies, verifies on what
+# customers see, keeps or undoes and retries, every step in the event log. The
+# driver judges each storm with its own scraper and compares (agree). STORMS and
+# SEED default to one storm of each kind from the pilot's seed (never a held-out
+# one); DECIDER=runbook runs the no-model runbook instead. Needs simprod, the
+# vault, Ollama and the database.
+#   make oncall STORMS=2 DECIDER=runbook
+oncall:
+	$(RUN) python -m simprod.controls loop --loop-cmd "$(RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
 
 # The tiny agent's suite (its crash test among them) runs in the wheel's own
 # environment, so `make test` ends with harness-install.

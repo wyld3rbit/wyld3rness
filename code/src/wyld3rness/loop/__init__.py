@@ -9,6 +9,11 @@ Modules, from the bottom of the dependency graph up:
                    the system it operates.
     credential.py  a one-time pass for exactly one action, signed by a vault the
                    agent cannot reach.
+    policy.py      which kinds of action may run, and the precondition each must
+                   meet on the live system.
+    budget.py      each model call's worst case reserved before it runs.
+    run.py         the loop: decide, check, sign, act, verify, keep or undo and
+                   retry, else the safe state; every step in the event log.
 
 Why these are the harness's and not the app's
     What counts as recovered, and what proves an action was allowed, must be the

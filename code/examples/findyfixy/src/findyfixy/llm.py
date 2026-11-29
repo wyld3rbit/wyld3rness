@@ -49,7 +49,7 @@ def answer_options() -> dict[str, Any]:
     }
 
 
-def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage) -> str:
+def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage, max_output_tokens: int | None = None) -> str:
     """The real `ask`: call one Ollama model and return its raw reply text.
 
     `format=<JSON Schema>` turns on constrained decoding: Ollama masks tokens
@@ -65,10 +65,16 @@ def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage) -> str
     The call is greedy (temperature 0) and has a read timeout; see
     `answer_options`.
 
+    `max_output_tokens` caps the reply (Ollama's `num_predict`), for a caller
+    that budgets the call's worst case (findyfixy/oncall/decide.py); None leaves
+    the reply uncapped, as the eval gate's calls are.
+
     Fails when: Ollama is not running (connection error), the model is not
     pulled (404), or the server stalls past the timeout. Nothing here retries.
     """
-    llm = ChatOllama(model=model, format=schema.model_json_schema(), **answer_options())
+    llm = ChatOllama(
+        model=model, format=schema.model_json_schema(), num_predict=max_output_tokens, **answer_options()
+    )  # num_predict None is ChatOllama's default: no cap
     return reply_from(llm.invoke(prompt))
 
 

@@ -78,14 +78,20 @@ def diagnose(journal: Journal, alert: Mapping[str, Any], sources: Sequence[Sourc
     return journal.close("diagnosed")
 
 
-def graph_runner() -> RunGraph:
-    """The production graph with the diagnosis contract and recall over the whole memory. Loads models lazily."""
+def graph_runner(ask: Callable[[str, str], str] | None = None) -> RunGraph:
+    """The production graph with the diagnosis contract and recall over the whole memory. Loads models lazily.
+
+    `ask` is the model call; the default is Ollama with the diagnosis's
+    schema. The loop passes one that reserves each call's budget first.
+    """
     from findyfixy.llm import ollama_ask
     from findyfixy.settings import MissingEnvironment, load_env, read_models
     from findyfixy.triage.diagnosis import DIAGNOSIS, Diagnosis
     from findyfixy.triage.graph import build_graph
     from findyfixy.triage.record import RECALL_K, Prior
     from findyfixy.wiring import SharedRetrieval
+
+    model_call = ask or partial(ollama_ask, schema=Diagnosis)
 
     load_env()
     try:
@@ -103,7 +109,7 @@ def graph_runner() -> RunGraph:
             return found
 
         graph = build_graph(
-            partial(ollama_ask, schema=Diagnosis),
+            model_call,
             small_model=models.small,
             large_model=models.large,
             recall=recall,

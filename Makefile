@@ -7,12 +7,13 @@
 # its own, so the real commands stay readable in one place each.
 
 .DEFAULT_GOAL := help
-.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case diagnose golden ingest audit verify-attestation gate-at-commit gate-at-push check
+.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case diagnose oncall golden ingest audit verify-attestation gate-at-commit gate-at-push check
 
 help:
 	@echo "First time:       make setup"
 	@echo "Start / stop:     make up   make down"
 	@echo "Simulated prod:   make sim-up   make sim-down   make load-test   make controls-pilot   make controls   make record-incidents   (inspect on 127.0.0.1:8100)"
+	@echo "On call:          make oncall [STORMS=8] [SEED=3] [DECIDER=model|runbook]   (storms with FindyFixy's loop as the arm)"
 	@echo "Run the product:  make console   make triage   make ingest   make diagnose [INCIDENT=LIVE-<id>]   (simprod running)"
 	@echo "Measure / test:   make test   make test-harness   make harness-install   make lint   make eval-retrieval"
 	@echo "Answer quality:   make eval   make eval-gate   make eval-baseline   make eval-negative   make eval-baselines   make import-incidents"
@@ -39,6 +40,9 @@ eval-freeze:
 
 diagnose:
 	$(MAKE) -C code diagnose INCIDENT=$(INCIDENT)
+
+oncall:
+	$(MAKE) -C code oncall STORMS=$(STORMS) SEED=$(SEED) DECIDER=$(DECIDER)
 
 eval-compare:
 	$(MAKE) -C code eval-compare REPORT=$(REPORT) OTHER=$(OTHER)

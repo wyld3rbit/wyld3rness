@@ -42,6 +42,7 @@ import uuid
 from wyld3rness.loop.env import Action
 
 TTL_S = 60  # a token is good for this long after it is signed: enough to reach the service, not to be kept
+HEADER = "X-Action-Token"  # the request header a service reads the token from (simprod's tests check its copy)
 KEY = "actions"  # the Transit key's name
 
 

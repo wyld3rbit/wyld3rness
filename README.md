@@ -29,9 +29,9 @@ On-call where agents handle incidents end to end and people govern the system in
 | Gather what is needed first: metrics, past incidents, recent deploys | code | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
 | Find the cause | model, one small step | built and graded on recorded incidents: below its pre-set bar, and below a no-model runbook |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
-| Check, sign and apply the fix | harness | the one-time pass built in simprod; the policy planned |
-| Watch customers, keep or undo | harness | the recovery rule built; the loop planned |
-| If it failed, tell the model why and try again | code | planned |
+| Check, sign and apply the fix | harness | built: a policy that reads the live system, a one-time pass per action, then apply (`make oncall`) |
+| Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
+| If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; 3 tries, then the safe state |
 | Record every step, so a crash can resume | harness | built: the event log, resumed after a kill at every step |
 | Out of tries: call a person | harness | planned |
 
@@ -56,6 +56,7 @@ make console      # run a triage or an eval and watch each step
 make eval         # score FindyFixy on the golden cases through the harness (live models, minutes)
 make sim-up       # start simprod, the simulated production
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
+make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo
 make test         # the harness and FindyFixy tests, with fakes, about a minute
 ```
 
