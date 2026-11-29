@@ -31,7 +31,7 @@ On-call where agents handle incidents end to end and people govern the system in
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign and apply the fix | harness | built: a policy that reads the live system, a one-time pass per action, then apply (`make oncall`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
-| If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; 3 tries, then the safe state |
+| If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then the safe state |
 | Record every step, so a crash can resume | harness | built: the event log, resumed after a kill at every step |
 | Out of tries: call a person | harness | planned |
 

@@ -1,6 +1,6 @@
 """The loop: one incident, from the first decision to resolved or the safe state. Code owns it, not the model.
 
-    open(alert) ─► try 1..TRIES, each step a journal step named try<n>:<step>:
+    open(alert) ─► try after try until resolved or DEADLINE_S, each step a journal step named try<n>:<step>:
       observe ─► decide: 1 to MAX_ACTIONS typed actions, applied, verified and undone together
         ─► check: the policy, on a fresh read ─► refused ─► nothing applied; next try, told every reason
         ─► act <k>: sign, apply, record its undo ─► verify: wait WAIT, the last VERIFY_S good?
@@ -9,7 +9,7 @@
                                    yes ─► resolved: keep the actions, close
                                    no  ─► undo, last first ─► next try
     safe state: undo every action still in force that has an undo, last first (safe:undo:<k>); close,
-      handed over. Reached when: out of tries; the budget refused a model call; the decider raised or
+      handed over. Reached when: out of time; the budget refused a model call; the decider raised or
       broke the shape; an action failed; an undo failed; an action without undo did not resolve it;
       the environment raised; an act or undo was started and its result never recorded.
 
@@ -68,7 +68,13 @@ from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.verdict import JUDGE_S, VERIFY_S, judged, recovered_at, verified
 from wyld3rness.record import Journal, LogInvalid, SeqConflict, WriterBusy
 
-TRIES = 3
+# The loop gives up by time, not by count: a new try starts only while the incident is younger
+# than DEADLINE_S, as on-call escalates after minutes, not after a number of attempts. A refused
+# try costs one model call (seconds), an applied one WAIT and HOLD (about a minute), so a count
+# treated the two alike. The budget still caps model spend. MAX_TRIES is only a backstop for a
+# decider that answers instantly and is always refused, which would otherwise spin.
+DEADLINE_S = 300.0
+MAX_TRIES = 20
 MAX_ACTIONS = 2
 # After HOLD, wait this much longer for the last seconds to be measured: the scraper reports
 # a second after it ends, and a series that stops short of the hold window is not held.
@@ -125,7 +131,8 @@ class LoopConfig:
 
     wait_s: float
     hold_s: float
-    tries: int = TRIES
+    deadline_s: float = DEADLINE_S
+    max_tries: int = MAX_TRIES
     max_actions: int = MAX_ACTIONS
     verify_s: float = VERIFY_S
     judge_s: float = JUDGE_S
@@ -337,7 +344,7 @@ def run_incident(
     journal: Journal,
     alert: Mapping[str, Any],
 ) -> Outcome:
-    """Run one incident through at most `config.tries` tries, every step in `journal`, and close it.
+    """Run one incident, trying until it is resolved or `config.deadline_s` has passed, every step in `journal`.
 
     Never raises for the incident's own failures: every one is the safe state.
     An error of the log itself (another writer, a log out of order) is raised:
@@ -353,8 +360,15 @@ def run_incident(
     journal.open(alert)
     out = Outcome("safe state", "")
     in_force: list[_InForce] = []  # sent and not yet undone, in order
+    started = env.now()
     try:
-        for number in range(1, config.tries + 1):
+        number = 0
+        while True:
+            number += 1
+            if env.now() - started >= config.deadline_s:
+                raise _Stop(f"out of time: {config.deadline_s:g} s and {number - 1} tries, none resolved")
+            if number > config.max_tries:
+                raise _Stop(f"out of tries: the {config.max_tries}-try backstop, none resolved")
             observation = steps.read(f"try{number}:observe", {}, lambda: {"observation": env.observe()})["observation"]
             proposal = _decide(steps, number, decider, observation, out.tries)
             actions = _check_shape(proposal.actions, config)
@@ -400,7 +414,6 @@ def run_incident(
                 out.tries.append(
                     Try(number, actions, tuple(applied), t_act, verdict, None, tuple(undone), detail=proposal.detail)
                 )
-        raise _Stop(f"out of tries: {config.tries} tried, none resolved")
     except _LOG_ERRORS:
         raise
     except _Stop as stop:

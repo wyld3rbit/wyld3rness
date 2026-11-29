@@ -86,7 +86,8 @@ class Plan:
         self.seen.append(list(history))
         if self.error is not None:
             raise self.error
-        return Proposal(tuple(self.sets[len(history)]), {"why": f"try {len(history) + 1}"})
+        chosen = self.sets[min(len(history), len(self.sets) - 1)]  # past the list, it repeats its last set
+        return Proposal(tuple(chosen), {"why": f"try {len(history) + 1}"})
 
 
 def act(key: str) -> Action:
@@ -102,9 +103,16 @@ def store(tmp_path: Path) -> Iterator[SQLiteStore]:
         yield s
 
 
-def run(store: SQLiteStore, world: World, decider: Any, policy: Policy = POLICY, incident: str = "I") -> Any:
+def run(
+    store: SQLiteStore,
+    world: World,
+    decider: Any,
+    policy: Policy = POLICY,
+    incident: str = "I",
+    config: LoopConfig = CONFIG,
+) -> Any:
     with Journal(store, incident, clock=clock) as j:
-        out = run_incident(world, decider, CONFIG, policy, Signer(), j, ALERT)
+        out = run_incident(world, decider, config, policy, Signer(), j, ALERT)
         return out, j.state, [(e.kind, getattr(e, "step", "")) for e in j.events]
 
 
@@ -140,11 +148,28 @@ def test_a_set_that_does_not_recover_is_undone_before_the_next_try(store: SQLite
     assert plan.seen[1][0].verdict == "not verified" and ("started", "try1:act:1:undo") in events
 
 
-def test_out_of_tries_ends_in_the_safe_state_with_nothing_left_in_force(store: SQLiteStore) -> None:
+def test_out_of_time_ends_in_the_safe_state_with_nothing_left_in_force(store: SQLiteStore) -> None:
     world = World({"z"})
-    out, state, _ = run(store, world, Plan([[act("a")], [act("b"), act("c")], [act("d")]]))
-    assert not out.resolved and out.reason.startswith("out of tries") and out.kept == []
+    config = LoopConfig(wait_s=10, hold_s=10, deadline_s=25)
+    out, state, _ = run(store, world, Plan([[act("a")], [act("b"), act("c")], [act("d")]]), config=config)
+    assert not out.resolved and out.reason == "out of time: 25 s and 3 tries, none resolved" and out.kept == []
     assert not any(world.settings.values()) and state.outcome.startswith(HANDED_OVER)
+
+
+def test_a_try_starts_only_inside_the_deadline_whatever_the_count(store: SQLiteStore) -> None:
+    world = World({"a"})
+    config = LoopConfig(wait_s=10, hold_s=10, deadline_s=300)
+    plan = Plan([[act("b")], [act("c")], [act("d")], [act("e")], [act("a")]])  # the fix comes on try 5
+    out, _, _ = run(store, world, plan, config=config)
+    assert out.reason == "resolved on try 5"  # the old 3-try count would have handed this over
+
+
+def test_a_decider_that_is_always_refused_stops_at_the_backstop(store: SQLiteStore) -> None:
+    policy = Policy([Rule("set", precondition=lambda a: "never")])  # refused at once: the clock never moves
+    out, _, _ = run(
+        store, World({"a"}), Plan([[act("b")]]), policy, config=LoopConfig(wait_s=10, hold_s=10, max_tries=4)
+    )
+    assert out.reason == "out of tries: the 4-try backstop, none resolved" and len(out.tries) == 4
 
 
 def test_an_action_with_no_undo_ends_the_incident_after_its_try(store: SQLiteStore) -> None:
