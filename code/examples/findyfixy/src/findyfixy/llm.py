@@ -3,7 +3,7 @@
 Why a module of its own: the call and its settings are infrastructure, the triage
 record and its rules are domain. `findyfixy.triage.record` knows nothing about Ollama, so it
 can be tested and reused without it. Everything that builds an answering model
-(the router, the stress variants, the investigator) takes its settings from here,
+(the router, the investigator) takes its settings from here,
 so a change to temperature or timeout is made once.
 
 Nothing runs at import time except importing the client library.
@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from findyfixy.triage.record import Reply, Triage
 
 # How the answering model is called, defined once for every place that builds it
-# (`ollama_ask`, the stress variant, the investigator).
+# (`ollama_ask`, the investigator).
 #
 # Temperature 0 is greedy decoding: the most likely token every time. The same
 # alert then gets the same triage, which an on-call tool needs for trust and

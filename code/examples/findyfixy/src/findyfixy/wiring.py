@@ -88,16 +88,16 @@ def stage_spans(tracing: "Tracing | None") -> "Stage | None":
 class SharedRetrieval:
     """One database connection, embedder and retriever per process, built on first use.
 
-    Why shared: the console runs triage (recall) and, from Day 5, eval runs
-    whose judge also needs the embedder. Built separately, they held two copies
+    Why shared: an eval session runs recall for every case, and its judge also
+    needs the embedder. Built separately, they held two copies
     of the embedding model and the reranker (about 1.3 GB) and two database
     connections, on a 16 GB machine that also holds two answering models and a
     judge. One instance serves both.
 
     Why lazy: building it loads two models and opens the database. Doing that
     at startup would slow every start and fail it when the database is off,
-    though fake mode needs neither. On first use a failure propagates (the
-    console turns it into a failed run) and the next call tries again. What was
+    though a run that never recalls needs neither. On first use a failure
+    propagates (the run fails with it) and the next call tries again. What was
     built is kept.
 
     Thread safety: one lock covers every use. Neither a psycopg connection nor

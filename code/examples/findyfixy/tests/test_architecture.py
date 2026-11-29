@@ -43,7 +43,7 @@ def test_paths_resolve_to_the_project() -> None:
     assert (paths.ROOT / "pyproject.toml").is_file()
     assert (paths.WORKSPACE / "pyproject.toml").is_file() and (paths.WORKSPACE / "uv.lock").is_file()
     assert paths.DATA == paths.ROOT / "data" and paths.DATA.is_dir()
-    assert paths.PAGE.is_file()
+    assert paths.MAP_PAGE.is_file() and paths.ROOM_PAGE.is_file()
 
 
 def _modules() -> list[Path]:
@@ -176,8 +176,3 @@ def test_pure_modules_import_no_vendor_client() -> None:
     """Pure app modules can be tested with plain values."""
     for name in PURE_MODULES:
         _assert_no_vendor_client(APP / f"{name}.py")
-
-
-def test_the_console_fakes_are_used_only_by_the_console() -> None:
-    """Demo and test data must never become a dependency of real code."""
-    assert _importers("findyfixy.console.fakes") <= {"findyfixy.console.server"}

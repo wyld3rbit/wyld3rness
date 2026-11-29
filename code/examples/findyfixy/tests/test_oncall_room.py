@@ -1,4 +1,9 @@
-"""The incident room: its parsers, its stream, its checks against the services' records, driving, routes, the page."""
+"""The incident room: its parsers, its stream, its checks against the services' records, driving, routes, the page.
+
+The route tests use the real HTTP server on a free port, because the Host, Origin,
+Content-Type and size checks live in the HTTP layer; calling `Room` directly would
+skip them.
+"""
 
 from collections.abc import Iterator
 import http.client
@@ -23,8 +28,8 @@ from findyfixy.console.oncall import (
     service_record,
     settings_of,
 )
-from findyfixy.console.server import RunHub, serve
-from findyfixy.paths import ROOM_PAGE
+from findyfixy.console.server import serve
+from findyfixy.paths import MAP_PAGE, ROOM_PAGE
 from wyld3rness.record import Journal, SQLiteStore
 
 AT = "2026-11-28T00:00:00+00:00"
@@ -226,7 +231,7 @@ def test_start_takes_only_a_storm_count_and_a_decider() -> None:
 @pytest.fixture
 def served(tmp_path: Path) -> Iterator[tuple[Room, int]]:
     r = room(tmp_path, driver_argv=lambda req: [sys.executable, "-c", "import time; time.sleep(30)"])
-    srv = serve(RunHub(live_models=None, sleep=lambda s: None, fake_delay=0), port=0, room=r)
+    srv = serve(r, port=0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield r, srv.server_address[1]
     r.close()
@@ -234,31 +239,72 @@ def served(tmp_path: Path) -> Iterator[tuple[Room, int]]:
     srv.server_close()
 
 
-def call(port: int, method: str, path: str, body: Any = None) -> tuple[int, bytes]:
+def call(
+    port: int, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None, raw: bytes | None = None
+) -> tuple[int, bytes]:
+    """One request with this server's Host; `body` goes as JSON, `raw` as is; `headers` override."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    headers = {"Host": f"127.0.0.1:{port}"}
-    data = None
+    sent = {"Host": f"127.0.0.1:{port}"}
+    data = raw
     if body is not None:
         data = json.dumps(body).encode()
-        headers["Content-Type"] = "application/json"
-    conn.request(method, path, body=data, headers=headers)
+        sent["Content-Type"] = "application/json"
+    sent.update(headers or {})
+    conn.request(method, path, body=data, headers=sent)
     resp = conn.getresponse()
     out = resp.read()
     conn.close()
     return resp.status, out
 
 
-def test_the_room_is_home_the_diagram_moves_and_start_is_checked(served: tuple[Room, int]) -> None:
+def test_the_room_is_home_the_map_is_beside_it_and_start_is_checked(served: tuple[Room, int]) -> None:
     _, port = served
     status, home = call(port, "GET", "/")
-    assert status == 200 and b"Incident room" in home
-    status, diagram = call(port, "GET", "/architecture")
-    assert status == 200 and b"data-status" in diagram
+    assert status == 200 and b"Incident room" in home and b'href="/parts-1-6"' in home
+    status, diagram = call(port, "GET", "/parts-1-6")
+    assert status == 200 and b"data-status" in diagram and b'href="/"' in diagram
+    assert call(port, "GET", "/architecture")[0] == 404  # the old run page is gone
     assert call(port, "POST", "/oncall/start", {"storms": 99, "decider": "model"})[0] == 422
     assert call(port, "POST", "/oncall/start", {"storms": 1, "decider": "runbook"})[0] == 202
     assert call(port, "POST", "/oncall/start", {"storms": 1, "decider": "runbook"})[0] == 409
     status, body = call(port, "POST", "/oncall/stop")
     assert status == 200 and json.loads(body) == {"stopping": True}
+
+
+def test_a_foreign_host_is_refused_on_get_and_a_foreign_origin_on_post(served: tuple[Room, int]) -> None:
+    """DNS rebinding sends another Host; a cross-site page sends its own Origin. Both are 403."""
+    _, port = served
+    assert call(port, "GET", "/", headers={"Host": "evil.example"})[0] == 403
+    start = {"storms": 1, "decider": "runbook"}
+    assert call(port, "POST", "/oncall/start", start, headers={"Origin": "http://evil.example"})[0] == 403
+
+
+def test_start_needs_a_json_content_type(served: tuple[Room, int]) -> None:
+    """A cross-site form cannot send application/json without a preflight, which is never answered."""
+    _, port = served
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    assert call(port, "POST", "/oncall/start", raw=b"storms=1", headers=form)[0] == 415
+
+
+def test_a_body_over_32_kb_is_refused(served: tuple[Room, int]) -> None:
+    _, port = served
+    big = {"Content-Type": "application/json"}
+    assert call(port, "POST", "/oncall/start", raw=b"x" * 40000, headers=big)[0] == 413
+
+
+def test_favicon_requests_get_no_content_and_are_not_logged(served: tuple[Room, int], capsys) -> None:
+    _, port = served
+    status, body = call(port, "GET", "/favicon.ico")
+    call(port, "GET", "/")
+    err = capsys.readouterr().err
+    assert status == 204 and body == b""
+    assert "GET / " in err and "favicon" not in err
+
+
+def test_both_pages_declare_an_inline_icon_so_browsers_do_not_ask_for_one() -> None:
+    for page in (ROOM_PAGE, MAP_PAGE):
+        html = page.read_text()
+        assert 'rel="icon"' in html and 'href="data:' in html, page.name
 
 
 def test_a_reconnecting_viewer_gets_only_what_it_has_not_seen(served: tuple[Room, int]) -> None:
@@ -316,7 +362,10 @@ var document = { getElementById: (id) => ELS[id] || (ELS[id] = node("div")), cre
   createElementNS: (ns, t) => node(t) };
 var __es = null;
 function EventSource() { __es = this; }
-async function fetch() { return { json: async () => ({}) }; }
+async function fetch() { return { status: 404, json: async () => ({}) }; }
+// The dev reload poll: never ticks here, so the engine exits when the script ends.
+function setInterval() { return 0; }
+function clearInterval() {}
 // An element's own text, then its children's, as a browser keeps both.
 function text(n) { return [n.textContent].concat(n.children.map(text)).filter((x) => x).join(" | "); }
 """
@@ -463,6 +512,13 @@ def test_a_settings_event_is_published_when_a_setting_changes_not_every_second(t
     time.sleep(1.2)
     r.close()
     assert [e.data["backoff"] for e in r._events if e.kind == "settings"] == [0.0, 1.0]
+
+
+def test_a_storm_the_loop_gave_up_on_reads_as_not_resolved_never_as_safe() -> None:
+    events = storm_events()
+    events[-1] = dict(events[-1], data=dict(events[-1]["data"], ended="safe state", recovered=False, kept=[]))
+    shown = run_page(events, ["scoreboard"])
+    assert "handed over: not resolved" in shown["scoreboard"] and "safe state" not in shown["scoreboard"]
 
 
 def test_a_storm_whose_act_the_service_never_logged_shows_the_mismatch() -> None:

@@ -75,7 +75,7 @@ def read_models() -> Models:
 def optional_models() -> Models | None:
     """The configured models, or None when small or large is unset.
 
-    For the console, which can run in fake mode with no models at all.
+    For commands that still work without models (`make obs-prices`).
     """
     small, large = os.environ.get("SMALL_MODEL"), os.environ.get("LARGE_MODEL")
     if not (small and large):
@@ -107,7 +107,8 @@ def read_tracing(stack_env: Path | None = None) -> TraceConfig | None:
     keys anywhere means off: tracing is optional. `TRACE_USER` names who ran
     it (every trace's `user.id`), default "local" until Day 7's login.
     `LANGFUSE_PROJECT_ID` (or, for the local host, the stack's own project)
-    lets the console link each run to its trace; without it there is no link.
+    names the backend project, which a link to a trace needs
+    (`TraceConfig.trace_url`); without it there is no link.
     """
     switch = os.environ.get("TRACING", "").strip().lower()
     if switch in _TRACING_OFF:
