@@ -187,6 +187,37 @@ def test_the_runbook_reads_each_kind_from_its_signal() -> None:
     assert runbook(row) == {"cause": "config_push", "fix": "rollback:d-1"}
 
 
+def test_the_runbook_has_no_catch_all_a_storm_no_rule_reads_gets_none() -> None:
+    row = from_simprod(report())[0]
+    gateway = row["signals"]["metrics"]["gateway"]
+    for name in [n for n in gateway if n.startswith("gateway_top_keys")]:
+        gateway[name] = 1.0  # no runaway key: no rule reads a hot shard, and backoff is on
+    assert runbook(row) is None
+    gateway["gateway_backoff_enabled"] = 0.0
+    assert runbook(row) == {"cause": "retry_storm", "fix": "backoff_on"}  # its own signal, not a default
+
+
+def test_a_blinded_kind_loses_its_rule_and_falls_only_to_a_rule_that_reads_its_signals() -> None:
+    row = from_simprod(report())[0]  # a hot shard: a runaway key, backoff on
+    assert runbook(row, blind={"hot_shard"}) is None  # no other rule reads a runaway key with backoff on
+    row["signals"]["metrics"]["gateway"]["gateway_backoff_enabled"] = 0.0  # now a compound storm
+    assert runbook(row, blind={"compound"}) == {"cause": "retry_storm", "fix": "backoff_on"}  # backoff off is true
+    assert runbook(row, blind={"compound", "retry_storm"}) is None
+
+
+def test_the_runbook_baseline_grades_no_rule_as_a_miss_not_a_run_error() -> None:
+    from datetime import UTC, datetime
+
+    from findyfixy.evals.baselines import NO_RULE, rules
+
+    case = to_case(load_golden(GOLDEN_PATH)[0])
+    blank = {case.meta["source_id"]: {"signals": {"metrics": {}, "deploys": []}}}  # signals no rule reads
+    assert rules(blank).answer(case).labels == NO_RULE
+    out = run_baseline(rules(blank), [case], datetime(2026, 11, 28, tzinfo=UTC))
+    overall = out["aggregates"]["overall"]
+    assert overall["n_run_errors"] == 0 and overall["scores"]["cause_match"]["mean"] == 0.0
+
+
 def test_the_nearest_neighbour_copies_the_closest_past_incident() -> None:
     row = from_simprod(report())[0]
     assert nearest_neighbour([row]) == labels(row) and nearest_neighbour([]) is None

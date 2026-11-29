@@ -57,6 +57,8 @@ make eval         # score FindyFixy on the golden cases through the harness (liv
 make sim-up       # start simprod, the simulated production
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
 make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo
+make oncall-test SEED=3 STORMS=2   # the experiment: each storm under nobody, the runbook, the model and the runbook then the model
+make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   # its table and tests, from the saved file
 make test         # the harness and FindyFixy tests, with fakes, about a minute
 ```
 

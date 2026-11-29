@@ -121,10 +121,75 @@ def test_try_one_asks_the_gates_question_and_a_retry_is_told_what_the_system_did
     assert "shard 0 is 40% full" in asked[1] and "confidence" not in history_text([tried])
 
 
+def test_a_retry_is_told_which_actions_were_left_out_of_a_partly_applied_try_and_why() -> None:
+    cap = Action("rate_cap", {"key": "acct-1", "rps": 10.0})
+    back = Action("rollback", {"deploy_id": "d-9"})
+    tried = Try(
+        1, (cap,), (), 0.0, "not verified", reasons=("rollback(deploy_id=d-9): d-9 is not live",), dropped=(back,)
+    )
+    text = history_text([tried])
+    assert "try 1: rate_cap(key=acct-1, rps=10.0): applied, but customers were still failing" in text
+    assert "not applied, refused by the policy: rollback(deploy_id=d-9)" in text and "d-9 is not live" in text
+
+
+def test_the_summary_names_the_settings_it_ran_under_and_what_each_try_dropped() -> None:
+    from findyfixy.oncall.__main__ import summary
+    from wyld3rness.loop.run import LoopConfig, Outcome
+
+    back = Action("rollback", {"deploy_id": "d-9"})
+    out = Outcome(
+        "safe state", "out of time", [Try(1, (Action("backoff", {}),), (), 1.0, "not verified", dropped=(back,))]
+    )
+    got = summary(out, 100.0, LoopConfig(wait_s=20, hold_s=30, partial="allowed", early=False))
+    assert got["partial"] == "allowed" and got["early"] is False
+    assert got["tries"][0]["dropped"] == ["rollback(deploy_id=d-9)"] and got["tries"][0]["acted_at_unix"] == 101.0
+
+
 def test_the_runbook_decides_from_the_signals_with_no_model() -> None:
     signals = {"metrics": {"ledger": {'ledger_disk_used_ratio{shard="3"}': 1.0}}, "deploys": None, "errors": []}
     proposal = RunbookDecider(lambda: signals, lambda: 200.0).decide("ignored", [])
     assert proposal.actions == (Action("disk_quota", {"shard": 3, "quota_gb": 200.0}),)
+
+
+def test_a_blind_runbook_proposes_nothing_and_says_no_rule_matched() -> None:
+    signals = {"metrics": {"ledger": {'ledger_disk_used_ratio{shard="3"}': 1.0}}, "deploys": None, "errors": []}
+    proposal = RunbookDecider(lambda: signals, lambda: 200.0, blind={"disk_full"}).decide("ignored", [])
+    assert proposal.actions == () and proposal.detail == {"runbook": None, "no_proposal": "no rule matched"}
+
+
+def test_the_chain_gives_the_model_the_try_the_runbook_has_no_rule_for() -> None:
+    from wyld3rness.loop.run import Fallthrough
+
+    signals = {"metrics": {"ledger": {'ledger_disk_used_ratio{shard="3"}': 1.0}}, "deploys": None, "errors": []}
+    graph = {"diagnosis": {"cause": "disk_full", "fix": [{"action": "raise_quota", "target": "3"}]}}
+    model = ModelDecider(lambda question: graph, lambda: 200.0)
+    chain = Fallthrough(RunbookDecider(lambda: signals, lambda: 200.0, blind={"disk_full"}), model, "runbook", "model")
+    proposal = chain.decide("the case", [])
+    assert proposal.actions == (Action("disk_quota", {"shard": 3, "quota_gb": 200.0}),)
+    assert proposal.detail["decided_by"] == "model" and proposal.detail["passed"]["decided_by"] == "runbook"
+
+
+def test_runbook_blind_takes_only_known_causes() -> None:
+    import argparse
+
+    from findyfixy.oncall.__main__ import blind_kinds
+
+    assert blind_kinds("hot_shard, retry_storm") == ("retry_storm", "hot_shard")  # the catalogue's order
+    with pytest.raises(argparse.ArgumentTypeError):
+        blind_kinds("hot_shard,typo")
+
+
+def test_the_summary_names_the_decider_the_blind_kinds_and_who_answered_each_try() -> None:
+    from findyfixy.oncall.__main__ import summary
+    from wyld3rness.loop.run import Outcome
+
+    tries = [
+        Try(1, (Action("backoff", {}),), (), 1.0, "not verified", detail={"decided_by": "runbook", "runbook": None}),
+        Try(2, (Action("backoff", {}),), (), 2.0, "not verified", detail={"diagnosis": {"cause": "retry_storm"}}),
+    ]
+    got = summary(Outcome("safe state", "out of time", tries), 0.0, None, "chain", ("hot_shard",))
+    assert got["decider"] == "chain" and got["runbook_blind"] == ["hot_shard"]
+    assert [t["decided_by"] for t in got["tries"]] == ["runbook", "chain"] and got["tries"][1]["cause"] == "retry_storm"
 
 
 PRICE = ModelPrice("m", 0.00000005, 0.0000004, "ref")

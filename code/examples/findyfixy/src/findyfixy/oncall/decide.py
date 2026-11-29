@@ -1,10 +1,13 @@
-"""The deciders the loop asks: FindyFixy's triage graph, and a runbook with no model.
+"""The deciders the loop asks: FindyFixy's triage graph, a runbook with no model, and the two chained.
 
     ModelDecider    the case ─► triage graph (recall, small, then large; the diagnosis contract)
                     try 1: the case exactly as the eval gate's cases are written
                     try 2+: the case, then what was tried and why it failed
                     every model call reserves its worst case on the incident's budget first
-    RunbookDecider  the gathered signals ─► step 2's runbook rules ─► the same typed fix, no model
+    RunbookDecider  the gathered signals ─► step 2's runbook rules ─► the same typed fix, no model;
+                    no rule matched ─► an empty proposal (alone: handed over; in a chain: the model's try)
+    chain           Fallthrough(RunbookDecider, ModelDecider) from the harness: the runbook's rule on
+                    try 1, the model on every try the rule did not fix or had no rule for
 
 Why try 1 is the gate's prompt
     The eval gate grades the diagnosis on recorded incidents with exactly this
@@ -14,13 +17,14 @@ Why try 1 is the gate's prompt
 
 Why the history says what the system did, not what the model thought
     A retry is told the actions, the verdict measured on customers, and the
-    policy's reasons, all from code. It is not told the model's own earlier
+    policy's reasons, all from code; when only the allowed part of a proposal
+    was applied, it is also told which actions were left out and why. It is not told the model's own earlier
     confidence: that is text it wrote, and it would anchor the next answer.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from findyfixy.evals.diagnosis import runbook
@@ -28,7 +32,7 @@ from findyfixy.oncall.env import to_actions
 from findyfixy.oncall.rules import echo
 from findyfixy.triage.record import Reply
 from wyld3rness.loop.budget import Budget
-from wyld3rness.loop.run import Proposal, Try
+from wyld3rness.loop.run import NO_PROPOSAL, Proposal, Try
 
 MAX_OUTPUT_TOKENS = 400  # a diagnosis reply is about 100 tokens; the cap bounds the budget's worst case
 VERDICTS = {
@@ -48,6 +52,9 @@ def history_text(history: Sequence[Try]) -> str:
     for t in history:
         fix = ", ".join(echo(a.label()) for a in t.actions)
         lines.append(f"- try {t.number}: {fix}: {VERDICTS.get(t.verdict, t.verdict)}")
+        if t.dropped:  # applied in part: say what was left out, then why
+            left_out = ", ".join(echo(a.label()) for a in t.dropped)
+            lines.append(f"    not applied, refused by the policy: {left_out}")
         lines.extend(f"    {reason}" for reason in t.reasons)
     lines.append("Propose a fix that differs from the ones tried.")
     return "\n".join(lines)
@@ -90,17 +97,33 @@ class ModelDecider:
         return Proposal(to_actions(diagnosis["fix"], self._rate()), dict(out))
 
 
-class RunbookDecider:
-    """Step 2's runbook rules as a decider: the same typed fix, from the gathered signals, with no model."""
+NO_RULE = "no rule matched"
 
-    def __init__(self, signals: Callable[[], Mapping[str, Any]], customers_rate: Callable[[], float]) -> None:
-        self._signals, self._rate = signals, customers_rate
+
+class RunbookDecider:
+    """Step 2's runbook rules as a decider: the same typed fix, from the gathered signals, with no model.
+
+    `blind` names the causes the runbook has no rule for (`runbook`). When no
+    rule matches, the proposal is empty and says why (`NO_PROPOSAL`): alone,
+    the loop hands the incident over at once; behind `Fallthrough`, the model
+    takes the try.
+    """
+
+    def __init__(
+        self,
+        signals: Callable[[], Mapping[str, Any]],
+        customers_rate: Callable[[], float],
+        blind: Collection[str] = (),
+    ) -> None:
+        self._signals, self._rate, self._blind = signals, customers_rate, frozenset(blind)
 
     def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
-        """The runbook's fix; a retry gets the same answer, since the rules do not learn."""
+        """The runbook's fix, or nothing; a retry gets the same answer, since the rules do not learn."""
         signals = dict(self._signals())
         signals["deploys"] = signals.get("deploys") or []
-        found = runbook({"signals": signals})
+        found = runbook({"signals": signals}, self._blind)
+        if found is None:
+            return Proposal((), {"runbook": None, NO_PROPOSAL: NO_RULE})
         fix = [_fix_item(part) for part in found["fix"].split(",") if part]
         return Proposal(to_actions(fix, self._rate()), {"runbook": found})
 

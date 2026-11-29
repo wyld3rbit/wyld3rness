@@ -330,6 +330,7 @@ def main(argv: list[str] | None = None) -> None:
             log_path=DEFAULT_LOG,
             compose_file=WORKSPACE / "examples" / "simprod" / "docker-compose.yml",
             workspace=WORKSPACE,
+            events_file=WORKSPACE / "examples" / "simprod" / "results" / "live-events.jsonl",  # make oncall's
         ).watch()
         server = serve(room, tracing, port=port, dev_root=dev)
         port = server.server_address[1]

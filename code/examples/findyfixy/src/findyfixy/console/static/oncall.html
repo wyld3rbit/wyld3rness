@@ -62,7 +62,7 @@ td.changed{color:var(--warn)}
   <span class="sub" id="mode">watching</span>
   <div class="controls">
     <label>storms <select id="storms"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select></label>
-    <label>decider <select id="decider"><option value="model">model</option><option value="runbook">runbook</option></select></label>
+    <label>decider <select id="decider"><option value="model">model</option><option value="runbook">runbook</option><option value="chain">runbook, then model</option></select></label>
     <button id="start" type="button">Start</button>
     <button id="stop" type="button" disabled>Stop</button>
     <a href="/parts-1-6" title="A static map of the system as it stood after Part 6, before the loop could act">Parts 1–6: before autonomy</a>
@@ -84,7 +84,7 @@ td.changed{color:var(--warn)}
   <section class="card"><h2>Checks, per incident <span class="sub">(computed when it closes)</span></h2>
     <table><thead><tr><th>incident</th><th>outcome</th><th>every act logged by its service once</th><th>no refused or reused pass</th><th>nothing left in force after a hand-over</th><th>loop's verdict = driver's</th></tr></thead><tbody id="checks"></tbody></table></section>
   <section class="card"><h2>Scoreboard <span class="sub">(the driver's result per storm)</span></h2>
-    <table><thead><tr><th>storm</th><th>fault (sealed from the loop)</th><th>outcome</th><th>customers recovered</th><th>customer minutes</th><th>kept</th></tr></thead><tbody id="scoreboard"></tbody></table></section>
+    <table><thead><tr><th>storm</th><th>arm</th><th>fault (sealed from the loop)</th><th>outcome</th><th>customers recovered</th><th>customer minutes</th><th>kept</th></tr></thead><tbody id="scoreboard"></tbody></table></section>
 </main>
 <script>
 "use strict";
@@ -110,10 +110,10 @@ function stepSummary(d) {
   if (d.event === "closed") return ["closed: " + (b.outcome || ""), ""];
   if (d.event === "failed") return [step + " failed", b.error || ""];
   if (d.event === "started") return step.indexOf(":act:") >= 0 ? [step + " sending " + label(b.input), "intent written before it is sent"] : [step + " ...", ""];
-  if (step.endsWith(":decide")) { const g = (out.detail || {}).diagnosis || (out.detail || {}).runbook || {}; return [step + ": " + (out.actions || []).map(label).join(", "), "cause " + (g.cause || "?") + (out.detail && out.detail.model_used ? " · " + out.detail.model_used : "")]; }
-  if (step.endsWith(":check")) { const r = out.refused || []; return [step + ": " + (r.length ? "refused" : "allowed"), r.join("; ")]; }
+  if (step.endsWith(":decide")) { const d = out.detail || {}; const g = d.diagnosis || d.runbook || {}; const by = d.decided_by ? " · decided by " + d.decided_by + (d.passed ? " (" + d.passed.decided_by + ": " + (d.passed.no_proposal || "nothing") + ")" : "") : ""; if (!(out.actions || []).length) return [step + ": nothing proposed", (d.no_proposal || "") + by]; return [step + ": " + (out.actions || []).map(label).join(", "), "cause " + (g.cause || "?") + (d.model_used ? " · " + d.model_used : "") + by]; }
+  if (step.endsWith(":check")) { const r = out.refused || [], dr = out.dropped_reasons || []; return [step + ": " + (r.length ? "refused" : dr.length ? "allowed in part" : "allowed"), (r.length ? r : dr).join("; ")]; }
   if (step.indexOf(":act:") >= 0) return [step + ": " + (out.ok ? "carried out" : "not carried out") + " " + label(out.action), "undo: " + (out.undo ? label(out.undo) : "none") + " · " + (out.detail || "")];
-  if (step.endsWith(":verify")) return [step + ": " + (out.verdict || ""), ""];
+  if (step.endsWith(":verify")) return [step + ": " + (out.verdict || ""), out.early === "failing" ? "the sequential test called it failing " + out.decided_after_s + " s after the act" : ""];
   if (step.endsWith(":observe")) { const t = out.observation || ""; return [step + ": case read", (t.match(/Not available/) ? "a source could not be read" : "every source read")]; }
   return [step, ""];
 }
@@ -173,13 +173,17 @@ const DESCRIBE = {
     $("mode").textContent = "run finished (exit " + d.exit + "); watching"; $("start").disabled = false; $("stop").disabled = true;
     if (d.exit !== 0) row($("loopsteps"), "✗", "the storm driver stopped (exit " + d.exit + ")", (d.tail || []).slice(-4).join(" · "), "bad");
   },
-  storm_started: (d, t) => { S.storm = {t: d.wall || t, id: d.storm}; S.phases = {}; S.customers = []; showStrip([["storm", d.number + " of " + d.of], ["fault (sealed from the loop):", d.fault], ["incident", d.incident]]); drawChart(); },
+  storm_started: (d, t) => {
+    S.storm = {t: d.wall || t, id: d.storm}; S.phases = {}; S.customers = [];
+    const arm = d.arm ? [["arm", d.arm + (d.position ? " (" + d.position + " of " + d.arms + ")" : "")]] : [];
+    showStrip([["storm", d.number + " of " + d.of]].concat(arm, [["fault (sealed from the loop):", d.fault], ["incident", d.incident || "none: nobody acts"]])); drawChart();
+  },
   storm_phase: (d, t) => { S.phases[d.phase] = d.wall || t; const s = $("strip"); s.append(el("span", "· " + d.phase)); drawChart(); },
   customers: (d, t) => { S.customers.push({t: d.source === "driver" ? (d.wall || t) : d.at, ok: d.ok, failed: d.failed}); if (S.customers.length > 2000) S.customers.shift(); $("chartsrc").textContent = d.source === "driver" ? "(the storm driver's own scraper)" : "(the room's own scrape)"; drawChart(); },
   storm_result: (d) => {
     // The event log's words, never "safe state": that names how the loop stops, not how the system is.
-    const outcome = d.ended === "resolved" ? "resolved" : d.ended ? "handed over: not resolved" : "?";
-    const tr = el("tr"); [d.storm, d.fault, outcome, d.recovered ? "yes" : "no", fmt(d.customer_minutes), (d.kept || []).join(", ") || "nothing"].forEach((v) => tr.append(el("td", String(v)))); $("scoreboard").append(tr);
+    const outcome = d.ended === "resolved" ? "resolved" : d.ended ? "handed over: not resolved" : d.arm === "nobody" ? "no loop: watched only" : "?";
+    const tr = el("tr"); [d.storm, d.arm || "loop", d.fault, outcome, d.recovered ? "yes" : "no", fmt(d.customer_minutes), (d.kept || []).join(", ") || "nothing"].forEach((v) => tr.append(el("td", String(v)))); $("scoreboard").append(tr);
   },
   loop_step: (d) => {
     if (d.incident !== S.incident) { S.records.concat(S.acts).forEach((x) => { x.frozen = true; }); S.incident = d.incident; S.before = S.settings ? Object.assign({}, S.settings) : {}; row($("loopsteps"), "·", "incident " + d.incident, ""); }

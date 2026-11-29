@@ -20,6 +20,7 @@ from typing import Any, get_args
 import pytest
 
 from findyfixy.console.oncall import (
+    CHECK_DELAY_S,
     MAX_EVENTS,
     OnCallKind,
     Room,
@@ -218,6 +219,7 @@ def test_the_check_counts_every_sender_compares_results_and_keeps_the_settings_i
 
 def test_start_takes_only_a_storm_count_and_a_decider() -> None:
     assert StartRequest.model_validate({"storms": 8, "decider": "model"}).storms == 8
+    assert StartRequest.model_validate({"storms": 1, "decider": "chain"}).decider == "chain"  # runbook, then model
     for bad in (
         {"storms": 0, "decider": "model"},
         {"storms": 9, "decider": "model"},
@@ -525,3 +527,88 @@ def test_a_storm_whose_act_the_service_never_logged_shows_the_mismatch() -> None
     shown = run_page(storm_events(service_logged=False), ["loopsteps", "checks"])
     assert "✗ 0 of 1 acts matched; no record: try1:act:1" in shown["checks"]
     assert "…" in shown["loopsteps"]  # the act is still waiting for its record
+
+
+def experiment_events() -> list[dict[str, Any]]:
+    """An experiment's storm under two arms as the driver streams them: nobody (no incident), then the model."""
+    ev = lambda kind, t, **d: {"kind": kind, "t": t, "data": d}  # noqa: E731
+    result = {"storm": "s3-01", "fault": "hot_shard", "recovered": False, "customer_minutes": 1.9, "invalid": []}
+    arm = {"number": 1, "of": 2, "arms": 4}
+    return [
+        ev(
+            "storm_started", 1, wall=1, storm="s3-01", fault="hot_shard", incident=None, arm="nobody", position=1, **arm
+        ),
+        ev("storm_phase", 2, wall=21, phase="fault", at=20),
+        ev("storm_result", 3, incident=None, arm="nobody", ended=None, kept=[], agree=None, **result),
+        ev(
+            "storm_started",
+            4,
+            wall=400,
+            storm="s3-01",
+            fault="hot_shard",
+            incident="I2",
+            arm="model-allowed",
+            position=2,
+            **arm,
+        ),
+        ev(
+            "storm_result",
+            5,
+            incident="I2",
+            arm="model-allowed",
+            ended="resolved",
+            kept=["backoff()"],
+            agree=True,
+            **result,
+        ),
+    ]
+
+
+def test_an_experiment_shows_the_arm_on_the_strip_and_the_scoreboard_and_a_nobody_storm_has_its_row() -> None:
+    shown = run_page(experiment_events(), ["strip", "scoreboard", "checks"])
+    assert "model-allowed (2 of 4)" in shown["strip"] and "I2" in shown["strip"]
+    rows = shown["scoreboard"]
+    assert "nobody" in rows and "no loop: watched only" in rows and "model-allowed" in rows and "resolved" in rows
+    assert shown["checks"] == ""  # a nobody storm has no incident, so no checks row
+
+
+def test_the_room_checks_no_incident_for_a_nobody_storm(tmp_path: Path) -> None:
+    script = tmp_path / "driver.py"
+    script.write_text(
+        textwrap.dedent("""
+        import json
+        print(json.dumps({"event": "storm_result", "wall": 1.0, "storm": "s3-00", "kind": "retry_storm",
+                          "incident": None, "arm": "nobody", "recovered": False}), flush=True)
+    """)
+    )
+    r = room(tmp_path, driver_argv=lambda req: [sys.executable, str(script)])
+    r.start(StartRequest(storms=1, decider="runbook"))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not any(e.kind == "run_finished" for e in r._events):
+        time.sleep(0.05)
+    time.sleep(CHECK_DELAY_S + 0.5)
+    r.close()
+    result = next(e for e in r._events if e.kind == "storm_result")
+    assert result.data["arm"] == "nobody" and r._results == {}
+    assert not any(e.kind == "checks" for e in r._events)
+
+
+def test_a_run_started_in_a_terminal_shows_through_the_drivers_events_file(tmp_path: Path) -> None:
+    events = tmp_path / "live-events.jsonl"
+    events.write_text('{"event": "storm_started", "storm": "old", "kind": "x"}\n')  # a run from before: skipped
+    r = room(tmp_path, events_file=events)
+    t = threading.Thread(target=r._events_file_loop, daemon=True)
+    t.start()
+    time.sleep(0.3)
+    events.unlink()  # a new run replaces the file, as the driver does
+    with events.open("a") as f:
+        f.write('{"event": "storm_started", "wall": 1, "storm": "s37-00", "kind": "disk_full", "arm": "nobody"}\n')
+        f.write('{"event": "storm_phase", "wall": 2, "phase": "fault"')  # a line still being written
+    time.sleep(1.2)
+    with events.open("a") as f:
+        f.write(', "at": 20}\n')
+    time.sleep(1.2)
+    r.close()
+    shown = [(e.kind, e.data.get("storm") or e.data.get("phase")) for e in r._events]
+    assert shown == [("storm_started", "s37-00"), ("storm_phase", "fault")]
+    assert r._events[0].data["fault"] == "disk_full" and r._events[0].data["arm"] == "nobody"

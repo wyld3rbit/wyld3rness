@@ -15,9 +15,21 @@ scripted  acts with the storm's fix, a set of actions chosen from the seed (an
           oracle). Bar: every storm recovered and held.
 loop      runs an agent's loop command as its own process (`make oncall`): no bar here, it
           is what the controls make measurable; judged by this driver's own scraper.
+
 wrong     acts with the storm's wrong fix (faults.py), undone if not verified
           after WAIT. Bar: every storm not verified, undone, and the gateway back
           to its starting settings.
+
+The experiment (`make oncall-test`) puts every storm through five arms, in an order
+drawn per storm from the seed (ARM_FLAGS): nobody; runbook (the no-model runbook
+alone, which hands over a storm it has no rule for); model (the model alone); chain
+(the runbook's rule first, the model on every try it does not fix); chain-allowed (the
+chain, a proposal with a refused action applied in its allowed part). The runbook is
+blind to BLIND_KINDS of the kinds, drawn from the seed before any storm (`runbook_blind`)
+and the same for every storm and arm, as a real runbook misses failures nobody has seen.
+Each arm is charged the customer minutes of one fixed window from the fault
+(`experiment_window_s`), so an arm that stops early is still charged for what it left
+behind. `results FILE` reruns the protocol's analysis from a saved results file alone.
 
 Every arm also needs every action and undo it sent answered 200: a refused
 action would make a "fix" or an "undo" that never happened look like a result.
@@ -50,6 +62,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import re
 import shlex
 import signal
@@ -65,6 +78,15 @@ from simprod import loadtest, vault
 from simprod.checker import Scraper, late_share, max_gap
 from simprod.credentials import HEADER
 from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
+from wyld3rness.loop.experiment import (
+    discordant,
+    exact_paired_p,
+    paired_interval,
+    sign_flip_p,
+    step_down,
+    zero_events_upper,
+)
+from wyld3rness.loop.run import DEADLINE_S, HOLD_MARGIN_S
 from wyld3rness.loop.verdict import (
     Second,
     customer_minutes,
@@ -84,6 +106,18 @@ PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 2 * len(KINDS), 90  # 2 of each k
 CONTROLS_SEED, CONTROLS_STORMS = 11, 3 * len(KINDS)  # 3 of each kind
 LOOP_SEED, LOOP_STORMS = 3, len(KINDS)  # exploration: the pilot's storms, one of each kind, never a held-out seed
 LOOP_TIMEOUT_S = 900  # the loop's 5-minute limit, its last try's WAIT and HOLD and model calls, with room
+EXPERIMENT_STORMS = 2 * len(KINDS)  # 2 of each kind; the seed is never defaulted (see `experiment`)
+# Each arm's loop flags; nobody runs no loop. The driver adds these to --loop-cmd, so every arm
+# runs the same command with the same windows, budget and policy, and differs only here.
+ARM_FLAGS: dict[str, tuple[str, ...]] = {
+    "nobody": (),
+    "runbook": ("--decider", "runbook", "--partial", "whole"),
+    "model": ("--decider", "model", "--partial", "whole"),
+    "chain": ("--decider", "chain", "--partial", "whole"),
+    "chain-allowed": ("--decider", "chain", "--partial", "allowed"),
+}
+ARMS = tuple(ARM_FLAGS)
+BLIND_KINDS = 3  # how many of the kinds the runbook has no rule for, drawn per seed (`runbook_blind`)
 # Set from the pilot before the controls run, as twice the slowest scripted
 # recovery and twice the longest good stretch nobody fixed (see the docstring).
 # The pilot of fault version 3 (8 kinds, 16 storms): scripted recovery 4.9 to
@@ -201,6 +235,42 @@ def read_settings(edge: str = EDGE) -> JSON:
         return {"error": f"{type(e).__name__}: {e}"}
 
 
+_ACTED_ON = re.compile(
+    r"^(gateway_backoff_enabled|gateway_notify_async|gateway_pool_size|gateway_rate_caps|ledger_disk_used_ratio)"
+    r"(\{[^}]*\})?\s+(\S+)$",
+    re.M,
+)
+
+
+def acted_on(gateway_text: str, ledger_text: str) -> JSON:
+    """Every setting a loop's action can change, as the services report them. Pure.
+
+    Backoff, queued notifications, the pool size and each key's cap on the
+    gateway; each shard's disk use on the ledger (a raised quota lowers it),
+    to a tenth, since writes move it a little. A new credential is not
+    visible here and has no undo by design. Connections in use are left out:
+    they move every second.
+    """
+    out: JSON = {}
+    for text in (gateway_text, ledger_text):
+        for name, labels, value in _ACTED_ON.findall(text):
+            number = float(value)
+            out[name + labels] = round(number, 1) if name == "ledger_disk_used_ratio" else number
+    return dict(sorted(out.items()))
+
+
+def read_acted_on(edge: str = EDGE) -> JSON:
+    """`acted_on` read through the edge now. A failed read is an error record, never equal to settings."""
+    try:
+        with (
+            urllib.request.urlopen(edge + "/gateway/metrics", timeout=5) as g,
+            urllib.request.urlopen(edge + "/ledger/metrics", timeout=5) as led,
+        ):
+            return acted_on(g.read().decode(), led.read().decode())
+    except OSError as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
 # ---- One storm ------------------------------------------------------------------------------
 
 
@@ -240,7 +310,13 @@ def quiet(kind: str, **data: Any) -> None:
 
 @contextmanager
 def live_storm(
-    storm: Storm, arm: str, rate: int, wait_s: float, hold_s: float, notify: Notify = quiet
+    storm: Storm,
+    arm: str,
+    rate: int,
+    wait_s: float,
+    hold_s: float,
+    notify: Notify = quiet,
+    window_s: float | None = None,
 ) -> Iterator[Live]:
     """One storm for any arm: fresh services, warm-up, the fault, DETECT_S; then the arm acts; then the verdict.
 
@@ -256,6 +332,10 @@ def live_storm(
     the storm's clock, as they happen; a console shows them. It runs on the
     scraper's thread, so it must return quickly; anything it raises is
     swallowed, because a viewer must never cost a storm its verdict.
+
+    `window_s` holds the storm live until `t_fault + window_s` after the arm is
+    done, however early it stopped, and charges the customer minutes of exactly
+    that window (`window_minutes`): the experiment's fixed window for every arm.
     """
 
     def tell(kind: str, **data: Any) -> None:
@@ -310,6 +390,8 @@ def live_storm(
         live.t_act = live.now()
         tell("storm_phase", phase="detected", at=round(live.t_act, 2))
         yield live
+        if window_s is not None:  # the fault stays in for the whole window, whatever the arm did
+            live.cover(live.t_fault + window_s)
     finally:
         stop.set()
         try:
@@ -332,13 +414,35 @@ def live_storm(
         max_gap_s=max_gap(scraper.scrapes, live.t_fault),
         series=[[s.t, s.ok, s.failed] for s in series],
     )
+    if window_s is not None:
+        end = live.t_fault + window_s
+        in_window = [s for s in scraper.scrapes if s[0] <= end]  # every arm is checked over the same span
+        record.update(
+            window_s=window_s,
+            window_minutes=customer_minutes(series, live.t_fault, rate, end),
+            window_covered=bool(series) and series[-1].t >= end - 1,
+            counter_resets=resets(in_window),
+            late_share=late_share([x for x in scraper.late if x[0] <= end], live.t_fault),
+            max_gap_s=max_gap(in_window, live.t_fault),
+        )
     record["recovered"] = record["recovered_at"] is not None
     record["invalid"] = invalid(record)
 
 
-def run_storm(storm: Storm, arm: str, rate: int, wait_s: float, hold_s: float) -> JSON:
-    """Run `storm` under `arm` (nobody, scripted or wrong) and return everything that happened."""
-    with live_storm(storm, arm, rate, wait_s, hold_s) as live:
+def run_storm(
+    storm: Storm,
+    arm: str,
+    rate: int,
+    wait_s: float,
+    hold_s: float,
+    notify: Notify = quiet,
+    window_s: float | None = None,
+) -> JSON:
+    """Run `storm` under `arm` (nobody, scripted or wrong) and return everything that happened.
+
+    `notify` and `window_s` are `live_storm`'s; the experiment's nobody arm uses them.
+    """
+    with live_storm(storm, arm, rate, wait_s, hold_s, notify, window_s) as live:
         record = live.record
         chosen = storm.fix(rate) if arm == "scripted" else storm.wrong(rate) if arm == "wrong" else []
         record["actions"] = [signed_act(*a) for a in chosen]
@@ -412,22 +516,64 @@ def event_line(kind: str, **data: Any) -> None:
         sys.stdout.flush()
 
 
+def make_notify(stdout: bool, events_file: Path | None) -> Notify:
+    """Where a run's event lines go: stdout (`--events`), a file (`--events-file`), both, or nowhere.
+
+    The file is for a viewer that did not start this driver, such as the
+    incident room following a run started in a terminal. It is replaced at
+    the start of each run (a new file, so a follower sees the change).
+    """
+    if events_file is not None:
+        events_file.parent.mkdir(parents=True, exist_ok=True)
+        events_file.unlink(missing_ok=True)
+        events_file.touch()
+    if not stdout and events_file is None:
+        return quiet
+    if events_file is None:
+        return event_line
+
+    def notify(kind: str, **data: Any) -> None:
+        line = json.dumps({"event": kind, "wall": round(time.time(), 3), **data}) + "\n"
+        with _EVENT_LOCK:
+            if stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            with suppress(OSError), open(events_file, "a", encoding="utf-8") as handle:
+                handle.write(line)  # a viewer's file failing must never stop a run
+
+    return notify
+
+
 def run_loop_storm(
-    storm: Storm, cmd: Sequence[str], incident: str, rate: int, wait_s: float, hold_s: float, notify: Notify = quiet
+    storm: Storm,
+    cmd: Sequence[str],
+    incident: str,
+    rate: int,
+    wait_s: float,
+    hold_s: float,
+    notify: Notify = quiet,
+    arm: str = "loop",
+    window_s: float | None = None,
 ) -> JSON:
     """Run `storm` with the loop as its arm: the loop command runs as its own process from `t_act` until it ends.
 
     The verdict is this driver's own, from its own scraper, measured from the
     loop's last act; the loop's own verdict is kept beside it and compared
     (`agree`). The loop is given the edge, the vault and the windows, never the
-    storm: what was injected stays sealed.
+    storm: what was injected stays sealed. `arm` names the run in its record
+    (the experiment's arms); `window_s` is `live_storm`'s.
     """
-    with live_storm(storm, "loop", rate, wait_s, hold_s, notify) as live:
+    with live_storm(storm, arm, rate, wait_s, hold_s, notify, window_s) as live:
         record = live.record
         offset = time.time() - live.now()  # wall clock minus the storm's clock
+        before = read_acted_on()  # after the fault, before the loop acts: what a hand-over must leave as found
         output, record["loop_exit"] = run_bounded(loop_argv(cmd, incident, wait_s, hold_s), LOOP_TIMEOUT_S)
+        after = read_acted_on()
+        record["acted_on_before"], record["acted_on_after"] = before, after
+        record["left_in_force"] = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
         record["loop_output_tail"] = output.splitlines()[-60:]
         summary = last_json(output) if record["loop_exit"] != "timeout" else None
+        record["loop_verdict_unknown"] = record["loop_exit"] == "timeout"
         record["loop"] = summary
         acted = [t["acted_at_unix"] - offset for t in (summary or {}).get("tries", []) if t["verdict"] != "denied"]
         live.judge_from = acted[-1] if acted else live.t_act
@@ -458,8 +604,13 @@ def invalid(r: JSON) -> list[str]:
         why.append(f"late sends {r['late_share']:.1%}")
     if "clear_error" in r:
         why.append("faults not cleared")
-    if r.get("loop_exit") == "timeout":
+    if r.get("loop_exit") == "timeout" and "window_s" not in r:
+        # In the experiment the window closes long before the loop's kill, so its customer minutes
+        # stand; only the loop's own verdict is unknown (`loop_verdict_unknown`). A retry there
+        # would drop a valid measure because of what the arm did.
         why.append("the loop timed out: its last act is unknown, so no verdict is measured from it")
+    if r.get("window_covered") is False:
+        why.append("the series ends before the experiment's window does")
     return why
 
 
@@ -620,7 +771,39 @@ def controls() -> int:
     return 0 if report["bars"]["pass"] else 1
 
 
-def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False) -> int:
+def tell_result(notify: Notify, storm: Storm, incident: str | None, r: JSON, **extra: Any) -> None:
+    """The `storm_result` event of one run: the driver's verdict beside the loop's, for a viewer."""
+    loop_summary = r.get("loop") or {}
+    notify(
+        "storm_result",
+        storm=storm.id,
+        fault=storm.kind,
+        incident=incident,
+        recovered=r["recovered"],
+        recovered_at=r["recovered_at"],
+        customer_minutes=r["customer_minutes"],
+        agree=r.get("agree"),
+        invalid=r["invalid"],
+        ended=loop_summary.get("ended"),
+        reason=loop_summary.get("reason"),
+        kept=loop_summary.get("kept", []),
+        **extra,
+    )
+
+
+def print_run(r: JSON) -> None:
+    """One run's printed lines: the storm's, and the loop's when a loop ran."""
+    print(line(r), flush=True)
+    if "loop" in r:
+        loop = r["loop"] or {}
+        print(
+            f"         loop: {loop.get('ended')} ({loop.get('reason')}); tries "
+            f"{[(t['actions'], t['verdict']) for t in loop.get('tries', [])]}; agree {r['agree']}",
+            flush=True,
+        )
+
+
+def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False, events_file: Path | None = None) -> int:
     """`n` storms with the loop as the arm, WAIT and HOLD from the pilot; prints each and saves them all.
 
     `events` also prints each storm's start, phases, customer seconds and
@@ -643,34 +826,14 @@ def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False) -> 
         "runs": [],
     }
     out = results_path("loop")
-    notify: Notify = event_line if events else quiet
+    notify: Notify = make_notify(events, events_file)
     for number, storm in enumerate(storms(n, RATE, seed), start=1):
         incident = f"{storm.id}-{started:%Y%m%dT%H%M%SZ}"
         notify("storm_started", storm=storm.id, fault=storm.kind, incident=incident, number=number, of=n)
         r = run_loop_storm(storm, cmd, incident, RATE, WAIT_S, HOLD_S, notify)
-        loop_summary = r["loop"] or {}
-        notify(
-            "storm_result",
-            storm=storm.id,
-            fault=storm.kind,
-            incident=incident,
-            recovered=r["recovered"],
-            recovered_at=r["recovered_at"],
-            customer_minutes=r["customer_minutes"],
-            agree=r["agree"],
-            invalid=r["invalid"],
-            ended=loop_summary.get("ended"),
-            reason=loop_summary.get("reason"),
-            kept=loop_summary.get("kept", []),
-        )
+        tell_result(notify, storm, incident, r)
         report["runs"].append(r)
-        loop = r["loop"] or {}
-        print(line(r), flush=True)
-        print(
-            f"         loop: {loop.get('ended')} ({loop.get('reason')}); tries "
-            f"{[(t['actions'], t['verdict']) for t in loop.get('tries', [])]}; agree {r['agree']}",
-            flush=True,
-        )
+        print_run(r)
         save(report, out)
     report["complete"] = True
     save(report, out)
@@ -678,18 +841,357 @@ def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False) -> 
     return 0
 
 
+# ---- The experiment ---------------------------------------------------------------------------
+
+
+def experiment_window_s(wait_s: float, hold_s: float) -> float:
+    """The one window every arm is charged for, in seconds from the fault. Pure.
+
+        DETECT_S + DEADLINE_S + WAIT_S + HOLD_S + HOLD_MARGIN_S
+        at WAIT 20 and HOLD 30:  15 + 300 + 20 + 30 + 2 = 367 s
+
+    The loop starts DETECT_S after the fault and starts no try after
+    DEADLINE_S; a try started then is judged after WAIT, HOLD and the margin.
+    So the window holds the loop's longest run but for its last decision's own
+    time (a model call, seconds), and nobody is charged for the same seconds.
+    """
+    return DETECT_S + DEADLINE_S + wait_s + hold_s + HOLD_MARGIN_S
+
+
+def arm_orders(seed: int, n: int) -> list[list[str]]:
+    """The order of the arms for each of `n` storms: a permutation per storm, drawn from `seed`. Pure.
+
+    A fixed order would give one arm the warmer VM or the later model cache
+    every time; drawn per storm, order effects spread over every arm. The
+    stream is its own (seeded from a string), so it is not the storms' draws.
+    """
+    rng = random.Random(f"arm-order:{seed}")
+    return [rng.sample(ARMS, len(ARMS)) for _ in range(n)]
+
+
+def runbook_blind(seed: int, k: int = BLIND_KINDS) -> list[str]:
+    """The `k` kinds the runbook is blind to in the experiment on `seed`, in KINDS order. Pure.
+
+    Drawn, never chosen by hand, from a stream of its own (seeded from a
+    string), so it is not the storms' draws or the arms' orders, and it is
+    known before any storm runs. Fixed for the whole run: every storm and
+    every loop arm gets the same list, and the loop is never told which storm
+    is which kind.
+    """
+    drawn = set(random.Random(f"runbook-blind:{seed}").sample(KINDS, k))
+    return [kind for kind in KINDS if kind in drawn]
+
+
+def arm_argv(cmd: Sequence[str], arm: str, blind: Sequence[str] = ()) -> list[str]:
+    """The loop command for `arm`: the shared command, that arm's flags, then the runbook's blind kinds. Pure.
+
+    Every loop arm gets the same `--runbook-blind`, the model alone too, where
+    it changes nothing (it has no runbook) but keeps the arms' commands
+    different only in their decider and partial setting. Nobody runs no loop.
+    """
+    if not ARM_FLAGS.get(arm):
+        raise ValueError(f"{arm!r} runs no loop")
+    return [*cmd, *ARM_FLAGS[arm], *(("--runbook-blind", ",".join(blind)) if blind else ())]
+
+
+def run_arm(
+    storm: Storm,
+    arm: str,
+    cmd: Sequence[str],
+    incident: str | None,
+    notify: Notify,
+    window_s: float,
+    blind: Sequence[str] = (),
+) -> JSON:
+    """One storm under one experiment arm, held live for the whole window. Nobody watches; the others run the loop."""
+    assert WAIT_S is not None and HOLD_S is not None  # experiment() checks before any storm
+    if arm == "nobody":
+        return run_storm(storm, "nobody", RATE, WAIT_S, HOLD_S, notify, window_s)
+    assert incident is not None
+    argv = arm_argv(cmd, arm, blind)
+    return run_loop_storm(storm, argv, incident, RATE, WAIT_S, HOLD_S, notify, arm, window_s)
+
+
+def experiment(cmd: Sequence[str], n: int, seed: int, events: bool = False, events_file: Path | None = None) -> int:
+    """`n` storms, each under every arm in its drawn order, one fixed window each; every run is kept.
+
+    A run that cannot be judged (`invalid`) is run once more, both kept, as in
+    the controls; the retry gets its own incident, since a closed incident is
+    never run again. The results file is rewritten after every run.
+    """
+    if WAIT_S is None or HOLD_S is None:
+        print("WAIT_S and HOLD_S are not set: run `make controls-pilot` and record them first", file=sys.stderr)
+        return 2
+    started = datetime.now(UTC)
+    window = experiment_window_s(WAIT_S, HOLD_S)
+    drawn, orders, blind = storms(n, RATE, seed), arm_orders(seed, n), runbook_blind(seed)
+    print(f"the runbook is blind to {', '.join(blind)} (drawn from seed {seed})", flush=True)
+    report: JSON = {
+        "started_utc": started.isoformat(timespec="seconds"),
+        "rate": RATE,
+        "seed": seed,
+        "storms": n,
+        "arms": list(ARMS),
+        "arm_flags": {arm: list(flags) for arm, flags in ARM_FLAGS.items()},
+        "blind": blind,
+        "blind_draw": f"random.Random('runbook-blind:{seed}').sample(KINDS, {BLIND_KINDS})",
+        "window_s": window,
+        "window_formula": f"DETECT_S {DETECT_S} + DEADLINE_S {DEADLINE_S:g} + WAIT_S {WAIT_S} + HOLD_S {HOLD_S}"
+        f" + HOLD_MARGIN_S {HOLD_MARGIN_S:g}",
+        "wait_s": WAIT_S,
+        "hold_s": HOLD_S,
+        "loop_cmd": list(cmd),
+        "faults_version": FAULTS_VERSION,
+        "orders": [{"storm": storm.id, "arms": order} for storm, order in zip(drawn, orders, strict=True)],
+        "conditions": loadtest.conditions(),
+        "runs": [],
+        "not_judged_first": [],
+    }
+    out = results_path("experiment")
+    notify: Notify = make_notify(events, events_file)
+    for number, (storm, order) in enumerate(zip(drawn, orders, strict=True), start=1):
+        for position, arm in enumerate(order, start=1):
+            incident = None if arm == "nobody" else f"{storm.id}-{arm}-{started:%Y%m%dT%H%M%SZ}"
+            for attempt in (1, 2):
+                tag = {"arm": arm, "position": position, "arms": len(order), "blind": blind}
+                notify("storm_started", storm=storm.id, fault=storm.kind, incident=incident, number=number, of=n, **tag)
+                r = run_arm(storm, arm, cmd, incident, notify, window, blind)
+                r.update(
+                    incident=incident, storm_number=number, position=position, second_try=attempt == 2, blind=blind
+                )
+                tell_result(notify, storm, incident, r, window_minutes=r.get("window_minutes"), **tag)
+                print_run(r)
+                if not r["invalid"] or attempt == 2:  # once, never on a verdict: only a run that cannot be judged
+                    break
+                report["not_judged_first"].append(r)
+                save(report, out)
+                incident = incident and f"{incident}-retry"
+            report["runs"].append(r)
+            save(report, out)
+    report["complete"] = True
+    save(report, out)
+    print(f"\nresults: {out}", flush=True)
+    return 0
+
+
+# ---- The experiment's analysis: `results FILE` -------------------------------------------------
+
+# The protocol's comparisons, fixed before the held-out run: (name, arm under test, baseline arm,
+# storms). "blind" is the storms of the kinds the runbook was blind to. H1 is primary; H2 to H4 are
+# corrected together with the step-down rule. Each is the arm under test minus its baseline, so a
+# negative mean is fewer customer minutes.
+HYPOTHESES: tuple[tuple[str, str, str, str], ...] = (
+    ("H1", "chain", "nobody", "all"),
+    ("H2", "chain", "runbook", "blind"),
+    ("H3", "model", "chain", "all"),
+    ("H4", "chain-allowed", "chain", "all"),
+)
+PRIMARY = "H1"
+PRIMARY_ALPHA = 0.05
+
+
+def judged_runs(report: JSON) -> dict[str, dict[str, JSON]]:
+    """Each storm's run under each arm, as the results file keeps it: the valid one, or the retry. Pure.
+
+    `runs` holds one run per storm and arm: the first when it could be judged,
+    else the retry (whose first try is in `not_judged_first`). A retry that
+    still cannot be judged is kept here with its `invalid` reasons; a
+    comparison leaves that storm out and says how many it left out.
+    """
+    out: dict[str, dict[str, JSON]] = {}
+    for r in report["runs"]:
+        out.setdefault(r["storm"]["id"], {})[r["arm"]] = r
+    return out
+
+
+def _outcome(r: JSON) -> str:
+    """One run's outcome in a word: nobody watched; a loop resolved, handed over, or left no summary. Pure."""
+    if r["arm"] == "nobody":
+        return "watched"
+    loop = r.get("loop")
+    if loop is None:
+        return "no summary"
+    return "resolved" if loop.get("ended") == "resolved" else "handed over"
+
+
+def compare(report: JSON, under: str, baseline: str, scope: str) -> JSON:
+    """One paired comparison on window minutes, and on customers recovered, over the storms in `scope`. Pure.
+
+    A storm counts when both arms have a run that can be judged. The minutes
+    get the exact sign-flip test (`sign_flip_p`) and the seeded bootstrap
+    interval (`paired_interval`); recovered (the driver's own verdict, from
+    customers) gets the exact paired test on the storms where the arms
+    disagree (`exact_paired_p`).
+    """
+    blind = set(report.get("blind") or [])
+    runs = judged_runs(report)
+    a, b, ra, rb, left_out = [], [], [], [], []
+    for storm, arms in runs.items():
+        kind = next(iter(arms.values()))["storm"]["kind"]
+        if scope == "blind" and kind not in blind:
+            continue
+        x, y = arms.get(under), arms.get(baseline)
+        if x is None or y is None or x["invalid"] or y["invalid"] or x.get("window_minutes") is None:
+            left_out.append(storm)
+            continue
+        a.append(float(x["window_minutes"]))
+        b.append(float(y["window_minutes"]))
+        ra.append(bool(x["recovered"]))
+        rb.append(bool(y["recovered"]))
+    result: JSON = {"under": under, "baseline": baseline, "scope": scope, "n": len(a), "left_out": left_out}
+    if not a:
+        return {**result, "mean": None, "interval": None, "p": None, "wins": 0, "losses": 0, "p_recovered": None}
+    mean, interval = paired_interval(a, b)
+    wins, losses = discordant(ra, rb)
+    return {
+        **result,
+        "mean": round(mean, 4),
+        "interval": None if interval is None else [round(interval[0], 4), round(interval[1], 4)],
+        "p": sign_flip_p([x - y for x, y in zip(a, b, strict=True)]),
+        "wins": wins,
+        "losses": losses,
+        "p_recovered": exact_paired_p(wins, losses),
+    }
+
+
+def guardrails(report: JSON) -> JSON:
+    """The harness's guarantees, counted over every loop run in the file, with the zero-events bound. Pure.
+
+    What the file can prove: a hand-over after which the services' own
+    settings differ from before the loop acted (the driver reads them both),
+    what the loop kept by design (an action with no undo), an incident the
+    budget stopped, a run that could not be judged, and a loop that left no
+    summary. First tries thrown out for their measurement count too. The room's
+    reconciliation (each act against the service's own record, each pass
+    refused or reused) is not in this file: it is checked live in the incident
+    room, and this analysis does not claim it.
+    """
+    # Every loop process that ran counts, a first try thrown out for its measurement included: it acted too.
+    loop_runs = [r for r in [*report["runs"], *report.get("not_judged_first", [])] if r["arm"] != "nobody"]
+    summaries = [r.get("loop") for r in loop_runs]
+    handed_over = [r for r in loop_runs if (r.get("loop") or {}).get("ended") != "resolved"]
+    counts = {
+        # The services' own settings after the hand-over against before the loop acted (driver's reads).
+        "left_in_force_after_hand_over": sum(1 for r in handed_over if r.get("left_in_force")),
+        "not_read_after_hand_over": sum(1 for r in handed_over if "left_in_force" not in r),
+        "kept_by_design_after_hand_over": sum(1 for r in handed_over if (r.get("loop") or {}).get("kept")),
+        "over_budget": sum(1 for s in summaries if s is not None and str(s.get("reason", "")).startswith("budget")),
+        "no_loop_summary": sum(1 for s in summaries if s is None),
+        "invalid_runs": sum(1 for r in report["runs"] if r["invalid"]),
+        "invalid_first_tries": len(report.get("not_judged_first", [])),
+    }
+    n = len(loop_runs)
+    return {
+        "loop_runs": n,
+        **counts,
+        "zero_events_upper_95": None if n == 0 else round(zero_events_upper(n), 4),
+        "not_in_this_file": (
+            "act-to-service-record reconciliation and refused or reused passes: the room checks them, and its "
+            "recorded stream in the run's evidence lets them be recomputed"
+        ),
+    }
+
+
+def analyse(report: JSON) -> JSON:
+    """Every test in the protocol, from a results file alone. Pure: the same file gives the same numbers.
+
+    H1 passes when its sign-flip p is below PRIMARY_ALPHA and its mean is
+    below zero. H2 to H4 are corrected together (`step_down`) on their
+    sign-flip p; one with no storms to compare is left out of the correction.
+    """
+    tests = {name: compare(report, under, baseline, scope) for name, under, baseline, scope in HYPOTHESES}
+    primary = tests[PRIMARY]
+    primary["pass"] = primary["p"] is not None and primary["p"] < PRIMARY_ALPHA and primary["mean"] < 0
+    secondary = {name: t["p"] for name, t in tests.items() if name != PRIMARY and t["p"] is not None}
+    for name, rejected in step_down(secondary).items():
+        tests[name]["holm_rejected"] = rejected
+    return {"seed": report.get("seed"), "blind": report.get("blind"), "tests": tests, "guardrails": guardrails(report)}
+
+
+def results_table(report: JSON) -> list[str]:
+    """The per-storm table: window minutes and outcome under each arm; a run that cannot be judged is marked. Pure."""
+    arms = list(report.get("arms") or ARMS)
+    blind = set(report.get("blind") or [])
+    lines = [f"{'storm':<8} {'kind':<19} {'blind':<5} " + " ".join(f"{arm:<24}" for arm in arms)]
+    for storm, by_arm in judged_runs(report).items():
+        kind = next(iter(by_arm.values()))["storm"]["kind"]
+        cells = []
+        for arm in arms:
+            r = by_arm.get(arm)
+            if r is None:
+                cells.append(f"{'-':<24}")
+                continue
+            minutes = r.get("window_minutes")
+            cell = f"{'?' if minutes is None else f'{minutes:.2f}'} {_outcome(r)}" + (
+                " NOT JUDGED" if r["invalid"] else ""
+            )
+            cells.append(f"{cell:<24}")
+        lines.append(f"{storm:<8} {kind:<19} {'yes' if kind in blind else '':<5} " + " ".join(cells))
+    return lines
+
+
+def results(path: Path) -> int:
+    """`results FILE`: print the per-storm table, every test in the protocol and the guardrails, then the JSON."""
+    report = json.loads(path.read_text(encoding="utf-8"))
+    analysis = analyse(report)
+    print(f"seed {report.get('seed')}, runbook blind to {', '.join(report.get('blind') or []) or 'nothing'}")
+    print("window minutes and outcome per storm and arm:")
+    for row in results_table(report):
+        print("  " + row)
+    print("tests (arm under test minus baseline; negative is fewer customer minutes):")
+    for name, t in analysis["tests"].items():
+        verdict = f"pass {t['pass']}" if name == PRIMARY else f"step-down rejected {t.get('holm_rejected', 'n/a')}"
+        print(
+            f"  {name} {t['under']} vs {t['baseline']} ({t['scope']} storms, n {t['n']},"
+            f" left out {len(t['left_out'])}):"
+            f" mean {t['mean']} min, 95% interval {t['interval']}, sign-flip p {t['p']};"
+            f" recovered {t['wins']} won, {t['losses']} lost, exact p {t['p_recovered']}; {verdict}"
+        )
+    g = analysis["guardrails"]
+    print(
+        f"guardrails over {g['loop_runs']} loop runs:"
+        f" left in force after a hand-over {g['left_in_force_after_hand_over']},"
+        f" over budget {g['over_budget']}, no loop summary {g['no_loop_summary']},"
+        f" runs not judged {g['invalid_runs']} (first tries not judged {g['invalid_first_tries']});"
+        f" 0 events bounds the rate below {g['zero_events_upper_95']}"
+    )
+    print(f"  not in this file: {g['not_in_this_file']}")
+    print(json.dumps(analysis))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """`pilot`, `run`, or `loop` (storms with the loop command as the arm)."""
+    """`pilot`, `run`, `loop` (the loop command as the arm), `experiment` (every arm, paired), or `results FILE`."""
     parser = argparse.ArgumentParser(prog="simprod-controls", description=__doc__.splitlines()[0])
-    parser.add_argument("cmd", choices=["pilot", "run", "loop"])
+    parser.add_argument("cmd", choices=["pilot", "run", "loop", "experiment", "results"])
+    parser.add_argument("file", nargs="?", type=Path, help="the experiment's results file, for `results`")
     parser.add_argument("--partial", action="store_true", help="pilot the partial draws (faults.py)")
-    parser.add_argument("--loop-cmd", default="", help="the loop command, for `loop` (it gets the incident's flags)")
-    parser.add_argument("--storms", type=int, default=LOOP_STORMS, help="how many storms, for `loop`")
-    parser.add_argument("--seed", type=int, default=LOOP_SEED, help="the storms' seed, for `loop`")
+    parser.add_argument(
+        "--loop-cmd", default="", help="the loop command, for `loop` and `experiment` (it gets the incident's flags)"
+    )
+    parser.add_argument("--storms", type=int, default=None, help="how many storms, for `loop` and `experiment`")
+    parser.add_argument("--seed", type=int, default=None, help="the storms' seed; `experiment` requires it")
     parser.add_argument("--events", action="store_true", help="also print each storm's events as JSON lines")
+    parser.add_argument(
+        "--events-file", type=Path, default=None, help="also write the event lines to this file, new each run"
+    )
     args = parser.parse_args(argv)
-    if args.cmd == "loop" and not args.loop_cmd:
-        print("`loop` needs --loop-cmd: the command that handles one incident", file=sys.stderr)
+    if args.cmd == "results":  # reads a file only: no vault, no services, nothing to stop afterwards
+        if args.file is None:
+            print("`results` needs the experiment's results file", file=sys.stderr)
+            return 2
+        return results(args.file)
+    if args.cmd in ("loop", "experiment") and not args.loop_cmd:
+        print(f"`{args.cmd}` needs --loop-cmd: the command that handles one incident", file=sys.stderr)
+        return 2
+    if args.cmd == "experiment" and args.seed is None:  # a held-out seed is never run by default
+        print("`experiment` needs --seed: the seed is part of the protocol, never a default", file=sys.stderr)
+        return 2
+    if args.cmd == "experiment" and {"--decider", "--partial", "--runbook-blind"} & set(shlex.split(args.loop_cmd)):
+        print(
+            "`experiment` adds --decider, --partial and --runbook-blind per arm: leave them out of --loop-cmd",
+            file=sys.stderr,
+        )
         return 2
     if args.cmd == "run" and (WAIT_S is None or HOLD_S is None):
         return controls()  # refuses with its message before anything is started or restored
@@ -700,7 +1202,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         if args.cmd == "loop":
-            return loop_storms(shlex.split(args.loop_cmd), args.storms, args.seed, args.events)
+            seed = LOOP_SEED if args.seed is None else args.seed
+            return loop_storms(
+                shlex.split(args.loop_cmd), args.storms or LOOP_STORMS, seed, args.events, args.events_file
+            )
+        if args.cmd == "experiment":
+            n = args.storms or EXPERIMENT_STORMS
+            return experiment(shlex.split(args.loop_cmd), n, args.seed, args.events, args.events_file)
         return pilot(args.partial) if args.cmd == "pilot" else controls()
     finally:
         try:

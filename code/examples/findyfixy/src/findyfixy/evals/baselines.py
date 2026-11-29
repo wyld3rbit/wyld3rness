@@ -61,9 +61,17 @@ def nearest(candidates: Candidates, by_id: Mapping[str, Mapping[str, Any]]) -> B
     return Baseline("nearest_neighbour", decide)
 
 
+NO_RULE = {"cause": "no rule matched", "fix": "no rule matched"}  # never a cause or fix label: graded as a miss
+
+
 def rules(by_id: Mapping[str, Mapping[str, Any]]) -> Baseline:
-    """The runbook on the case's own incident's signals (the same signals the case renders)."""
-    return Baseline("runbook", lambda case: runbook(by_id[case.meta["source_id"]]))
+    """The runbook on the case's own incident's signals (the same signals the case renders).
+
+    A case no rule matches is answered NO_RULE, a label no case expects, so it
+    is graded as a miss. Returning None instead would make it a run error,
+    which every mean leaves out: the runbook would score higher by knowing less.
+    """
+    return Baseline("runbook", lambda case: runbook(by_id[case.meta["source_id"]]) or NO_RULE)
 
 
 def run_baseline(sut: Baseline, cases: Sequence[Case], now: datetime) -> dict[str, Any]:

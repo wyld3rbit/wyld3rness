@@ -38,6 +38,7 @@ DOCS = (
     "docs/tools.md",
     "docs/hooks.md",
     "docs/adr/README.md",
+    "docs/research-log.md",
 )
 
 # Paths a doc may name that are absent from a fresh clone on purpose: secrets
