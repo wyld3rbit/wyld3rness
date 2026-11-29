@@ -14,7 +14,11 @@ Why parse the page instead of running it in a browser
     is exact and runs in milliseconds.
 """
 
+import json
+from pathlib import Path
 import re
+
+import pytest
 
 from findyfixy.paths import MAP_PAGE, ROOT, WORKSPACE
 from findyfixy.tools.deploys import make_deploys_tool
@@ -99,3 +103,40 @@ def test_every_node_names_its_code_and_its_status_is_true() -> None:
 def test_the_check_reads_the_real_graph() -> None:
     """Guard the guard: the compiled graph has the nodes the page is checked against."""
     assert {"__start__", "recall", "investigate", "small", "large", "__end__"} <= graph_nodes()
+
+
+def test_pointing_at_a_box_shows_what_it_does_in_the_panel() -> None:
+    """The map's one script: a box's name and its In, Out and Logic go into the panel, as text."""
+    import shutil as _shutil
+    import subprocess as _subprocess
+    import tempfile as _tempfile
+
+    jsc = Path("/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc")
+    runner = _shutil.which("node") or (str(jsc) if jsc.exists() else None)
+    if runner is None:
+        pytest.skip("no JavaScript engine (node, or macOS's jsc)")
+    page = MAP_PAGE.read_text()
+    assert "innerHTML" not in page and "eval(" not in page and page.count("<script>") == 1
+    script = page.split("<script>", 1)[1].split("</script>", 1)[0].replace('"use strict";', "")
+    stub = """
+const say = (typeof console !== "undefined" && console.log) ? (s) => console.log(s) : (s) => print(s);
+function node(text) { return { textContent: text || "", attrs: {}, handlers: {}, classes: new Set(),
+  setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(e, f) { this.handlers[e] = f; },
+  classList: null }; }
+const box = node(); box.classList = { add: (c) => box.classes.add(c), remove: (c) => box.classes.delete(c) };
+const name = node("Recall"), title = node("In: the question.\\nOut: three past incidents.");
+box.querySelector = (sel) => sel === "text.t" ? name : title;
+const head = node(), text = node();
+var document = { getElementById: (id) => id === "what" ? head : text,
+  querySelectorAll: (sel) => sel === "svg g.node" ? [box] : [] };
+"""
+    probe = "box.handlers.mouseenter(); say(JSON.stringify([head.textContent, text.textContent, box.attrs.tabindex]));"
+    with _tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write(stub + script + probe)
+    out = _subprocess.run([runner, f.name], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [
+        "Recall",
+        "In: the question.\nOut: three past incidents.",
+        "0",
+    ]
