@@ -16,7 +16,7 @@ The **data plane** is the app. FindyFixy, the example app, takes an incident ale
 
 The **control plane** is the harness. It sits on every path in and out of the data plane: requests, model calls, tool calls, proposed actions, releases. It never relies on the model behaving. Each of its checkpoints is deterministic code that holds the same way for every request.
 
-![The two planes: the agent as the data plane, the harness as the control plane around it. Solid is built, dashed is planned.](img/target-design.svg)
+![The two planes, live: the agent as the data plane, the harness as the control plane around it, and one incident moving through what is built. Solid is built, dashed is planned.](img/target-design.svg)
 
 ### One incident, end to end
 
