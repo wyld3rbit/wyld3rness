@@ -6,7 +6,8 @@
     gateway and ledger metrics, deploys  settings (when they change)
     customers' counters                  customers (the driver's when it runs, else the room's own)
     simprod, vault, Ollama               health
-    the storm driver, when started here  run_*, storm_started, storm_phase, storm_result
+    the storm driver, when started here  run_*, storm_started, storm_phase, storm_result (with the arm,
+                                         in an experiment; nobody's arm has no incident and no checks)
     at each incident's close             checks: reconciled acts, refused passes, left in force, agree
 
 Why two columns of evidence
@@ -81,7 +82,7 @@ class StartRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     storms: int = Field(ge=1, le=8)
-    decider: Literal["model", "runbook"]
+    decider: Literal["model", "runbook", "chain"]
 
 
 class Busy(Exception):
@@ -202,6 +203,7 @@ class Room:
         fetch: Callable[[str], str] = http_get,
         clock: Callable[[], float] = time.time,
         follow_logs: Callable[[float], Any] | None = None,
+        events_file: Path | None = None,
         driver_argv: Callable[[StartRequest], list[str]] | None = None,
     ) -> None:
         self.edge, self.log_path, self.compose_file, self.workspace = (
@@ -211,6 +213,7 @@ class Room:
             workspace,
         )
         self._fetch, self._clock = fetch, clock
+        self.events_file = events_file
         self._follow = follow_logs or self._docker_logs
         self._driver_argv = driver_argv or self._default_argv
         self._events: list[RoomEvent] = []
@@ -248,7 +251,14 @@ class Room:
     # -- watching --------------------------------------------------------------
     def watch(self) -> Room:
         """Start every source on its own daemon thread. Returns self."""
-        for loop in (self._health_loop, self._settings_loop, self._journal_loop, self._logs_loop, self._customers_loop):
+        for loop in (
+            self._health_loop,
+            self._settings_loop,
+            self._journal_loop,
+            self._logs_loop,
+            self._customers_loop,
+            self._events_file_loop,
+        ):
             threading.Thread(target=loop, daemon=True).start()
         return self
 
@@ -514,21 +524,59 @@ class Room:
             if not line.startswith("{"):
                 tail = [*tail, line.rstrip()][-TAIL_LINES:]
                 continue
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            kind = event.pop("event", None)
-            if "kind" in event:  # the storm's fault kind; `kind` names the room's event
-                event["fault"] = event.pop("kind")
-            if kind == "storm_result":
-                self._results[str(event.get("incident"))] = event
-                threading.Timer(CHECK_DELAY_S, self._check, args=(str(event.get("incident")),)).start()
-            if kind in ("storm_started", "storm_phase", "customers", "storm_result"):
-                if kind == "customers":
-                    event["source"] = "driver"
-                self.publish(kind, **event)
+            self._driver_line(line)
         self.publish("run_finished", exit=proc.wait(), tail=tail)
+
+    def _driver_line(self, line: str) -> None:
+        """One event line from the storm driver, as the room shows it. Not an event: ignored."""
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(event, dict):
+            return
+        kind = event.pop("event", None)
+        if "kind" in event:  # the storm's fault kind; `kind` names the room's event
+            event["fault"] = event.pop("kind")
+        if kind == "storm_result" and event.get("incident"):  # nobody's arm has no incident: nothing to check
+            self._results[str(event["incident"])] = event
+            threading.Timer(CHECK_DELAY_S, self._check, args=(str(event["incident"]),)).start()
+        if kind in ("storm_started", "storm_phase", "customers", "storm_result"):
+            if kind == "customers":
+                event["source"] = "driver"
+            self.publish(kind, **event)
+
+    def _events_file_loop(self) -> None:
+        """Follow the driver's events file, so a run started in a terminal shows here too.
+
+        Read from the file's end at start (an old run is not replayed); a file
+        the driver replaced (a new run) is read from its beginning. Skipped
+        while the room drives a run itself: it reads that driver's own output.
+        """
+        if self.events_file is None:
+            return
+        first = self.events_file.stat() if self.events_file.exists() else None
+        offset, inode = (first.st_size, first.st_ino) if first else (0, None)
+
+        def poll() -> None:
+            nonlocal offset, inode
+            if self.driving or self.events_file is None or not self.events_file.exists():
+                return
+            stat = self.events_file.stat()
+            size = stat.st_size
+            if stat.st_ino != inode or size < offset:  # a new run replaced the file: from the start
+                offset, inode = 0, stat.st_ino
+            if size == offset:
+                return
+            with self.events_file.open(encoding="utf-8") as handle:
+                handle.seek(offset)
+                chunk = handle.read(size - offset)
+            complete = chunk[: chunk.rfind("\n") + 1]  # a line still being written waits for the next poll
+            offset += len(complete.encode("utf-8"))
+            for line in complete.splitlines():
+                self._driver_line(line)
+
+        self._every(0.5, poll)
 
     def stop(self) -> bool:
         """Stop the run this room started, with every process it started. True if one was running.

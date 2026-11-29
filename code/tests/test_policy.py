@@ -53,3 +53,26 @@ def test_the_same_action_twice_in_one_decision_is_refused() -> None:
     policy = Policy([Rule("a")])
     assert policy.check([Action("a", {"k": 1}), Action("a", {"k": 1})]) == ["a(k=1): named twice in one decision"]
     assert policy.check([Action("a", {"k": 1}), Action("a", {"k": 2})]) == []
+
+
+def test_refusals_say_each_actions_own_reasons_in_order_and_check_is_their_whole() -> None:
+    reads: list[str] = []
+
+    def floor(action: Action) -> str | None:
+        reads.append(action.label())
+        return None if action.args["rps"] > 5 else "too small"
+
+    policy = Policy([Rule("cap", precondition=floor), Rule("restart", alone=True)])
+    decision = [Action("cap", {"rps": 10}), Action("x"), Action("cap", {"rps": 1})]
+    assert policy.refusals(decision) == [[], ["x: not an allowed kind of action"], ["cap(rps=1): too small"]]
+    assert reads == ["cap(rps=10)", "cap(rps=1)"]  # each precondition read once
+    assert sorted(r for rs in policy.refusals(decision) for r in rs) == sorted(policy.check(decision))
+
+
+def test_refusals_drop_a_repeated_action_from_its_second_copy_and_an_alone_kind_beside_another() -> None:
+    policy = Policy([Rule("a"), Rule("restart", alone=True)])
+    assert policy.refusals([Action("a"), Action("a")]) == [[], ["a(): named twice in one decision"]]
+    assert policy.refusals([Action("a"), Action("restart")]) == [
+        [],
+        ["restart: must be the only action in its decision"],
+    ]

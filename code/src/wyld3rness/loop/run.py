@@ -3,14 +3,17 @@
     open(alert) ─► try after try until resolved or DEADLINE_S, each step a journal step named try<n>:<step>:
       observe ─► decide: 1 to MAX_ACTIONS typed actions, applied, verified and undone together
         ─► check: the policy, on a fresh read ─► refused ─► nothing applied; next try, told every reason
+             (partial "allowed": only the refused actions are dropped, and the next try is told why)
         ─► act <k>: sign, apply, record its undo ─► verify: wait WAIT, the last VERIFY_S good?
+             (early: from WAIT / 2, a sequential test on each new second can say "failing" sooner;
+              "recovered" still has to pass the check at WAIT)
              no  ─► undo <k>, last first ─► next try, told what failed
              yes ─► hold HOLD ─► recovered within WAIT and held for HOLD?
                                    yes ─► resolved: keep the actions, close
                                    no  ─► undo, last first ─► next try
     safe state: undo every action still in force that has an undo, last first (safe:undo:<k>); close,
-      handed over. Reached when: out of time; the budget refused a model call; the decider raised or
-      broke the shape; an action failed; an undo failed; an action without undo did not resolve it;
+      handed over. Reached when: out of time; the budget refused a model call; the decider raised,
+      broke the shape or proposed nothing; an action failed; an undo failed; an action without undo did not resolve it;
       the environment raised; an act or undo was started and its result never recorded.
 
 The model proposes; this module decides what happens next, from the environment's
@@ -48,6 +51,26 @@ surfaces here as `BudgetExceeded` and ends the incident in the safe state, named
 as the budget, not as a decider fault. Every action and every undo is signed
 (`credential.py`) just before it is sent; one that cannot be signed is not sent.
 
+Two settings an experiment compares (`LoopConfig`)
+    `partial`: a decision that mixes allowed and refused actions is refused
+    whole ("whole", the default), or its allowed actions are applied and the
+    rest dropped ("allowed"). Whole keeps a set the decider meant together from
+    being applied in part; allowed spends no try on a proposal that is half
+    right. Which one costs customers less is measured, not assumed.
+    `early`: the verify step runs the sequential test of `verdict.py` once a
+    second after the settle time and undoes a try as soon as it says
+    "failing", instead of after all of WAIT. "Recovered" or undecided still
+    waits out WAIT and must pass the same fixed check there, then HOLD, so
+    early judging can only shorten a failing try, never keep one the fixed
+    rule would undo. Its cost is the other error: a fix slower than the
+    settle time is undone (measured in `verdict.py`).
+
+Rules before a model (`Fallthrough`)
+    A runbook's rule decides the first try when it has one; every other try
+    goes to the model, with the history of what the rule did. The loop itself
+    hands over on an empty proposal ("nothing proposed: <reason>"), so a lone
+    runbook with no rule ends at once in the safe state with nothing applied.
+
 Plain Python, not a workflow engine: every step is a line here and every path is
 tested with fakes (`code/tests/test_loop_run.py`). The first build of ADR 0008
 ran this loop (tag `archive/part-07`); this one adds the event log and the
@@ -59,13 +82,25 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+import math
 from typing import Any, Literal, Protocol
 
 from wyld3rness.loop.budget import BudgetExceeded
 from wyld3rness.loop.credential import Signer
 from wyld3rness.loop.env import Action, Applied, Environment
 from wyld3rness.loop.policy import Policy
-from wyld3rness.loop.verdict import JUDGE_S, VERIFY_S, judged, recovered_at, verified
+from wyld3rness.loop.verdict import (
+    ALPHA,
+    BETA,
+    JUDGE_S,
+    P_FAIL,
+    P_OK,
+    VERIFY_S,
+    judged,
+    recovered_at,
+    sequential_at,
+    verified,
+)
 from wyld3rness.record import Journal, LogInvalid, SeqConflict, WriterBusy
 
 # The loop gives up by time, not by count: a new try starts only while the incident is younger
@@ -96,6 +131,9 @@ class Try:
     `t_act` is when the last action was applied (when one failed, when it failed; when
     the policy refused the decision, when it refused it). `reasons` are the policy's.
     `detail` is what the decider said about its proposal (for a model: its diagnosis).
+    `dropped` are the proposed actions the policy refused when only the allowed part
+    was applied (`LoopConfig.partial` "allowed"); `actions` are then the applied part,
+    and `reasons` say why each dropped one was refused.
     """
 
     number: int
@@ -107,6 +145,7 @@ class Try:
     undone: tuple[Applied, ...] = ()
     reasons: tuple[str, ...] = ()
     detail: Mapping[str, Any] = field(default_factory=dict)
+    dropped: tuple[Action, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -125,9 +164,56 @@ class Decider(Protocol):
         ...
 
 
+DECIDED_BY = "decided_by"  # the detail key that names which decider of a `Fallthrough` answered a try
+NO_PROPOSAL = "no_proposal"  # the detail key of an empty proposal: why the decider proposed nothing
+
+
+class Fallthrough:
+    """Rules before a model: `first` decides the incident's first try, `then` every try it does not.
+
+        try 1:   first ─► actions? ─► yes: first's proposal
+                                   └► no:  then, for the same try
+        try 2+:  then, with the full history (first's try in it)
+
+    `first` is asked once per incident at most, for its first try: a rule that
+    did not fix it once gives the same answer again, so a later try goes to
+    `then`, which reads what `first` did and what customers showed (the
+    history is the loop's record, every try in it). `first` is asked only
+    while the history is empty, so the hand-off keeps no state of its own:
+    which decider answers a try follows from the record alone.
+
+    Each proposal's detail gains `decided_by` (`first_name` or `then_name`), so
+    a record shows which one answered; when `first` proposed nothing, its
+    detail is kept beside `then`'s under `passed`. An exception from either is
+    not caught: it is a decider failure and ends the incident in the safe
+    state, as a lone decider's would.
+    """
+
+    def __init__(self, first: Decider, then: Decider, first_name: str = "first", then_name: str = "then") -> None:
+        self.first, self.then = first, then
+        self.first_name, self.then_name = first_name, then_name
+
+    def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
+        """`first`'s proposal on the first try if it has actions; otherwise `then`'s, with the history."""
+        passed: dict[str, Any] = {}
+        if not history:
+            proposal = self.first.decide(observation, history)
+            if proposal.actions:
+                return Proposal(proposal.actions, {**proposal.detail, DECIDED_BY: self.first_name})
+            passed = {"passed": {DECIDED_BY: self.first_name, **proposal.detail}}
+        proposal = self.then.decide(observation, history)
+        return Proposal(proposal.actions, {**proposal.detail, DECIDED_BY: self.then_name, **passed})
+
+
 @dataclass(frozen=True)
 class LoopConfig:
-    """The loop's limits and windows. WAIT and HOLD come from the environment's pilot, so they have no default."""
+    """The loop's limits, windows and settings. WAIT and HOLD come from the environment's pilot: no default.
+
+    `partial` and `early` are the two settings the module docstring describes.
+    The sequential test's constants (`p_fail`, `p_ok`, `alpha`, `beta`) and why
+    they have these defaults are in `verdict.py`. `settle_s` is how long after
+    the act the test starts reading; None is WAIT / 2.
+    """
 
     wait_s: float
     hold_s: float
@@ -137,6 +223,18 @@ class LoopConfig:
     verify_s: float = VERIFY_S
     judge_s: float = JUDGE_S
     hold_margin_s: float = HOLD_MARGIN_S
+    partial: Literal["whole", "allowed"] = "whole"
+    early: bool = True
+    settle_s: float | None = None
+    p_fail: float = P_FAIL
+    p_ok: float = P_OK
+    alpha: float = ALPHA
+    beta: float = BETA
+
+    @property
+    def settle(self) -> float:
+        """Seconds after the act before the sequential test reads a second: `settle_s`, or WAIT / 2."""
+        return self.wait_s / 2 if self.settle_s is None else self.settle_s
 
 
 @dataclass
@@ -292,29 +390,106 @@ def _undo_try(steps: _Steps, env: Environment, signer: Signer, in_force: list[_I
     return done
 
 
-def _check_shape(actions: tuple[Action, ...], config: LoopConfig) -> tuple[Action, ...]:
+def _check_shape(proposal: Proposal, config: LoopConfig) -> tuple[Action, ...]:
     """The decision, if it has the shape the loop accepts. Raises `_Stop` otherwise. Pure.
 
     The decider validates its own output and retries; this is the loop's own
-    boundary check, so a decider that skips it cannot send ten actions.
+    boundary check, so a decider that skips it cannot send ten actions. An
+    empty proposal is a decider saying it has no fix (a runbook with no rule
+    for these signals): the incident is handed over with its reason
+    (`NO_PROPOSAL` in the detail), not as a decider failure.
     """
-    if not 1 <= len(actions) <= config.max_actions:
+    actions = proposal.actions
+    if not actions:
+        raise _Stop(f"nothing proposed: {proposal.detail.get(NO_PROPOSAL) or 'the decider has no fix'}")
+    if len(actions) > config.max_actions:
         raise _Stop(f"decision has {len(actions)} actions, allowed 1 to {config.max_actions}")
     return actions
 
 
+def _check(policy: Policy, proposed: tuple[Action, ...], config: LoopConfig) -> JSON:
+    """The policy's answer as the check step records it: `refused` denies the try; `dropped` drops some actions.
+
+    "whole": any reason refuses the whole decision (`Policy.check`). "allowed":
+    each action is judged on its own (`Policy.refusals`); the refused ones are
+    dropped by their index, with their reasons, and the try is denied only when
+    none is allowed. Each precondition is read once either way.
+    """
+    if config.partial == "whole":
+        return {"refused": policy.check(proposed)}
+    per_action = policy.refusals(proposed)
+    reasons = [r for rs in per_action for r in rs]
+    if all(per_action):
+        return {"refused": reasons}
+    return {
+        "refused": [],
+        "dropped": [i for i, rs in enumerate(per_action) if rs],
+        "dropped_reasons": reasons,
+    }
+
+
 def _judge(env: Environment, t_act: float, config: LoopConfig) -> JSON:
-    """Wait, verify, hold: the verdict on the actions applied at `t_act`, from the environment's measurement."""
-    env.wait(config.wait_s)
+    """Wait, verify, hold: the verdict on the actions applied at `t_act`, from the environment's measurement.
+
+    With `config.early`, WAIT passes a second at a time and the sequential test
+    reads each new second after the settle time: "failing" ends the step at once
+    as not verified. Any other judgement ("recovered" or still undecided) waits
+    out WAIT and goes through the fixed rule (`verified`), then HOLD, exactly
+    as without the test. So early judging can only undo a try sooner; it can
+    never keep a try the fixed rule would undo (a bad second after the test
+    said "recovered" still fails `verified`). The result says what the test
+    said (`early`) and when, in seconds after the act.
+    """
+    early, decided_at = "off", None
+    if config.early:
+        early, decided_at = _sequential_wait(env, t_act, config)
+        if early == "failing":
+            return {"verdict": "not verified", "recovered_at": None, "early": early, "decided_after_s": decided_at}
+    else:
+        env.wait(config.wait_s)
     if not verified(judged(env.series(), config.judge_s), env.now(), config.verify_s):
-        return {"verdict": "not verified", "recovered_at": None}
+        return {"verdict": "not verified", "recovered_at": None, "early": early, "decided_after_s": decided_at}
     env.wait(config.hold_s + config.hold_margin_s)
     at = recovered_at(judged(env.series(), config.judge_s), t_act, config.wait_s, config.hold_s)
-    return (
-        {"verdict": "resolved", "recovered_at": at}
-        if at is not None
-        else {"verdict": "did not hold", "recovered_at": None}
-    )
+    verdict = "resolved" if at is not None else "did not hold"
+    return {"verdict": verdict, "recovered_at": at, "early": early, "decided_after_s": decided_at}
+
+
+def _sequential_wait(env: Environment, t_act: float, config: LoopConfig) -> tuple[str, float | None]:
+    """Let WAIT pass a second at a time, testing each new second; stop early only on "failing".
+
+    Returns the judgement ("failing", "recovered" or "undecided") and when it was
+    reached, in seconds after the act. After "recovered" the rest of WAIT still
+    passes, so the HOLD rule reads the same windows as without the test. The
+    steps are counted as well as timed, so a clock that does not move cannot
+    spin here.
+    """
+    end = t_act + config.wait_s
+    judgement: str = "undecided"
+    decided: float | None = None
+    for _ in range(math.ceil(config.wait_s)):
+        left = end - env.now()
+        if left <= 0:
+            break
+        env.wait(min(1.0, left))
+        if judgement != "undecided":
+            continue
+        result, at = sequential_at(
+            judged(env.series(), config.judge_s),
+            t_act + config.settle,
+            config.p_fail,
+            config.p_ok,
+            config.alpha,
+            config.beta,
+        )
+        if result != "undecided":
+            judgement, decided = result, None if at is None else round(at - t_act, 3)
+            if result == "failing":
+                return judgement, decided
+    left = end - env.now()
+    if left > 0:
+        env.wait(left)
+    return judgement, decided
 
 
 def _decide(steps: _Steps, number: int, decider: Decider, observation: str, history: list[Try]) -> Proposal:
@@ -371,17 +546,21 @@ def run_incident(
                 raise _Stop(f"out of tries: the {config.max_tries}-try backstop, none resolved")
             observation = steps.read(f"try{number}:observe", {}, lambda: {"observation": env.observe()})["observation"]
             proposal = _decide(steps, number, decider, observation, out.tries)
-            actions = _check_shape(proposal.actions, config)
-            refused = steps.read(
+            proposed = _check_shape(proposal, config)
+            checked = steps.read(
                 f"try{number}:check",
-                {"actions": [encode_action(a) for a in actions]},
-                lambda actions=actions: {"refused": policy.check(actions)},
-            )["refused"]
+                {"actions": [encode_action(a) for a in proposed]},
+                lambda proposed=proposed: _check(policy, proposed, config),
+            )
+            refused, dropped_at = checked["refused"], set(checked.get("dropped", []))
             if refused:
                 out.tries.append(
-                    Try(number, actions, (), env.now(), "denied", reasons=tuple(refused), detail=proposal.detail)
+                    Try(number, proposed, (), env.now(), "denied", reasons=tuple(refused), detail=proposal.detail)
                 )
                 continue
+            actions = tuple(a for i, a in enumerate(proposed) if i not in dropped_at)
+            dropped = tuple(a for i, a in enumerate(proposed) if i in dropped_at)
+            why_dropped = tuple(checked.get("dropped_reasons", []))
             applied: list[Applied] = []
             for k, action in enumerate(actions, start=1):
                 result = steps.act(f"try{number}:act:{k}", env, signer, action)
@@ -390,7 +569,16 @@ def run_incident(
                     in_force.append(_InForce(f"try{number}:act:{k}", result))
                 if not result.ok:
                     out.tries.append(
-                        Try(number, actions, tuple(applied), env.now(), "action failed", detail=proposal.detail)
+                        Try(
+                            number,
+                            actions,
+                            tuple(applied),
+                            env.now(),
+                            "action failed",
+                            reasons=why_dropped,
+                            detail=proposal.detail,
+                            dropped=dropped,
+                        )
                     )
                     raise _Stop(f"action failed: {action.label()}: {result.detail}")
             # WAIT counts from after the last action, not before the first: a slow apply cannot
@@ -399,20 +587,54 @@ def run_incident(
             judged_ = steps.read(f"try{number}:verify", {}, lambda t_act=t_act: _judge(env, t_act, config))
             verdict, at = judged_["verdict"], judged_["recovered_at"]
             if verdict == "resolved":
-                out.tries.append(Try(number, actions, tuple(applied), t_act, verdict, at, detail=proposal.detail))
+                out.tries.append(
+                    Try(
+                        number,
+                        actions,
+                        tuple(applied),
+                        t_act,
+                        verdict,
+                        at,
+                        reasons=why_dropped,
+                        detail=proposal.detail,
+                        dropped=dropped,
+                    )
+                )
                 out.ended, out.reason = "resolved", f"resolved on try {number}"
                 out.kept = [held.applied.action for held in in_force]
                 journal.close(out.closed_as)
                 return out
             if any(a.undo is None for a in applied):
-                out.tries.append(Try(number, actions, tuple(applied), t_act, "no undo", detail=proposal.detail))
+                out.tries.append(
+                    Try(
+                        number,
+                        actions,
+                        tuple(applied),
+                        t_act,
+                        "no undo",
+                        reasons=why_dropped,
+                        detail=proposal.detail,
+                        dropped=dropped,
+                    )
+                )
                 raise _Stop(f"try {number}: {verdict}, and an action in it has no undo: no retry")
             undone: list[Applied] = []
             try:
                 undone = _undo_try(steps, env, signer, in_force, len(applied))
             finally:
                 out.tries.append(
-                    Try(number, actions, tuple(applied), t_act, verdict, None, tuple(undone), detail=proposal.detail)
+                    Try(
+                        number,
+                        actions,
+                        tuple(applied),
+                        t_act,
+                        verdict,
+                        None,
+                        tuple(undone),
+                        reasons=why_dropped,
+                        detail=proposal.detail,
+                        dropped=dropped,
+                    )
                 )
     except _LOG_ERRORS:
         raise

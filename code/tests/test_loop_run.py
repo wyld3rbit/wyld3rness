@@ -10,7 +10,7 @@ import pytest
 from wyld3rness.loop.budget import BudgetExceeded
 from wyld3rness.loop.env import Action, Applied
 from wyld3rness.loop.policy import Policy, Rule
-from wyld3rness.loop.run import HANDED_OVER, LoopConfig, Proposal, Try, run_incident
+from wyld3rness.loop.run import HANDED_OVER, Fallthrough, LoopConfig, Proposal, Try, run_incident
 from wyld3rness.loop.verdict import Second
 from wyld3rness.record import Journal, SQLiteStore
 
@@ -150,7 +150,7 @@ def test_a_set_that_does_not_recover_is_undone_before_the_next_try(store: SQLite
 
 def test_out_of_time_ends_in_the_safe_state_with_nothing_left_in_force(store: SQLiteStore) -> None:
     world = World({"z"})
-    config = LoopConfig(wait_s=10, hold_s=10, deadline_s=25)
+    config = LoopConfig(wait_s=10, hold_s=10, deadline_s=25, early=False)  # whole WAITs: 3 tries fit in 25 s
     out, state, _ = run(store, world, Plan([[act("a")], [act("b"), act("c")], [act("d")]]), config=config)
     assert not out.resolved and out.reason == "out of time: 25 s and 3 tries, none resolved" and out.kept == []
     assert not any(world.settings.values()) and state.outcome.startswith(HANDED_OVER)
@@ -294,3 +294,146 @@ def test_an_act_whose_result_cannot_be_recorded_is_named_as_possibly_in_force(st
     out, state, _ = run(store, world, Plan([[act("b")]]))
     assert "no result the log could keep" in out.reason and act("b") in out.kept and world.sent == ["set(key=b)"]
     assert state.outcome.startswith(HANDED_OVER)
+
+
+# ---- Mixed proposals: refuse whole, or apply the allowed part ------------------------------------------
+
+MIXED = Policy([Rule("set", precondition=lambda a: "not that key" if a.args["key"] == "b" else None)])
+
+
+def test_by_default_a_proposal_with_one_refused_action_is_refused_whole(store: SQLiteStore) -> None:
+    world = World({"a"})
+    out, _, _ = run(store, world, Plan([[act("a"), act("b")], [act("a")]]), MIXED)
+    assert out.tries[0].verdict == "denied" and out.tries[0].dropped == () and out.reason == "resolved on try 2"
+
+
+def test_allowed_applies_only_the_passing_actions_and_says_what_it_dropped(store: SQLiteStore) -> None:
+    world = World({"a"})
+    plan = Plan([[act("b"), act("a")]])
+    config = LoopConfig(wait_s=10, hold_s=10, partial="allowed")
+    out, state, _ = run(store, world, plan, MIXED, config=config)
+    assert out.reason == "resolved on try 1" and world.sent == ["set(key=a)"] and out.kept == [act("a")]
+    first = out.tries[0]
+    assert first.actions == (act("a"),) and first.dropped == (act("b"),)
+    assert first.reasons == ("set(key=b): not that key",)
+    assert state.done["try1:check"] == {"refused": [], "dropped": [0], "dropped_reasons": ["set(key=b): not that key"]}
+
+
+def test_allowed_tells_the_next_try_what_was_dropped_when_the_applied_part_failed(store: SQLiteStore) -> None:
+    world = World({"c"})
+    plan = Plan([[act("b"), act("a")], [act("c")]])
+    out, _, _ = run(store, world, plan, MIXED, config=LoopConfig(wait_s=10, hold_s=10, partial="allowed"))
+    told = plan.seen[1][0]
+    assert (
+        told.verdict == "not verified" and told.dropped == (act("b"),) and told.reasons == ("set(key=b): not that key",)
+    )
+    assert out.reason == "resolved on try 2" and world.settings["a"] is False  # the applied part was undone
+
+
+def test_allowed_still_denies_a_try_when_no_action_passes(store: SQLiteStore) -> None:
+    world = World({"a"})
+    plan = Plan([[act("b")], [act("a")]])
+    out, _, _ = run(store, world, plan, MIXED, config=LoopConfig(wait_s=10, hold_s=10, partial="allowed"))
+    assert out.tries[0].verdict == "denied" and out.tries[0].reasons == ("set(key=b): not that key",)
+    assert world.sent == ["set(key=a)"]
+
+
+# ---- Early judging: the sequential test undoes a failing try sooner -------------------------------------
+
+
+def test_early_judging_undoes_a_try_that_does_not_recover_sooner_than_the_full_wait(tmp_path: Path) -> None:
+    undone_at = {}
+    for early in (True, False):
+        world = World({"a"})
+        with SQLiteStore(tmp_path / f"{early}.sqlite") as s:
+            out, state, _ = run(
+                s, world, Plan([[act("b")], [act("a")]]), config=LoopConfig(wait_s=20, hold_s=10, early=early)
+            )
+        assert out.reason == "resolved on try 2"
+        undone_at[early] = out.tries[1].t_act  # try 2 acts right after try 1's undo
+        verify = state.done["try1:verify"]
+        assert verify["verdict"] == "not verified" and verify["early"] == ("failing" if early else "off")
+    assert undone_at[True] == 11 and undone_at[False] == 20  # WAIT / 2 to settle, then 1 bad second
+
+
+def test_early_judging_keeps_a_recovering_try_through_the_same_hold_rule(store: SQLiteStore) -> None:
+    world = World({"a"})
+    out, state, _ = run(store, world, Plan([[act("a")]]), config=LoopConfig(wait_s=20, hold_s=10))
+    verify = state.done["try1:verify"]
+    assert out.resolved and verify["early"] == "recovered" and verify["decided_after_s"] == 17
+    assert world.t == 20 + 10 + 2  # the rest of WAIT, then HOLD and its margin, as without the test
+
+
+@dataclass
+class Blip(World):
+    """A system whose seconds are scripted by time, whatever is applied: good from 10 s, one bad second at 18."""
+
+    def wait(self, seconds: float) -> None:
+        for _ in range(int(seconds)):
+            self.t += 1
+            good = self.t >= 10 and self.t != 18
+            self.seconds.append(Second(self.t, 200.0 if good else 100.0, 0.0 if good else 100.0))
+
+
+def test_early_recovered_cannot_keep_a_try_the_fixed_rule_would_undo(tmp_path: Path) -> None:
+    # Judged on single seconds (judge_s 1): 11 to 17 good calls "recovered" at 17; 18 is bad, so the fixed
+    # check at WAIT (the last 5 s) fails. Before the fix, early "recovered" skipped that check and HOLD kept it.
+    verdicts = {}
+    for early in (True, False):
+        with SQLiteStore(tmp_path / f"{early}.sqlite") as s:
+            config = LoopConfig(wait_s=20, hold_s=10, judge_s=1, early=early)
+            _, state, _ = run(s, Blip({"a"}), Plan([[act("a")]]), config=config)
+        verdicts[early] = state.done["try1:verify"]
+    assert verdicts[True]["early"] == "recovered" and verdicts[True]["decided_after_s"] == 17
+    assert verdicts[True]["verdict"] == verdicts[False]["verdict"] == "not verified"
+
+
+# ---- Rules before a model: the fallthrough --------------------------------------------------------------
+
+
+@dataclass
+class Rules:
+    """A rule-like decider: one fixed answer, or nothing; counts how often it is asked."""
+
+    answer: list[Action]
+    asked: int = 0
+
+    def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
+        self.asked += 1
+        detail = {"rule": "matched"} if self.answer else {"no_proposal": "no rule matched"}
+        return Proposal(tuple(self.answer), detail)
+
+
+def test_no_rule_passes_the_first_try_to_the_second_decider(store: SQLiteStore) -> None:
+    rules, model = Rules([]), Plan([[act("a")]])
+    out, _, _ = run(store, World({"a"}), Fallthrough(rules, model, "runbook", "model"))
+    assert out.reason == "resolved on try 1" and rules.asked == 1 and model.seen == [[]]
+    detail = out.tries[0].detail
+    assert detail["decided_by"] == "model" and detail["passed"] == {
+        "decided_by": "runbook",
+        "no_proposal": "no rule matched",
+    }
+
+
+def test_a_rule_that_did_not_fix_it_hands_every_later_try_to_the_second_with_the_history(store: SQLiteStore) -> None:
+    rules, model = Rules([act("b")]), Plan([[act("never")], [act("c")], [act("a")]])  # Plan reads by try number
+    out, _, _ = run(store, World({"a"}), Fallthrough(rules, model, "runbook", "model"))
+    assert out.reason == "resolved on try 3" and rules.asked == 1  # the rule is never asked twice
+    assert [t.detail["decided_by"] for t in out.tries] == ["runbook", "model", "model"]
+    first_seen = model.seen[0]
+    assert len(first_seen) == 1 and first_seen[0].actions == (act("b"),) and first_seen[0].verdict == "not verified"
+    assert [t.number for t in model.seen[1]] == [1, 2]
+
+
+def test_a_rule_that_fixes_it_is_the_only_decider_asked(store: SQLiteStore) -> None:
+    rules, model = Rules([act("a")]), Plan([[act("x")]])
+    out, _, _ = run(store, World({"a"}), Fallthrough(rules, model))
+    assert out.resolved and model.seen == [] and out.tries[0].detail == {"rule": "matched", "decided_by": "first"}
+
+
+def test_a_lone_decider_with_nothing_to_propose_hands_over_at_once_naming_why(store: SQLiteStore) -> None:
+    world = World({"a"})
+    out, state, _ = run(store, world, Rules([]))
+    assert out.reason == "nothing proposed: no rule matched" and world.sent == [] and out.tries == []
+    assert state.outcome == f"{HANDED_OVER}: nothing proposed: no rule matched"
+    assert run(store, World({"a"}), Plan([[]]), incident="J")[0].reason == "nothing proposed: the decider has no fix"

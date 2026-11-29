@@ -18,6 +18,10 @@ not checked: they put back the state from before an action this policy allowed.
 A decision that names the same action twice is refused: the second copy can
 only change what the first did, and an undo of either would leave the other.
 
+`check` judges the decision whole. `refusals` says the same rules per action,
+for a loop set to apply only the allowed part of a decision (`LoopConfig.partial`
+in `wyld3rness.loop.run`): which part that is, and why the rest was dropped.
+
 Why data and plain Python and not a policy engine (Cedar, OPA): a handful of
 rules, all of them tested with fakes, do not justify a new language or a
 container. The table can move to an engine behind the same `check` when
@@ -78,17 +82,39 @@ class Policy:
             f"{label}: named twice in one decision" for label in sorted(set(labels)) if labels.count(label) > 1
         )
         for action in decision:
-            rule = self._rules.get(action.name)
-            if rule is None:
-                reasons.append(f"{action.name}: not an allowed kind of action")
-                continue
-            if rule.alone and len(decision) > 1:
-                reasons.append(f"{action.name}: must be the only action in its decision")
-            if rule.precondition is not None:
-                try:
-                    refusal = rule.precondition(action)
-                except Exception as exc:  # a precondition that cannot be checked is not met
-                    refusal = f"its precondition could not be checked: {type(exc).__name__}: {exc}"
-                if refusal:
-                    reasons.append(f"{action.label()}: {refusal}")
+            reasons.extend(self._own(action, len(decision)))
+        return reasons
+
+    def refusals(self, decision: Sequence[Action]) -> list[list[str]]:
+        """Each action's own reasons to refuse it, in the decision's order; an empty list is an allowed action.
+
+        For a loop that applies the allowed part of a decision (`LoopConfig.partial`).
+        The rules are the ones `check` applies, said per action: a repeated
+        action is refused from its second copy on, so the first can still run.
+        Each precondition is read once, as in `check`.
+        """
+        seen: set[str] = set()
+        out: list[list[str]] = []
+        for action in decision:
+            label = action.label()
+            reasons = [f"{label}: named twice in one decision"] if label in seen else []
+            seen.add(label)
+            out.append(reasons + self._own(action, len(decision)))
+        return out
+
+    def _own(self, action: Action, size: int) -> list[str]:
+        """The reasons `action` is refused in a decision of `size` actions: its kind, its company, its precondition."""
+        rule = self._rules.get(action.name)
+        if rule is None:
+            return [f"{action.name}: not an allowed kind of action"]
+        reasons = []
+        if rule.alone and size > 1:
+            reasons.append(f"{action.name}: must be the only action in its decision")
+        if rule.precondition is not None:
+            try:
+                refusal = rule.precondition(action)
+            except Exception as exc:  # a precondition that cannot be checked is not met
+                refusal = f"its precondition could not be checked: {type(exc).__name__}: {exc}"
+            if refusal:
+                reasons.append(f"{action.label()}: {refusal}")
         return reasons

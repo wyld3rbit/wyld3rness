@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -149,17 +149,41 @@ triage:
 diagnose:
 	$(RUN) python -m findyfixy.diagnose $(if $(INCIDENT),--incident $(INCIDENT))
 
+# The storm driver's live events, which the console's incident room follows whoever starts a run.
+LIVE_EVENTS := examples/simprod/results/live-events.jsonl
+
 # oncall: simprod storms with FindyFixy's loop as the arm. At the moment simprod's
 # scripted fix would act, the driver runs the loop command as its own process; the
 # loop gathers, diagnoses, checks the policy, signs and applies, verifies on what
 # customers see, keeps or undoes and retries, every step in the event log. The
 # driver judges each storm with its own scraper and compares (agree). STORMS and
 # SEED default to one storm of each kind from the pilot's seed (never a held-out
-# one); DECIDER=runbook runs the no-model runbook instead. Needs simprod, the
-# vault, Ollama and the database.
+# one); DECIDER=runbook runs the no-model runbook instead, DECIDER=chain the runbook
+# first and the model on what it does not fix. Needs simprod, the vault, Ollama and
+# the database.
 #   make oncall STORMS=2 DECIDER=runbook
 oncall:
-	$(RUN) python -m simprod.controls loop --loop-cmd "$(RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
+	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) --loop-cmd "$(RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
+
+# oncall-test: the experiment. Every storm runs under five arms, in an order drawn per storm
+# from SEED: nobody; the runbook alone; the model alone; the chain (the runbook's rule first,
+# the model on every try it does not fix); and the chain with a proposal that has a refused
+# action applied in its allowed part. The runbook is blind to 3 of the 8 kinds, drawn from SEED
+# and printed at the start. Each arm is charged one fixed window of customer minutes from the
+# fault. SEED is required, never a default: 37 is the held-out seed, so it runs only when named.
+# STORMS defaults to 2 of each kind. Needs simprod, the vault, Ollama and the database.
+#   make oncall-test SEED=3 STORMS=2   (the pilot, on the exploration seed)
+oncall-test:
+	@test -n "$(SEED)" || { echo "make oncall-test needs SEED=<n>; it has no default, so a held-out seed never runs by accident. The pilot: make oncall-test SEED=3 STORMS=2"; exit 2; }
+	$(RUN) python -m simprod.controls experiment --events-file $(LIVE_EVENTS) --loop-cmd "$(RUN) python -m findyfixy.oncall" --seed $(SEED) $(if $(STORMS),--storms $(STORMS))
+
+# oncall-results: the experiment's analysis, from its saved results file alone: the per-storm
+# table of window minutes and outcomes, every test in the protocol and the guardrails. Reads the
+# file only; needs nothing running.
+#   make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json
+oncall-results:
+	@test -n "$(FILE)" || { echo "make oncall-results needs FILE=<the experiment's results file>"; exit 2; }
+	$(RUN) python -m simprod.controls results $(FILE)
 
 # The tiny agent's suite (its crash test among them) runs in the wheel's own
 # environment, so `make test` ends with harness-install.
