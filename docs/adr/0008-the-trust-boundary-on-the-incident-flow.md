@@ -1,6 +1,6 @@
 # ADR 0008: The trust boundary, on the incident flow
 
-Status: direction accepted; steps 1, 2, 3 and 4 accepted. Written as Day 7 runs; each step's section is added before its code.
+Status: direction accepted; steps 1, 2, 3, 4 and 5 accepted. Written as Day 7 runs; each step's section is added before its code.
 Phase: Day 7. Code at close: not yet.
 
 ## Direction
@@ -86,3 +86,22 @@ Two problems come first. The harness is still a library inside the agent's works
 | Do nothing | no cost | no path from a live alert to a diagnosis; step 5's loop has nothing to read |
 
 **What would make it wrong.** If any golden question built through the gather differs from the one the gate graded in step 2, the replay is not the same path. If a source can fail without the case saying so, the context can look complete when it is not. Either result is reported as it falls.
+
+## Step 5: the trust boundary around the diagnosis
+
+![Day 7, step 5: the model proposes; the harness checks, signs, acts, measures, then keeps or undoes and tries again](img/0008-step5-boundary.svg)
+
+**Decision.** FindyFixy's typed diagnosis becomes a proposal, and code the harness owns decides what happens to it. The loop (`wyld3rness.loop.run`) takes at most three tries. Each try gathers, asks the decider, checks the proposal against a policy whose preconditions read the live system (facts the model cannot write), signs each action for one use, applies it, waits, and judges recovery on what customers see. A try that does not recover is undone, last action first, and the next try is told what was tried and why it failed. Out of tries, an error, a spent budget, or an act whose result was never recorded ends in the safe state: everything that can be undone is undone, and the incident is handed over. Every step is a step in the incident's event log; an act is written before it is sent and is never declared safe to redo, so a restart never sends it twice. The amounts an action carries (a cap's rate, a pool's size, a quota) are the environment's, never the model's. The first build's loop, policy and budget are reused; its agent, its three actions and its rules are not.
+
+**Blueprint searched.** Progressive delivery's analysis-then-rollback (Argo Rollouts, Flagger): change, measure what users see over a window, then keep or roll back. A policy decision point outside the caller (OPA's model): the boundary decides from facts the caller cannot write. The first build of this record (tag `archive/part-07`) ran the same loop around a metrics-only agent: 63 of 63 controls, every wrong fix undone and restored.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| The harness loop around the typed diagnosis, every step in the event log (chosen) | the model only proposes; preconditions, credential, verify and undo are code; a crash never repeats an act | the model's single proposal per try limits what one try can fix; unmeasured until the live runs |
+| The model's tool calls act directly | fewest parts | no undo computed, no precondition, no verify window; a fooled model acts |
+| A workflow engine runs the loop (Temporal, StackStorm) | retries and timers already written | a server inside the harness; the boundary moves into its configuration |
+| Do nothing | no risk of a wrong action | every incident waits for a person |
+
+**What would make it wrong.** If an act is ever sent twice after a restart, or a change stays in force after the safe state while it had an undo, the boundary does not hold. If the loop's verdict disagrees with the storm driver's own measurement, its keep-or-undo decisions cannot be trusted. Either result is reported as it falls.

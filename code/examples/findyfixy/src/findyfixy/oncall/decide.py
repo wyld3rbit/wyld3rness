@@ -1,0 +1,111 @@
+"""The deciders the loop asks: FindyFixy's triage graph, and a runbook with no model.
+
+    ModelDecider    the case ─► triage graph (recall, small, then large; the diagnosis contract)
+                    try 1: the case exactly as the eval gate's cases are written
+                    try 2+: the case, then what was tried and why it failed
+                    every model call reserves its worst case on the incident's budget first
+    RunbookDecider  the gathered signals ─► step 2's runbook rules ─► the same typed fix, no model
+
+Why try 1 is the gate's prompt
+    The eval gate grades the diagnosis on recorded incidents with exactly this
+    case and prompt (findyfixy/gather.py `replayed_case`). Adding the history
+    only after a failed try keeps the first decision the one the gate
+    measured; what a retry gains is measured live (ADR 0008, step 5).
+
+Why the history says what the system did, not what the model thought
+    A retry is told the actions, the verdict measured on customers, and the
+    policy's reasons, all from code. It is not told the model's own earlier
+    confidence: that is text it wrote, and it would anchor the next answer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from findyfixy.evals.diagnosis import runbook
+from findyfixy.oncall.env import to_actions
+from findyfixy.oncall.rules import echo
+from findyfixy.triage.record import Reply
+from wyld3rness.loop.budget import Budget
+from wyld3rness.loop.run import Proposal, Try
+
+MAX_OUTPUT_TOKENS = 400  # a diagnosis reply is about 100 tokens; the cap bounds the budget's worst case
+VERDICTS = {
+    "denied": "refused by the policy before anything was applied",
+    "not verified": "applied, but customers were still failing when it was checked; it was undone",
+    "did not hold": "applied and customers recovered, but it did not hold; it was undone",
+    "action failed": "an action was not carried out",
+    "no undo": "applied, did not resolve it, and cannot be undone",
+}
+
+
+def history_text(history: Sequence[Try]) -> str:
+    """What earlier tries did and what became of them, for the next prompt. Pure. Empty for try 1."""
+    if not history:
+        return ""
+    lines = ["Earlier tries in this incident (the system's own record):"]
+    for t in history:
+        fix = ", ".join(echo(a.label()) for a in t.actions)
+        lines.append(f"- try {t.number}: {fix}: {VERDICTS.get(t.verdict, t.verdict)}")
+        lines.extend(f"    {reason}" for reason in t.reasons)
+    lines.append("Propose a fix that differs from the ones tried.")
+    return "\n".join(lines)
+
+
+def budgeted(
+    ask: Callable[..., str], budget: Budget, max_output_tokens: int = MAX_OUTPUT_TOKENS
+) -> Callable[[str, str], str]:
+    """`ask` with each call's worst case reserved first and settled from the reply's reported tokens.
+
+    A call that does not fit raises `BudgetExceeded` before it runs; the loop
+    ends the incident in the safe state, named as the budget.
+    """
+
+    def call(model: str, prompt: str) -> str:
+        held = budget.reserve(model, prompt, max_output_tokens)
+        try:
+            reply = ask(model, prompt, max_output_tokens=max_output_tokens)
+        except BaseException:
+            budget.settle(held, None, None)  # a call that may have run is charged in full
+            raise
+        tokens = (reply.input_tokens, reply.output_tokens) if isinstance(reply, Reply) else (None, None)
+        budget.settle(held, *tokens)
+        return reply
+
+    return call
+
+
+class ModelDecider:
+    """The triage graph as the loop's decider. `run_graph(question)` returns the graph's diagnosis record."""
+
+    def __init__(self, run_graph: Callable[[str], Mapping[str, Any]], customers_rate: Callable[[], float]) -> None:
+        self._run_graph, self._rate = run_graph, customers_rate
+
+    def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
+        """The diagnosis for the case (and, after a failed try, its history), as the requests that carry it out."""
+        extra = history_text(history)
+        out = self._run_graph(observation + ("\n\n" + extra if extra else ""))
+        diagnosis = out["diagnosis"]
+        return Proposal(to_actions(diagnosis["fix"], self._rate()), dict(out))
+
+
+class RunbookDecider:
+    """Step 2's runbook rules as a decider: the same typed fix, from the gathered signals, with no model."""
+
+    def __init__(self, signals: Callable[[], Mapping[str, Any]], customers_rate: Callable[[], float]) -> None:
+        self._signals, self._rate = signals, customers_rate
+
+    def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
+        """The runbook's fix; a retry gets the same answer, since the rules do not learn."""
+        signals = dict(self._signals())
+        signals["deploys"] = signals.get("deploys") or []
+        found = runbook({"signals": signals})
+        fix = [_fix_item(part) for part in found["fix"].split(",") if part]
+        return Proposal(to_actions(fix, self._rate()), {"runbook": found})
+
+
+def _fix_item(label: str) -> dict[str, str]:
+    """One action of a fix label (`rate_cap:acct-0098`) as the diagnosis writes it. Pure."""
+    name, _, target = label.partition(":")
+    return {"action": name, "target": target} if target else {"action": name}

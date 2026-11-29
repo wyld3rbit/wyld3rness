@@ -163,6 +163,26 @@ class Journal:
         self._append(Finished, step=step, output=output)
         return output
 
+    def started_input(self, step: str) -> dict[str, Any]:
+        """The input of `step`'s latest `started` event: what it was about to act on. KeyError if none."""
+        for event in reversed(self._events):
+            if isinstance(event, Started) and event.step == step:
+                return dict(event.input)
+        raise KeyError(step)
+
+    def abandon(self, step: str, reason: str) -> State:
+        """Record an unfinished step as failed with `reason`, without running it again.
+
+        For a step that may have acted and is not safe to redo: the caller has
+        decided what to do instead (an agent's safe state), and the log must
+        say the step ended, so the incident can close. Raises LogInvalid if
+        the step is not unfinished.
+        """
+        if step not in self._state.unfinished:
+            raise LogInvalid(f"{self.incident}: {step} is not unfinished, so it cannot be abandoned")
+        self._append(Failed, step=step, error=f"abandoned: {reason}")
+        return self._state
+
     def close(self, outcome: str) -> State:
         """Close the incident. A resumed run that finds it closed with the same outcome is a no-op."""
         if self._state.outcome is not None:

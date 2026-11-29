@@ -1,0 +1,117 @@
+# Day 7, step 5: the trust boundary around FindyFixy's diagnosis (ADR 0008). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 7, step 5: the model proposes; the harness checks, signs, acts, measures, then keeps or undoes and tries again. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "FindyFixy"
+x = 20
+y = 20
+w = 250
+h = 380
+
+[[zone]]
+label = "harness: the loop"
+kind = "harness"
+x = 290
+y = 20
+w = 560
+h = 380
+
+[[zone]]
+label = "simprod"
+x = 870
+y = 20
+w = 230
+h = 380
+
+[[box]]
+id = "diagnose"
+name = "Diagnosis"
+sub = "cause and typed fix"
+icon = "Validate"
+x = 70
+y = 70
+status = "built"
+
+[[box]]
+id = "policy"
+name = "Policy"
+sub = "facts the model cannot write"
+icon = "Policy"
+x = 340
+y = 70
+status = "planned"
+
+[[box]]
+id = "sign"
+name = "Sign and act"
+sub = "one-time credential"
+icon = "Gateway"
+x = 640
+y = 70
+status = "planned"
+
+[[box]]
+id = "verify"
+name = "Verify"
+sub = "what customers see"
+icon = "Eval gate"
+x = 640
+y = 280
+status = "planned"
+
+[[box]]
+id = "undo"
+name = "Undo or keep"
+sub = "retry with the reason"
+icon = "Route"
+x = 340
+y = 280
+status = "planned"
+
+[[box]]
+id = "services"
+name = "Services"
+sub = "check the credential"
+icon = "Deploy tool"
+x = 910
+y = 70
+status = "built"
+
+[[edge]]
+from = "diagnose"
+to = "policy"
+label = "propose"
+status = "planned"
+
+[[edge]]
+from = "policy"
+to = "sign"
+label = "allowed"
+status = "planned"
+
+[[edge]]
+from = "sign"
+to = "services"
+label = "apply"
+status = "planned"
+
+[[edge]]
+from = "sign"
+to = "verify"
+label = "wait"
+status = "planned"
+
+[[edge]]
+from = "verify"
+to = "undo"
+label = "verdict"
+status = "planned"
+
+[[edge]]
+from = "undo"
+to = "diagnose"
+label = "why it failed"
+status = "planned"

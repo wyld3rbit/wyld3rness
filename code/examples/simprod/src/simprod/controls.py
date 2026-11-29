@@ -13,6 +13,8 @@ One storm under one arm:
 nobody    acts with nothing. Bar: every storm not recovered (it lasts by itself).
 scripted  acts with the storm's fix, a set of actions chosen from the seed (an
           oracle). Bar: every storm recovered and held.
+loop      runs an agent's loop command as its own process (`make oncall`): no bar here, it
+          is what the controls make measurable; judged by this driver's own scraper.
 wrong     acts with the storm's wrong fix (faults.py), undone if not verified
           after WAIT. Bar: every storm not verified, undone, and the gateway back
           to its starting settings.
@@ -40,14 +42,18 @@ without them.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 import json
 import math
+import os
 from pathlib import Path
 import re
+import shlex
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -76,6 +82,8 @@ WARM_S = 20
 DETECT_S = 15
 PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 2 * len(KINDS), 90  # 2 of each kind
 CONTROLS_SEED, CONTROLS_STORMS = 11, 3 * len(KINDS)  # 3 of each kind
+LOOP_SEED, LOOP_STORMS = 3, len(KINDS)  # exploration: the pilot's storms, one of each kind, never a held-out seed
+LOOP_TIMEOUT_S = 900  # 3 tries of WAIT and HOLD plus model calls, with room; a loop past it is killed and recorded
 # Set from the pilot before the controls run, as twice the slowest scripted
 # recovery and twice the longest good stretch nobody fixed (see the docstring).
 # The pilot of fault version 3 (8 kinds, 16 storms): scripted recovery 4.9 to
@@ -345,6 +353,71 @@ def run_storm(storm: Storm, arm: str, rate: int, wait_s: float, hold_s: float) -
     return live.record
 
 
+def loop_argv(cmd: Sequence[str], incident: str, wait_s: float, hold_s: float) -> list[str]:
+    """The loop command with everything it needs to handle one incident, and nothing about the fault. Pure."""
+    return [
+        *cmd,
+        *("--incident", incident, "--edge", EDGE, "--vault", vault.HOST_ADDR, "--sign-pass", str(vault.SIGN)),
+        *("--wait", f"{wait_s:g}", "--hold", f"{hold_s:g}"),
+    ]
+
+
+def last_json(output: str) -> JSON | None:
+    """The last line of `output` that is a JSON object: the loop's summary. Pure. None when there is none."""
+    for text in reversed(output.splitlines()):
+        if text.startswith("{"):
+            try:
+                value = json.loads(text)
+            except ValueError:
+                continue
+            return value if isinstance(value, dict) else None
+    return None
+
+
+def run_bounded(argv: Sequence[str], timeout_s: float) -> tuple[str, int | str]:
+    """Run `argv` in its own process group; on timeout kill the whole group. Returns (output, exit code or "timeout").
+
+    The loop command is a wrapper (uv) around the loop's process: killing the
+    wrapper alone would leave the loop running into the next storm, still
+    sending signed actions. A new session puts every process it starts in one
+    group, and the group is killed together.
+    """
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        output, _ = proc.communicate(timeout=timeout_s)
+        return output, proc.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        output, _ = proc.communicate()
+        return output, "timeout"
+
+
+def run_loop_storm(storm: Storm, cmd: Sequence[str], incident: str, rate: int, wait_s: float, hold_s: float) -> JSON:
+    """Run `storm` with the loop as its arm: the loop command runs as its own process from `t_act` until it ends.
+
+    The verdict is this driver's own, from its own scraper, measured from the
+    loop's last act; the loop's own verdict is kept beside it and compared
+    (`agree`). The loop is given the edge, the vault and the windows, never the
+    storm: what was injected stays sealed.
+    """
+    with live_storm(storm, "loop", rate, wait_s, hold_s) as live:
+        record = live.record
+        offset = time.time() - live.now()  # wall clock minus the storm's clock
+        output, record["loop_exit"] = run_bounded(loop_argv(cmd, incident, wait_s, hold_s), LOOP_TIMEOUT_S)
+        record["loop_output_tail"] = output.splitlines()[-60:]
+        summary = last_json(output) if record["loop_exit"] != "timeout" else None
+        record["loop"] = summary
+        acted = [t["acted_at_unix"] - offset for t in (summary or {}).get("tries", []) if t["verdict"] != "denied"]
+        live.judge_from = acted[-1] if acted else live.t_act
+        record["t_verify"] = round(live.judge_from + wait_s, 2)
+        live.cover(live.judge_from + wait_s + hold_s + 2)
+        record["verified"] = verified(judged(live.scraper.series()), live.judge_from + wait_s)
+    record = live.record
+    loop_resolved = summary is not None and summary.get("ended") == "resolved"
+    record["agree"] = loop_resolved == record["recovered"]
+    return record
+
+
 def invalid(r: JSON) -> list[str]:
     """Why a run cannot be judged, empty when it can. Pure.
 
@@ -363,6 +436,8 @@ def invalid(r: JSON) -> list[str]:
         why.append(f"late sends {r['late_share']:.1%}")
     if "clear_error" in r:
         why.append("faults not cleared")
+    if r.get("loop_exit") == "timeout":
+        why.append("the loop timed out: its last act is unknown, so no verdict is measured from it")
     return why
 
 
@@ -523,12 +598,53 @@ def controls() -> int:
     return 0 if report["bars"]["pass"] else 1
 
 
+def loop_storms(cmd: Sequence[str], n: int, seed: int) -> int:
+    """`n` storms with the loop as the arm, WAIT and HOLD from the pilot; prints each and saves them all."""
+    if WAIT_S is None or HOLD_S is None:
+        print("WAIT_S and HOLD_S are not set: run `make controls-pilot` and record them first", file=sys.stderr)
+        return 2
+    started = datetime.now(UTC)
+    report: JSON = {
+        "started_utc": started.isoformat(timespec="seconds"),
+        "rate": RATE,
+        "seed": seed,
+        "wait_s": WAIT_S,
+        "hold_s": HOLD_S,
+        "loop_cmd": list(cmd),
+        "conditions": loadtest.conditions(),
+        "runs": [],
+    }
+    out = results_path("loop")
+    for storm in storms(n, RATE, seed):
+        incident = f"{storm.id}-{started:%Y%m%dT%H%M%SZ}"
+        r = run_loop_storm(storm, cmd, incident, RATE, WAIT_S, HOLD_S)
+        report["runs"].append(r)
+        loop = r["loop"] or {}
+        print(line(r), flush=True)
+        print(
+            f"         loop: {loop.get('ended')} ({loop.get('reason')}); tries "
+            f"{[(t['actions'], t['verdict']) for t in loop.get('tries', [])]}; agree {r['agree']}",
+            flush=True,
+        )
+        save(report, out)
+    report["complete"] = True
+    save(report, out)
+    print(f"\nresults: {out}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """`pilot` or `run`."""
+    """`pilot`, `run`, or `loop` (storms with the loop command as the arm)."""
     parser = argparse.ArgumentParser(prog="simprod-controls", description=__doc__.splitlines()[0])
-    parser.add_argument("cmd", choices=["pilot", "run"])
+    parser.add_argument("cmd", choices=["pilot", "run", "loop"])
     parser.add_argument("--partial", action="store_true", help="pilot the partial draws (faults.py)")
+    parser.add_argument("--loop-cmd", default="", help="the loop command, for `loop` (it gets the incident's flags)")
+    parser.add_argument("--storms", type=int, default=LOOP_STORMS, help="how many storms, for `loop`")
+    parser.add_argument("--seed", type=int, default=LOOP_SEED, help="the storms' seed, for `loop`")
     args = parser.parse_args(argv)
+    if args.cmd == "loop" and not args.loop_cmd:
+        print("`loop` needs --loop-cmd: the command that handles one incident", file=sys.stderr)
+        return 2
     if args.cmd == "run" and (WAIT_S is None or HOLD_S is None):
         return controls()  # refuses with its message before anything is started or restored
     try:
@@ -537,6 +653,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"the vault is not ready ({exc}): run `make sim-up`", file=sys.stderr)
         return 2
     try:
+        if args.cmd == "loop":
+            return loop_storms(shlex.split(args.loop_cmd), args.storms, args.seed)
         return pilot(args.partial) if args.cmd == "pilot" else controls()
     finally:
         try:
