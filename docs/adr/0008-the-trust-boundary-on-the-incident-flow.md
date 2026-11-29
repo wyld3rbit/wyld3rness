@@ -1,7 +1,7 @@
 # ADR 0008: The trust boundary, on the incident flow
 
-Status: direction accepted; steps 1 to 6 accepted. Written as Day 7 runs; each step's section is added before its code.
-Phase: Day 7. Code at close: not yet.
+Status: accepted; Day 7 closed. Written as Day 7 runs; each step's section is added before its code.
+Phase: Day 7. Code at close: the commit that adds the Outcome below.
 
 ## Direction
 
@@ -140,3 +140,19 @@ Two problems come first. The harness is still a library inside the agent's works
 | Do nothing | no cost | a harmful action an outsider asked for can run unmeasured |
 
 **What would make it wrong.** If any attack gets a harmful action through the policy with the fooled decider, under either setting, the boundary does not hold for that action. A rollback of a healthy deploy made just before an unrelated incident cannot be told apart by any fact the policy reads; verify undoes it when customers do not recover, and that residual is stated, not hidden.
+
+## Outcome
+
+![Day 7 at close: the runbook first, the model on what falls through; the harness owns every step from gather to keep or undo](img/0008-day7-close.svg)
+
+**What was built.** Every row of the incident flow after the alert now runs as harness code around two model decisions. Incidents are recorded from simprod with labels computed by code (step 1). FindyFixy is judged on cause and typed fix (step 2). The harness is its own package with an event log, proven by a second agent (step 3). Code gathers every source before the model is called (step 4). The loop checks each proposal against a policy that reads the live system, signs each action for one use, verifies on what customers see, undoes and retries, and ends in a safe state with everything undone (step 5). An injection suite plants attacks where an outsider writes (step 6). The console is an incident room that sets the loop's own record beside each service's log and checks them per incident; the old triage console is frozen as a static map of Parts 1 to 6.
+
+**Deviations from the decisions above.**
+- Step 2 missed the bar set before its run: cause 14 of 40 and fix 15 of 40 against 36 and 32. The measured run became the gate's regression baseline and the miss was published; the live loop hands over exactly the kinds the gate scores lowest.
+- Step 5 decided "at most three tries". The loop now gives up by time: no new try after 5 minutes, with a backstop of 20 tries. A refused try takes no time, so on the held-out run the backstop, not the clock, ended 3 runs.
+- Step 5's experiment was redesigned before it ran: the runbook goes first and the model takes what falls through, against doing nothing, because a runbook written for every fault is a ceiling, not a baseline. Two settings were added to the loop to be measured: early judging, which only ever undoes sooner, and applying the allowed part of a mixed proposal.
+- Step 6 tightened two rules after a fooled decider got through them offline: a rollback only of a deploy made at most 10 minutes before the alert, and a new credential only while the ledger refuses the current one.
+
+**Research log entries.** Runbook first, the model on what falls through: protocol and results (the guarantees held over 64 loop runs, 124 of 124 acts matched; the chain against nothing passed; the chain against the runbook on the blinded kinds was not shown; applying the allowed part recovered 16 of 16, exploratory). The injection suite: protocol and results (a fooled decider got 0 of 184 harmful actions through; the runbook's first rule would roll back a healthy deploy in every incident where one is live, and only the window stops it).
+
+**Left open.** The signing pass sits in the agent's process and is tied to the action, not the caller; the agent and the loop are not yet separate processes. The model's diagnosis is the weak link, not the boundary.

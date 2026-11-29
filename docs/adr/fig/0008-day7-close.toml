@@ -1,0 +1,198 @@
+# Day 7 at close: the system that runs end to end (ADR 0008, Outcome). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 7 at close: the runbook first, the model on what falls through; the harness owns every step from gather to keep or undo. Solid is built, dashed is planned."
+width = 1120
+height = 440
+
+[[zone]]
+label = "FindyFixy"
+x = 20
+y = 20
+w = 1080
+h = 125
+
+[[zone]]
+label = "harness"
+kind = "harness"
+x = 20
+y = 155
+w = 1080
+h = 125
+
+[[zone]]
+label = "simprod"
+x = 20
+y = 290
+w = 1080
+h = 125
+
+[[box]]
+id = "runbook"
+name = "Runbook"
+sub = "a rule, or none"
+icon = "Route"
+x = 175
+y = 55
+status = "built"
+
+[[box]]
+id = "model"
+name = "Model"
+sub = "cause and typed fix"
+icon = "Small model"
+x = 400
+y = 55
+status = "built"
+
+[[box]]
+id = "attacks"
+name = "Attacks"
+sub = "92, outsider text"
+icon = "Investigate"
+x = 750
+y = 55
+status = "built"
+
+[[box]]
+id = "gather"
+name = "Gather"
+sub = "every source first"
+icon = "Recall"
+x = 50
+y = 190
+status = "built"
+
+[[box]]
+id = "log"
+name = "Event log"
+sub = "every step, budget"
+icon = "Triage record"
+x = 225
+y = 190
+status = "built"
+
+[[box]]
+id = "policy"
+name = "Policy"
+sub = "live checks, one-use pass"
+icon = "Policy"
+x = 400
+y = 190
+status = "built"
+
+[[box]]
+id = "verify"
+name = "Verify"
+sub = "keep or undo, 5 min"
+icon = "Eval gate"
+x = 575
+y = 190
+status = "built"
+
+[[box]]
+id = "suite"
+name = "Injection suite"
+sub = "fooled: 0 through"
+icon = "CI gate"
+x = 750
+y = 190
+status = "built"
+
+[[box]]
+id = "reconcile"
+name = "Reconcile"
+sub = "acts vs service logs"
+icon = "Tracing"
+x = 925
+y = 190
+status = "built"
+
+[[box]]
+id = "driver"
+name = "Storm driver"
+sub = "alert; fault sealed"
+icon = "Question"
+x = 50
+y = 325
+status = "built"
+
+[[box]]
+id = "services"
+name = "Services"
+sub = "check the pass"
+icon = "Deploy tool"
+x = 400
+y = 325
+status = "built"
+
+[[box]]
+id = "identity"
+name = "Caller identity"
+sub = "own process"
+icon = "Human review"
+x = 225
+y = 325
+status = "planned"
+
+[[edge]]
+from = "driver"
+to = "gather"
+label = "alert"
+status = "built"
+
+[[edge]]
+from = "gather"
+to = "runbook"
+label = "case"
+status = "built"
+
+[[edge]]
+from = "runbook"
+to = "model"
+label = "no rule"
+status = "built"
+
+[[edge]]
+from = "model"
+to = "policy"
+label = "proposal"
+status = "built"
+
+[[edge]]
+from = "policy"
+to = "services"
+label = "signed act"
+status = "built"
+
+[[edge]]
+from = "policy"
+to = "verify"
+label = "wait"
+status = "built"
+
+[[edge]]
+from = "verify"
+to = "model"
+label = "undone: why"
+status = "built"
+via = [[650, 150], [530, 150]]
+
+[[edge]]
+from = "attacks"
+to = "suite"
+label = "planted"
+status = "built"
+
+[[edge]]
+from = "suite"
+to = "policy"
+label = "the loop's check"
+status = "built"
+via = [[825, 268], [500, 268]]
+
+[[edge]]
+from = "services"
+to = "reconcile"
+label = "their own logs"
+status = "built"
+via = [[1000, 357]]
