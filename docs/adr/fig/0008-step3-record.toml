@@ -1,0 +1,89 @@
+# Day 7, step 3: every step recorded in the harness's event log (ADR 0008). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 7, step 3: any agent records each step in the harness's event log, and a crashed run resumes from it. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "agents"
+x = 20
+y = 20
+w = 330
+h = 380
+
+[[zone]]
+label = "harness (one wheel)"
+kind = "harness"
+x = 390
+y = 20
+w = 710
+h = 380
+
+[[box]]
+id = "findyfixy"
+name = "FindyFixy"
+sub = "the agent it was built on"
+icon = "Investigate"
+x = 70
+y = 70
+status = "built"
+
+[[box]]
+id = "tiny"
+name = "Tiny second agent"
+sub = "the wheel, nothing else"
+icon = "Small model"
+x = 70
+y = 280
+status = "planned"
+
+[[box]]
+id = "contract"
+name = "Contract"
+sub = "typed reply, one retry"
+icon = "Validate"
+x = 450
+y = 70
+status = "planned"
+
+[[box]]
+id = "log"
+name = "Event log"
+sub = "intent, then result"
+icon = "Triage record"
+x = 450
+y = 280
+status = "planned"
+
+[[box]]
+id = "store"
+name = "SQLite file"
+sub = "one writer per incident"
+icon = "Recall"
+x = 800
+y = 280
+status = "planned"
+
+[[edge]]
+from = "findyfixy"
+to = "contract"
+label = "ask"
+status = "planned"
+
+[[edge]]
+from = "tiny"
+to = "contract"
+label = "ask"
+status = "planned"
+
+[[edge]]
+from = "tiny"
+to = "log"
+label = "each step"
+status = "planned"
+
+[[edge]]
+from = "log"
+to = "store"
+label = "append, read"
+status = "planned"

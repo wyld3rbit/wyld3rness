@@ -7,14 +7,14 @@
 # its own, so the real commands stay readable in one place each.
 
 .DEFAULT_GOAL := help
-.PHONY: help adr-snapshot setup up down console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case golden ingest audit verify-attestation gate-at-commit gate-at-push check
+.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case golden ingest audit verify-attestation gate-at-commit gate-at-push check
 
 help:
 	@echo "First time:       make setup"
 	@echo "Start / stop:     make up   make down"
 	@echo "Simulated prod:   make sim-up   make sim-down   make load-test   make controls-pilot   make controls   make record-incidents   (inspect on 127.0.0.1:8100)"
 	@echo "Run the product:  make console   make triage   make ingest"
-	@echo "Measure / test:   make test   make test-harness   make lint   make eval-retrieval"
+	@echo "Measure / test:   make test   make test-harness   make harness-install   make lint   make eval-retrieval"
 	@echo "Answer quality:   make eval   make eval-gate   make eval-baseline   make eval-negative   make eval-baselines   make import-incidents"
 	@echo "CI gate:          make verify-attestation   (the attestation eval-gate writes on a pass)"
 	@echo "Gate at commit:   make gate-at-commit   make gate-at-push   (run by the git hooks)"
@@ -26,7 +26,7 @@ help:
 	@echo "Before a commit:  make check   make audit"
 
 # Product targets: see code/Makefile for what each one runs.
-setup up down sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
+setup up down sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
 	$(MAKE) -C code $@
 
 # Targets that take a value are forwarded explicitly, because the pattern rule
