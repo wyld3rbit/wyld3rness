@@ -94,4 +94,4 @@ To the maximum extent permitted by law, the author and contributors are not liab
 
 ---
 
-made with ❤️ in <img src="docs/img/space-needle.png" alt="Space Needle" height="16"> Seattle by [wyld3rbit.ai](https://wyld3rbit.ai)
+made with ❤️ in <img src="docs/img/space-needle.png" alt="Space Needle" height="16"> Seattle by [Arka (wyld3rbit) P](https://www.linkedin.com/in/arkapattanayak/)

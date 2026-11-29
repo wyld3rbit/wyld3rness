@@ -18,7 +18,9 @@ What it looks for
     local_path      /Users/<name>, /home/<name>, C:\\Users\\<name>
     identity        this machine's own username, home directory and git email,
                     read at run time and never stored in the repo
-    private_term    any word in `.private-terms` (git-ignored), such as a name
+    private_term    any word in `.private-terms` (git-ignored), such as a name;
+                    one exception, the owner's choice: the README's credit line
+                    (`made with ❤️ in ...`) may name the author (`owner_allowed`)
     email           any email address except the allowed ones (GitHub no-reply,
                     the co-author trailer, example domains, git@github.com)
     secret          private key blocks, cloud and token formats, and
@@ -166,6 +168,18 @@ def scan_text(text: str, identity: Identity, terms: Iterable[str] = ()) -> list[
     return found
 
 
+CREDIT_FILE, CREDIT_LINE = "README.md", "made with ❤️ in "  # the one line the owner chose to name the author on
+
+
+def owner_allowed(path: str, line: str, rule: str) -> bool:
+    """True only for a private term on the README's credit line, which the owner chose to sign. Pure.
+
+    Narrow on purpose: one file, one line by its start, one rule. The same term
+    anywhere else, an email or a path on that line, and any other rule still fail.
+    """
+    return rule == "private_term" and path == CREDIT_FILE and line.startswith(CREDIT_LINE)
+
+
 def forbidden_file(path: str) -> bool:
     """True for a path that should never be committed. Pure."""
     return bool(_FORBIDDEN_FILE.search(path)) and not _FORBIDDEN_OK.search(path)
@@ -238,7 +252,12 @@ def scan_files(items: Iterable[tuple[str, bytes]], identity: Identity,
             out.append(Finding(path, 0, "forbidden_file"))
         text = decode(data)
         if text is not None:
-            out += [Finding(path, n, r) for n, r in scan_text(text, identity, terms)]
+            lines = text.splitlines()
+            out += [
+                Finding(path, n, r)
+                for n, r in scan_text(text, identity, terms)
+                if not owner_allowed(path, lines[n - 1], r)
+            ]
     return out
 
 
@@ -295,7 +314,8 @@ def history_findings(rev_args: list[str], identity: Identity, terms: list[str]) 
                 seen.add(path)
                 out.append(Finding(f"{label} {path}", 0, "forbidden_file"))
             out += [Finding(f"{label} {path}", number, r)
-                    for n, r in scan_text(text, identity, terms)]
+                    for n, r in scan_text(text, identity, terms)
+                    if not owner_allowed(path, text, r)]
     return out
 
 
