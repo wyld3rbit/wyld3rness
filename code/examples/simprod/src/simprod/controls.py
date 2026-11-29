@@ -83,7 +83,7 @@ DETECT_S = 15
 PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 2 * len(KINDS), 90  # 2 of each kind
 CONTROLS_SEED, CONTROLS_STORMS = 11, 3 * len(KINDS)  # 3 of each kind
 LOOP_SEED, LOOP_STORMS = 3, len(KINDS)  # exploration: the pilot's storms, one of each kind, never a held-out seed
-LOOP_TIMEOUT_S = 900  # 3 tries of WAIT and HOLD plus model calls, with room; a loop past it is killed and recorded
+LOOP_TIMEOUT_S = 900  # the loop's 5-minute limit, its last try's WAIT and HOLD and model calls, with room
 # Set from the pilot before the controls run, as twice the slowest scripted
 # recovery and twice the longest good stretch nobody fixed (see the docstring).
 # The pilot of fault version 3 (8 kinds, 16 storms): scripted recovery 4.9 to

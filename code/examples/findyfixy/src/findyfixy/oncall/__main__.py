@@ -33,7 +33,7 @@ from wyld3rness.gather import gather
 from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.credential import TransitSigner
 from wyld3rness.loop.policy import Policy
-from wyld3rness.loop.run import Decider, LoopConfig, Outcome, run_incident
+from wyld3rness.loop.run import DEADLINE_S, Decider, LoopConfig, Outcome, run_incident
 from wyld3rness.record import Journal, SQLiteStore
 from wyld3rness.trace.prices import parse_prices
 
@@ -78,6 +78,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--hold", type=float, required=True, help="HOLD, from the environment's pilot")
     p.add_argument("--decider", choices=["model", "runbook"], default="model")
     p.add_argument("--budget-usd", type=float, default=BUDGET_USD)
+    p.add_argument("--deadline", type=float, default=DEADLINE_S, help="no new try after this many seconds")
     p.add_argument("--log", type=Path, default=DEFAULT_LOG)
     args = p.parse_args(argv)
 
@@ -98,7 +99,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         decider = RunbookDecider(lambda: signals_of(gather(live_sources(args.edge))), env.customers_rate)
     signer = TransitSigner(args.vault, args.sign_pass.read_text().strip())
-    config = LoopConfig(wait_s=args.wait, hold_s=args.hold)
+    config = LoopConfig(wait_s=args.wait, hold_s=args.hold, deadline_s=args.deadline)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     try:
         with SQLiteStore(args.log) as store, Journal(store, args.incident, on_event=_print_event) as journal:
