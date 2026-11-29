@@ -23,6 +23,8 @@ On-call where agents handle incidents end to end and people govern the system in
 
 ## How it works
 
+![The two planes, live: one incident moves through what is built, from the alert through the agent, policy, signing and verify, back to the agent when a fix is undone, while every model call is charged to the budget and every step is recorded. Solid is built, dashed is planned.](docs/img/target-design.svg)
+
 | What happens in an incident | Who does it | Status |
 |---|---|---|
 | An alert starts the incident | code | the alert rule built; 113 incidents recorded from simprod's 8 fault kinds, SEV1 to SEV3 |
@@ -92,4 +94,4 @@ To the maximum extent permitted by law, the author and contributors are not liab
 
 ---
 
-made with ❤️ in <img src="docs/img/space-needle.png" alt="Space Needle" height="20"> Seattle by [wyld3rbit.ai](https://wyld3rbit.ai)
+made with ❤️ in <img src="docs/img/space-needle.png" alt="Space Needle" height="16"> Seattle by [wyld3rbit.ai](https://wyld3rbit.ai)
