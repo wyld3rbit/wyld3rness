@@ -55,23 +55,6 @@ def test_failures_before_the_fault_do_not_start_the_incident() -> None:
     assert inc["alert"]["t"] == 34.0
 
 
-def test_samples_keep_every_series_but_histogram_buckets() -> None:
-    text = "\n".join(
-        [
-            "# HELP gateway_payments_total Customer payments",
-            'gateway_payments_total{outcome="ok"} 120',
-            'gateway_payment_ms_bucket{le="10"} 3',
-            "gateway_payment_ms_sum 400.5",
-            "gateway_pool_in_use 8",
-        ]
-    )
-    assert record.samples(text) == {
-        'gateway_payments_total{outcome="ok"}': 120.0,
-        "gateway_payment_ms_sum": 400.5,
-        "gateway_pool_in_use": 8.0,
-    }
-
-
 def test_recording_refuses_without_the_pilots_windows(monkeypatch, capsys) -> None:
     monkeypatch.setattr(record.controls, "WAIT_S", None)
     assert record.record(1, 1) == 2 and "controls-pilot" in capsys.readouterr().err

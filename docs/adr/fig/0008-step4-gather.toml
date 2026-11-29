@@ -1,0 +1,111 @@
+# Day 7, step 4: code gathers the incident's context before the model is called (ADR 0008). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 7, step 4: the harness gathers every source into the event log before the model diagnoses. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "simprod (or a recorded incident)"
+x = 20
+y = 20
+w = 330
+h = 380
+
+[[zone]]
+label = "harness"
+kind = "harness"
+x = 390
+y = 20
+w = 360
+h = 380
+
+[[zone]]
+label = "FindyFixy"
+x = 770
+y = 20
+w = 330
+h = 380
+
+[[box]]
+id = "metrics"
+name = "Metrics pages"
+sub = "four services"
+icon = "Tracing"
+x = 70
+y = 70
+status = "built"
+
+[[box]]
+id = "deploys"
+name = "Deploy log"
+sub = "what changed, and when"
+icon = "Deploy tool"
+x = 70
+y = 280
+status = "built"
+
+[[box]]
+id = "gather"
+name = "Gather"
+sub = "one step per source"
+icon = "Question"
+x = 450
+y = 70
+status = "planned"
+
+[[box]]
+id = "log"
+name = "Event log"
+sub = "each read kept"
+icon = "Triage record"
+x = 450
+y = 280
+status = "built"
+
+[[box]]
+id = "graph"
+name = "Triage graph"
+sub = "recall, small, then large"
+icon = "Recall"
+x = 820
+y = 70
+status = "built"
+
+[[box]]
+id = "diagnosis"
+name = "Diagnosis"
+sub = "cause and typed fix"
+icon = "Validate"
+x = 820
+y = 280
+status = "built"
+
+[[edge]]
+from = "metrics"
+to = "gather"
+label = "read"
+status = "planned"
+
+[[edge]]
+from = "deploys"
+to = "gather"
+label = "read"
+status = "planned"
+
+[[edge]]
+from = "gather"
+to = "log"
+label = "each source"
+status = "planned"
+
+[[edge]]
+from = "gather"
+to = "graph"
+label = "the case"
+status = "planned"
+
+[[edge]]
+from = "graph"
+to = "diagnosis"
+label = "typed"
+status = "built"

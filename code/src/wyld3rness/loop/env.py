@@ -5,9 +5,9 @@
          ──series()───────────────────────► the user stream, per second, the verdict reads
          ──now(), wait(s)─────────────────► the incident's clock
 
-An app implements this for the system it operates: FindyFixy's over simprod is
-`code/examples/findyfixy/src/findyfixy/oncall/env.py`. The harness never
-imports it.
+An app implements this for the system it operates. FindyFixy implements it
+over simprod in Day 7 step 5 (ADR 0008); the first build of Day 7, archived at
+the tag `archive/part-07`, had one. The harness never imports it.
 
 Why the undo comes back from `apply` and is not looked up later: the right
 undo depends on the state before the action (backoff on is undone by backoff

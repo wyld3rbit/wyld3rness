@@ -4,7 +4,7 @@ This project is a prototype harness for an LLM app, built with open-source tools
 
 A record has a decision, a diagnosis, guiding policies, coherent actions, a build-buy-adopt call, a staffing rule, what would change the decision, evidence and limits. The structure follows a standard engineering strategy shape.
 
-Records are append-only. A later phase adds a record and never edits an earlier one. Records 0001 to 0005 were written on 2026-10-29, after their phases closed, from the day notes, the changelog and the decision log. From Day 6 each record is written in the commit that closes its phase.
+Records are append-only. A later phase adds a record and never edits an earlier one. A record's versions are its git history (`git log --follow -- docs/adr/<record>`): no version or date of last change is written into the file, and a commit that changes what a record says names it. Records 0001 to 0005 were written on 2026-10-29, after their phases closed, from the day notes, the changelog and the decision log. From Day 6 each record is written in the commit that closes its phase.
 
 Day 5 was rebuilt after ADR 0005 was accepted, so ADR 0006 records the rebuilt phase and 0005 keeps its own text and picture. Diagrams are keyed by ADR number. The diagrams for ADRs 0001 to 0005 are frozen files checked by hash: 0001 to 0004 were drawn from the page's earlier one-lane layout, and 0005 shows the eval gate as first built inside the app. From ADR 0006 on, `make adr-snapshot` draws each diagram from the live architecture page. A test fails if a frozen file changes, or if the page and the latest phase disagree.
 

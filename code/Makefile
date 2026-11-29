@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -140,6 +140,14 @@ console:
 
 triage:
 	$(RUN) findyfixy-triage
+
+# diagnose: one live incident from simprod's current state. Code gathers every
+# service's metrics and the deploy log into the event log, then the triage graph
+# gives the typed diagnosis. It acts on nothing. Each run is a new incident; the same INCIDENT resumes its log
+# (examples/findyfixy/reports/incidents.sqlite). Needs simprod, Ollama and the database.
+#   make diagnose INCIDENT=LIVE-20261128T235900Z   (resume that incident)
+diagnose:
+	$(RUN) python -m findyfixy.diagnose $(if $(INCIDENT),--incident $(INCIDENT))
 
 # The tiny agent's suite (its crash test among them) runs in the wheel's own
 # environment, so `make test` ends with harness-install.
