@@ -29,5 +29,6 @@ DATA = ROOT / "data"  # committed inputs: the corpus, the golden set, the demo b
 EVALS = ROOT / "evals"  # committed evaluation baseline and attestation
 REPORTS = ROOT / "reports"  # generated evaluation reports (git-ignored)
 PRICES = ROOT / "config" / "prices.toml"  # committed reference prices per token (make obs-prices)
-PAGE = PACKAGE / "console" / "static" / "architecture.html"  # the page the console serves
+PAGE = PACKAGE / "console" / "static" / "architecture.html"  # the architecture diagram (console /architecture)
+ROOM_PAGE = PACKAGE / "console" / "static" / "oncall.html"  # the incident room (console /)
 LANGFUSE_ENV = WORKSPACE / "infra" / "langfuse" / ".env"  # the local trace backend's secrets (git-ignored)

@@ -105,3 +105,19 @@ Two problems come first. The harness is still a library inside the agent's works
 | Do nothing | no risk of a wrong action | every incident waits for a person |
 
 **What would make it wrong.** If an act is ever sent twice after a restart, or a change stays in force after the safe state while it had an undo, the boundary does not hold. If the loop's verdict disagrees with the storm driver's own measurement, its keep-or-undo decisions cannot be trusted. Either result is reported as it falls.
+
+## The console: an incident room
+
+**Decision.** The console's home page becomes an incident room for the loop. Every claim the loop records is shown beside evidence from a source the loop cannot write: the customers' stream from the storm driver's own scraper, each action as the service that ran it logged it (actor, credential id, arguments, status), and the services' settings read from their own metrics. At the end of each incident the room checks the two against each other with a harness control (`wyld3rness.loop.reconcile`): every act logged by its service exactly once, no credential refused or used twice, nothing left in force after a hand-over, and the loop's verdict equal to the driver's. The room watches whatever runs and can also start storms itself. The architecture diagram moves to its own route, unchanged until day close.
+
+**Blueprint searched.** The incident timeline of on-call tools: customer impact over time with every action marked on it. Audit reconciliation: an actor's own log checked line by line against the record of the system it acted on.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A room that sets the loop's record beside the system's, with computed checks (chosen) | one page answers "did it do what it says"; the checks are code, reusable by the test in part B | the console reads the services' logs through Docker (read only) |
+| Show the loop's events only, as the first build's storm page did | simplest | the page repeats the loop's own account; nothing on it could disagree |
+| Separate dashboards (a metrics stack, a log viewer) | standard tools | four places to look, and no check that joins them |
+
+**What would make it wrong.** If a check can pass while the loop's record and the service's log disagree, the room certifies what it should catch. A replay with one service line removed must show the mismatch.

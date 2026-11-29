@@ -39,3 +39,63 @@ def test_a_loop_past_its_time_is_killed_with_every_process_it_started(tmp_path: 
 def test_a_timed_out_loop_makes_the_run_unjudged() -> None:
     record = {"counter_resets": 0, "max_gap_s": 1.0, "late_share": 0.0, "loop_exit": "timeout"}
     assert any("timed out" in why for why in controls.invalid(record))
+
+
+def test_an_event_line_is_one_json_object_with_the_wall_clock(capsys) -> None:
+    import json as _json
+
+    controls.event_line("storm_phase", phase="fault", at=35.2)
+    line = _json.loads(capsys.readouterr().out)
+    assert line["event"] == "storm_phase" and line["phase"] == "fault" and line["wall"] > 0
+
+
+def test_the_storms_events_print_with_the_fault_named_apart_from_the_event(capsys, monkeypatch) -> None:
+    import json as _json
+
+    from simprod.faults import storms as draw
+
+    monkeypatch.setattr(
+        controls,
+        "run_loop_storm",
+        lambda *a, **k: {
+            "loop": None,
+            "recovered": False,
+            "recovered_at": None,
+            "customer_minutes": 0.0,
+            "agree": True,
+            "invalid": [],
+        },
+    )
+    monkeypatch.setattr(controls, "save", lambda report, out: None)
+    monkeypatch.setattr(controls, "line", lambda r: "a printed line")
+    monkeypatch.setattr(controls, "results_path", lambda name: None)
+    monkeypatch.setattr(controls.loadtest, "conditions", lambda: {})
+    assert controls.loop_storms(["agent"], 1, 3, events=True) == 0
+    lines = [_json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert [x["event"] for x in lines] == ["storm_started", "storm_result"]
+    assert lines[0]["fault"] == draw(1, controls.RATE, 3)[0].kind
+
+
+def test_stopping_the_driver_takes_the_loop_and_its_children_with_it(tmp_path: Path) -> None:
+    """The loop runs in its own group; an interrupt to the driver must still end it, or it acts on alone."""
+    import signal
+    import subprocess
+
+    marker = tmp_path / "loop-still-acting"
+    child = tmp_path / "child.py"
+    child.write_text(f"import pathlib, time\ntime.sleep(3)\npathlib.Path({str(marker)!r}).write_text('x')\n")
+    loop = tmp_path / "loop.py"
+    loop.write_text(
+        f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, {str(child)!r}])\ntime.sleep(60)\n"
+    )
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        "import sys\nfrom simprod import controls\n"
+        f"controls.run_bounded([sys.executable, {str(loop)!r}], timeout_s=60)\n"
+    )
+    proc = subprocess.Popen([sys.executable, str(driver)])
+    time.sleep(1.5)
+    proc.send_signal(signal.SIGINT)
+    proc.wait(timeout=10)
+    time.sleep(3)
+    assert not marker.exists()
