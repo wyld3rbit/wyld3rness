@@ -105,7 +105,8 @@ def test_no_relative_imports() -> None:
 # Entry points build the real thing. Domain code takes its dependencies as
 # arguments and must not reach for the composition root or for configuration.
 # Every module with a command `main`. ingest, search and the MCP server joined
-# on Day 6: each traces its command, so each reads tracing settings.
+# on Day 6: each traces its command, so each reads tracing settings. diagnose
+# joined on Day 7 (step 4): the live path from an alert, which builds the graph.
 ENTRY_POINTS = {
     f"findyfixy.{m}"
     for m in (
@@ -120,6 +121,7 @@ ENTRY_POINTS = {
         "retrieval.search",
         "mcp.server",
         "observability.prices",
+        "diagnose",
     )
 }
 # The composition root and the configuration it reads.

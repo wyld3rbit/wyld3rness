@@ -26,7 +26,7 @@ On-call where agents handle incidents end to end and people govern the system in
 | What happens in an incident | Who does it | Status |
 |---|---|---|
 | An alert starts the incident | code | the alert rule built; 113 incidents recorded from simprod's 8 fault kinds, SEV1 to SEV3 |
-| Gather what is needed first: metrics, past incidents, recent deploys | code | recall of past incidents built; the rest planned |
+| Gather what is needed first: metrics, past incidents, recent deploys | code | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
 | Find the cause | model, one small step | built and graded on recorded incidents: below its pre-set bar, and below a no-model runbook |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign and apply the fix | harness | the one-time pass built in simprod; the policy planned |
@@ -55,6 +55,7 @@ make help         # everything else
 make console      # run a triage or an eval and watch each step
 make eval         # score FindyFixy on the golden cases through the harness (live models, minutes)
 make sim-up       # start simprod, the simulated production
+make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
 make test         # the harness and FindyFixy tests, with fakes, about a minute
 ```
 

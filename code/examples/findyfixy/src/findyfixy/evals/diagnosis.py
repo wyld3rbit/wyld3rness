@@ -14,8 +14,10 @@
 
 What a case is
     The question is the incident as a responder has it when the fix goes in
-    (findyfixy/recorded.py `render_case`). The reference is the true cause and
-    fix in words, shown in a report beside the answer. The expected labels are
+    (findyfixy/recorded.py `render_case`), built by the live path on the
+    recorded snapshot (findyfixy/gather.py `replayed_case`), so the gate grades
+    the code a live incident runs. The reference is the true cause and fix in
+    words, shown in a report beside the answer. The expected labels are
     the cause and the fix label, graded by exact match: the harness's eval
     runs no judge for these cases (`Session.metrics` is empty).
 
@@ -57,8 +59,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from findyfixy.gather import replayed_case
 from findyfixy.paths import DATA
-from findyfixy.recorded import RECORDED_PATH, labels, read_recorded, render_case
+from findyfixy.recorded import RECORDED_PATH, labels, read_recorded
 from findyfixy.triage.diagnosis import CAUSES, PlainAction, TargetedAction, fix_action, fix_label
 from wyld3rness.eval.case import Case
 
@@ -111,7 +114,7 @@ def build_golden(
                 if queue and len(picked) < per_cause:
                     picked.append(queue.pop())
         for r in sorted(picked, key=lambda r: r["id"]):
-            question = render_case(r)
+            question = replayed_case(r)  # the live path, on the recorded snapshot (findyfixy/gather.py)
             if len(question) > MAX_QUESTION_CHARS:
                 raise ValueError(f"{r['id']}: the case is {len(question)} characters, over {MAX_QUESTION_CHARS}")
             cases.append(

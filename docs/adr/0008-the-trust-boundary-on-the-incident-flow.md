@@ -1,6 +1,6 @@
 # ADR 0008: The trust boundary, on the incident flow
 
-Status: direction accepted; steps 1, 2 and 3 accepted. Written as Day 7 runs; each step's section is added before its code.
+Status: direction accepted; steps 1, 2, 3 and 4 accepted. Written as Day 7 runs; each step's section is added before its code.
 Phase: Day 7. Code at close: not yet.
 
 ## Direction
@@ -67,3 +67,22 @@ Two problems come first. The harness is still a library inside the agent's works
 | Do nothing | no cost | a crash loses the incident; Day 9's game day has nothing to resume from |
 
 **What would make it wrong.** If the fold of a resumed run ever differs from the uninterrupted run at some kill point, the log is not the state and the loop cannot be built on it. If the second agent needs anything from FindyFixy or its workspace to install, the harness is not its own package. Either result is reported as it falls.
+
+## Step 4: code gathers the context before the model is called
+
+![Day 7, step 4: on an alert, the harness gathers every source into the event log, then the model diagnoses](img/0008-step4-gather.svg)
+
+**Decision.** When an alert opens an incident, code reads every source the diagnosis needs before any model is called: each service's metrics page and the deploy log. The harness owns the gather: each source is one step in the incident's event log, a read that may run again after a crash, and a source that fails is recorded as failed and shown in the case as not available, so an incomplete context never looks complete. FindyFixy supplies only its sources: live ones over simprod's edge, and a replay of a recorded incident's snapshot. The golden set's questions are built by the same gather on replayed sources, so the gate grades the path that runs live. The Prometheus text parser moves from simprod's recorder into the harness, so the recorded snapshot and the live read are parsed by one function. The rendered case, the prompts and the golden set do not change.
+
+**Blueprint searched.** 12-Factor Agents names this pre-fetching context: what every run needs is fetched by deterministic code and put in the context, and tool calls are kept for what only the model can choose to look at. Prometheus keeps a failed scrape visible as `up == 0` rather than dropping the target; the gather keeps a failed source the same way.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A gather port in the harness, one journal step per source (chosen) | every read before the model, each recorded; a failure visible; the eval replays the same path | one more port to keep; sources read one after another (five reads, unmeasured cost) |
+| Keep the model's tool loop as the gather (Day 2 tools) | already written | costs model turns; the model can skip a source, and the gate grades a context the model chose |
+| Two scrapes per source, for rates | counters as rates over the incident, not since start | every incident recorded again (about 3 hours) and a new baseline; a nearest neighbour already tells the kinds apart on these snapshots in 99 of 100 |
+| Do nothing | no cost | no path from a live alert to a diagnosis; step 5's loop has nothing to read |
+
+**What would make it wrong.** If any golden question built through the gather differs from the one the gate graded in step 2, the replay is not the same path. If a source can fail without the case saying so, the context can look complete when it is not. Either result is reported as it falls.

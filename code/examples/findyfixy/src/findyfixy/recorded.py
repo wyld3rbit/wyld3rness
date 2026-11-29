@@ -22,7 +22,8 @@ Why the case is rendered by code, from the raw signals
     The case is what the agent reads. Every metric of every service goes in,
     except health and scrape routes and empty counters; a histogram becomes
     its mean. Nothing is chosen for being the symptom of a kind: a selection
-    would carry the answer. Step 4 renders live signals with the same function.
+    would carry the answer. Live signals are rendered by the same function
+(findyfixy/gather.py, findyfixy/diagnose.py).
 
 Why a past incident's postmortem is written by code
     A recorded incident's cause and fix are known: they are what was injected
@@ -32,8 +33,10 @@ Why a past incident's postmortem is written by code
     has, so no kind gets a richer summary than another.
 
 Counters are cumulative since each service started (every storm starts on
-fresh containers): a rate would need two scrapes. Step 4, which gathers live
-signals, revisits that.
+fresh containers): a rate would need two scrapes, and every recorded incident
+has one. Step 4 gathers live signals in the same form (findyfixy/gather.py)
+and leaves rates out: on these snapshots a nearest neighbour already tells the
+kinds apart in 99 of 100 (ADR 0008, step 4).
 """
 
 from __future__ import annotations
@@ -133,14 +136,23 @@ def render_case(row: Mapping[str, Any]) -> str:
     # The alert's rule only: when the fault began is the injected truth, which a responder never has.
     lines = [f"Alert: customers' payment failures are {row['alert']['rule']}."]
     deploys = row["signals"]["deploys"]
-    lines.append("Recent deploys:" + ("" if deploys else " none"))
-    for d in deploys:
+    if deploys is None:
+        lines.append("Recent deploys: not available")
+    else:
+        lines.append("Recent deploys:" + ("" if deploys else " none"))
+    for d in deploys or []:
         state = "rolled back" if d["rolled_back"] else "live"
         lines.append(f"  {d['id']}: {d['setting']} {d['previous']:g} -> {d['value']:g} ({state})")
     lines.append("Metrics now (counters since each service started):")
     for service, metrics in row["signals"]["metrics"].items():
         lines.append(f"{service}:")
         lines.extend(_metric_lines(metrics))
+    # A source that could not be read is named, never left out: a case with a
+    # service missing must not read as complete (wyld3rness/gather.py).
+    errors = row["signals"].get("errors") or []
+    if errors:
+        lines.append("Not available (the read failed):")
+        lines.extend(f"  {e}" for e in errors)
     return "\n".join(lines)
 
 

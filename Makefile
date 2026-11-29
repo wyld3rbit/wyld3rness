@@ -7,13 +7,13 @@
 # its own, so the real commands stay readable in one place each.
 
 .DEFAULT_GOAL := help
-.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case golden ingest audit verify-attestation gate-at-commit gate-at-push check
+.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case diagnose golden ingest audit verify-attestation gate-at-commit gate-at-push check
 
 help:
 	@echo "First time:       make setup"
 	@echo "Start / stop:     make up   make down"
 	@echo "Simulated prod:   make sim-up   make sim-down   make load-test   make controls-pilot   make controls   make record-incidents   (inspect on 127.0.0.1:8100)"
-	@echo "Run the product:  make console   make triage   make ingest"
+	@echo "Run the product:  make console   make triage   make ingest   make diagnose [INCIDENT=LIVE-<id>]   (simprod running)"
 	@echo "Measure / test:   make test   make test-harness   make harness-install   make lint   make eval-retrieval"
 	@echo "Answer quality:   make eval   make eval-gate   make eval-baseline   make eval-negative   make eval-baselines   make import-incidents"
 	@echo "CI gate:          make verify-attestation   (the attestation eval-gate writes on a pass)"
@@ -36,6 +36,9 @@ case:
 
 eval-freeze:
 	$(MAKE) -C code eval-freeze REPORT=$(REPORT)
+
+diagnose:
+	$(MAKE) -C code diagnose INCIDENT=$(INCIDENT)
 
 eval-compare:
 	$(MAKE) -C code eval-compare REPORT=$(REPORT) OTHER=$(OTHER)

@@ -35,7 +35,6 @@ import argparse
 from dataclasses import asdict
 from datetime import UTC, datetime
 import json
-import re
 import sys
 import time
 from typing import Any
@@ -43,6 +42,7 @@ import urllib.request
 
 from simprod import controls, loadtest, vault
 from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
+from wyld3rness.gather import samples  # one parser for the recorded snapshot and the live gather
 from wyld3rness.loop.impact import ALERT_BURN, IMPACT_VERSION, SEV1_SHARE, SEV2_SHARE, alert_at, impact
 from wyld3rness.loop.verdict import Second
 
@@ -54,21 +54,6 @@ RECORD_PARTIAL_SEED, RECORD_PARTIAL_STORMS = (
     13,
 )  # the partial draws (faults.py): fresh seed, as many as a kind gets in 100
 SERVICES = ("gateway", "ledger", "notifications", "customers")
-_SAMPLE = re.compile(r"^([a-z_][a-z0-9_]*)(\{[^}]*\})?\s+(\S+)$")
-
-
-def samples(metrics_text: str) -> dict[str, float]:
-    """Every sample in a Prometheus text page except histogram buckets, by its full name with labels. Pure.
-
-    Buckets are left out because the sum and count carry the same story in a
-    tenth of the space, and a record is read by people and by the agent.
-    """
-    out = {}
-    for line in metrics_text.splitlines():
-        m = _SAMPLE.match(line)
-        if m and not m.group(1).endswith("_bucket"):
-            out[m.group(1) + (m.group(2) or "")] = float(m.group(3))
-    return out
 
 
 def get(path: str, edge: str = controls.EDGE) -> str:
