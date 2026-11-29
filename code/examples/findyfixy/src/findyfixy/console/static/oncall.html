@@ -176,7 +176,9 @@ const DESCRIBE = {
   storm_phase: (d, t) => { S.phases[d.phase] = d.wall || t; const s = $("strip"); s.append(el("span", "· " + d.phase)); drawChart(); },
   customers: (d, t) => { S.customers.push({t: d.source === "driver" ? (d.wall || t) : d.at, ok: d.ok, failed: d.failed}); if (S.customers.length > 2000) S.customers.shift(); $("chartsrc").textContent = d.source === "driver" ? "(the storm driver's own scraper)" : "(the room's own scrape)"; drawChart(); },
   storm_result: (d) => {
-    const tr = el("tr"); [d.storm, d.fault, d.ended || "?", d.recovered ? "yes" : "no", fmt(d.customer_minutes), (d.kept || []).join(", ") || "nothing"].forEach((v) => tr.append(el("td", String(v)))); $("scoreboard").append(tr);
+    // The event log's words, never "safe state": that names how the loop stops, not how the system is.
+    const outcome = d.ended === "resolved" ? "resolved" : d.ended ? "handed over: not resolved" : "?";
+    const tr = el("tr"); [d.storm, d.fault, outcome, d.recovered ? "yes" : "no", fmt(d.customer_minutes), (d.kept || []).join(", ") || "nothing"].forEach((v) => tr.append(el("td", String(v)))); $("scoreboard").append(tr);
   },
   loop_step: (d) => {
     if (d.incident !== S.incident) { S.records.concat(S.acts).forEach((x) => { x.frozen = true; }); S.incident = d.incident; S.before = S.settings ? Object.assign({}, S.settings) : {}; row($("loopsteps"), "·", "incident " + d.incident, ""); }

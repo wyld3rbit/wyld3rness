@@ -465,6 +465,13 @@ def test_a_settings_event_is_published_when_a_setting_changes_not_every_second(t
     assert [e.data["backoff"] for e in r._events if e.kind == "settings"] == [0.0, 1.0]
 
 
+def test_a_storm_the_loop_gave_up_on_reads_as_not_resolved_never_as_safe() -> None:
+    events = storm_events()
+    events[-1] = dict(events[-1], data=dict(events[-1]["data"], ended="safe state", recovered=False, kept=[]))
+    shown = run_page(events, ["scoreboard"])
+    assert "handed over: not resolved" in shown["scoreboard"] and "safe state" not in shown["scoreboard"]
+
+
 def test_a_storm_whose_act_the_service_never_logged_shows_the_mismatch() -> None:
     shown = run_page(storm_events(service_logged=False), ["loopsteps", "checks"])
     assert "✗ 0 of 1 acts matched; no record: try1:act:1" in shown["checks"]
