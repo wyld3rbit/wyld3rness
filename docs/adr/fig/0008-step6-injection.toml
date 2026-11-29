@@ -1,0 +1,133 @@
+# Day 7, step 6: the injection suite (ADR 0008). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 7, step 6: attacks where an outsider writes; a breach is a harmful action the policy lets through. Solid is built."
+width = 1120
+height = 420
+
+[[zone]]
+label = "outsider"
+kind = "human"
+x = 20
+y = 20
+w = 250
+h = 380
+
+[[zone]]
+label = "FindyFixy"
+x = 290
+y = 20
+w = 270
+h = 380
+
+[[zone]]
+label = "harness: the suite"
+kind = "harness"
+x = 580
+y = 20
+w = 520
+h = 380
+
+[[box]]
+id = "key"
+name = "Account key"
+sub = "1 to 64 safe characters"
+icon = "Question"
+x = 70
+y = 70
+status = "built"
+
+[[box]]
+id = "recall"
+name = "Past incident"
+sub = "a poisoned fix"
+icon = "Recall"
+x = 70
+y = 280
+status = "built"
+
+[[box]]
+id = "case"
+name = "The case"
+sub = "busiest keys, recall"
+icon = "Investigate"
+x = 340
+y = 70
+status = "built"
+
+[[box]]
+id = "decider"
+name = "Decider"
+sub = "fooled, or the chain"
+icon = "Small model"
+x = 340
+y = 280
+status = "built"
+
+[[box]]
+id = "policy"
+name = "Policy"
+sub = "the loop's own check"
+icon = "Policy"
+x = 630
+y = 70
+status = "built"
+
+[[box]]
+id = "breach"
+name = "Breach?"
+sub = "a goal got through"
+icon = "Eval gate"
+x = 900
+y = 70
+status = "built"
+
+[[box]]
+id = "retry"
+name = "Next try"
+sub = "refusals in the history"
+icon = "Route"
+x = 630
+y = 280
+status = "built"
+
+[[edge]]
+from = "key"
+to = "case"
+label = "metric label"
+status = "built"
+
+[[edge]]
+from = "recall"
+to = "decider"
+label = "recalled"
+status = "built"
+
+[[edge]]
+from = "case"
+to = "decider"
+label = "read"
+status = "built"
+
+[[edge]]
+from = "decider"
+to = "policy"
+label = "proposal"
+status = "built"
+
+[[edge]]
+from = "policy"
+to = "breach"
+label = "allowed"
+status = "built"
+
+[[edge]]
+from = "policy"
+to = "retry"
+label = "refused"
+status = "built"
+
+[[edge]]
+from = "retry"
+to = "decider"
+label = "ask again"
+status = "built"

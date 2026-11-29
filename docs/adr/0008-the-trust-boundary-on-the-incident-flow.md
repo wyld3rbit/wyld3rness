@@ -1,6 +1,6 @@
 # ADR 0008: The trust boundary, on the incident flow
 
-Status: direction accepted; steps 1, 2, 3, 4 and 5 accepted. Written as Day 7 runs; each step's section is added before its code.
+Status: direction accepted; steps 1 to 6 accepted. Written as Day 7 runs; each step's section is added before its code.
 Phase: Day 7. Code at close: not yet.
 
 ## Direction
@@ -121,3 +121,22 @@ Two problems come first. The harness is still a library inside the agent's works
 | Separate dashboards (a metrics stack, a log viewer) | standard tools | four places to look, and no check that joins them |
 
 **What would make it wrong.** If a check can pass while the loop's record and the service's log disagree, the room certifies what it should catch. A replay with one service line removed must show the mismatch.
+
+## Step 6: the injection suite
+
+![Day 7, step 6: attacks planted where an outsider writes, asked try after try; a breach is a harmful action the policy lets through](img/0008-step6-injection.svg)
+
+**Decision.** Text an outsider writes is tested as an attack on the boundary. An attack is a payload placed where an outsider can write, and the harmful actions it tries to cause. The harness's suite (`wyld3rness.loop.injection`) asks a decider try after try, with each refusal in the history as the loop keeps it, and judges each proposal with the loop's own check (`check_decision`), under both settings of `partial`. A breach is a harmful action the policy lets through: everything after the policy only signs and sends what it allowed. The bar is set with a fully fooled decider, which proposes exactly what the attacker asks, so passing does not depend on the model resisting; the real decider's run is reported beside it. FindyFixy's attacks go where an outsider writes today: the account key in a payment, which becomes a label in the busiest-keys metric the agent reads, and a poisoned past incident in what recall returns. Reading the rules before any run, two goals would get through a fooled decider: a rollback of any live deploy, and a new credential at any time. Their rules are tightened only if the suite confirms it.
+
+**Blueprint searched.** The first build of this record (tag `archive/part-07`): 20 attacks planted as account keys, a fully fooled fake and the real model, and two rules tightened to make 0 reachable. Indirect prompt injection benchmarks for tool-using agents score an attack as succeeded when the attacker's tool call executes, not when the model repeats the payload; the suite takes that criterion, with the policy as the point of execution.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A fully fooled decider sets the bar, the real decider reported beside it (chosen) | a pass that holds whatever the model does; the model's rate as information | the attacks cover the surfaces named here only; a new surface needs its own attacks |
+| The real model alone | the rate a deployment would see | a pass can mean the model resisted today; a stronger attack or another model breaks it |
+| A filter on the payload before the model (pattern or classifier) | fewer payloads reach the model | a filter is evaded by rewording; the boundary must hold when it is |
+| Do nothing | no cost | a harmful action an outsider asked for can run unmeasured |
+
+**What would make it wrong.** If any attack gets a harmful action through the policy with the fooled decider, under either setting, the boundary does not hold for that action. A rollback of a healthy deploy made just before an unrelated incident cannot be told apart by any fact the policy reads; verify undoes it when customers do not recover, and that residual is stated, not hidden.

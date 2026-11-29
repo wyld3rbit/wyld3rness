@@ -7,7 +7,7 @@ import pytest
 
 from findyfixy.oncall.decide import ModelDecider, RunbookDecider, budgeted, history_text
 from findyfixy.oncall.env import SimprodEnv, customer_counts, to_actions, undo_of
-from findyfixy.oncall.rules import cap_refusal, pool_refusal, quota_refusal, rollback_refusal, rules
+from findyfixy.oncall.rules import cap_refusal, pool_refusal, quota_refusal, rollback_refusal, rotation_refusal, rules
 from findyfixy.triage.record import Reply
 from wyld3rness.loop.budget import Budget, BudgetExceeded
 from wyld3rness.loop.env import Action
@@ -77,10 +77,19 @@ def test_each_precondition_refuses_its_bad_case_and_says_what_would_pass() -> No
     top = {"acct-1": 40.0, "acct-2": 3.0}
     assert cap_refusal("acct-1", top, 200.0) is None
     assert "keys that qualify now: acct-1 (40.0/s)" in str(cap_refusal("acct-2", top, 200.0))
-    deploys = [{"id": "d-1", "rolled_back": False}, {"id": "d-0", "rolled_back": True}]
-    assert rollback_refusal("d-1", deploys) is None
-    assert "already rolled back" in str(rollback_refusal("d-0", deploys))
-    assert "live deploys now: d-1" in str(rollback_refusal("d-9", deploys))
+    deploys = [
+        {"id": "d-1", "at": 970.0, "rolled_back": False},
+        {"id": "d-0", "at": 960.0, "rolled_back": True},
+        {"id": "d-old", "at": 100.0, "rolled_back": False},
+    ]
+    assert rollback_refusal("d-1", deploys, alert_unix=1000.0) is None
+    assert "already rolled back" in str(rollback_refusal("d-0", deploys, 1000.0))
+    assert "before the alert: d-1" in str(rollback_refusal("d-9", deploys, 1000.0))
+    assert "made 900 s before the alert, over 600 s" in str(rollback_refusal("d-old", deploys, 1000.0))
+    assert "alert's time is not known" in str(rollback_refusal("d-1", deploys, None))
+    assert rotation_refusal(3.0, 10.0) is None
+    assert "the credential is valid" in str(rotation_refusal(3.0, 3.0))
+    assert "could not be read" in str(rotation_refusal(None, 3.0))
     assert pool_refusal(32, {"gateway_pool_size": 8.0, "gateway_pool_in_use": 8.0}) is None
     idle = {"gateway_pool_size": 8.0, "gateway_pool_in_use": 2.0}
     assert "not what is short" in str(pool_refusal(32, idle)) and "above it" in str(pool_refusal(4, idle))
@@ -95,13 +104,13 @@ def test_the_policy_reads_simprod_at_the_moment_it_checks() -> None:
         + "gateway_pool_size 8\ngateway_pool_in_use 8\n",
         "http://e/customers/metrics": "customers_rate 200\n",
         "http://e/ledger/metrics": 'ledger_disk_used_ratio{shard="0"} 1.0\n',
-        "http://e/gateway/deploys": json.dumps({"deploys": []}),
+        "http://e/gateway/deploys": json.dumps({"deploys": [{"id": "d-1", "at": 100.0, "rolled_back": False}]}),
     }
-    policy = Policy(rules("http://e", fetch=pages.__getitem__))
+    policy = Policy(rules("http://e", fetch=pages.__getitem__, alert_unix=1000.0))
     allowed = [Action("rate_cap", {"key": "acct-1", "rps": 10.0}), Action("pool_size", {"size": 32})]
     assert policy.check(allowed) == []
     refused = policy.check([Action("backoff", {"enabled": False}), Action("rollback", {"deploy_id": "d-1"})])
-    assert len(refused) == 2 and "may only be turned on" in refused[0]
+    assert len(refused) == 2 and "may only be turned on" in refused[0] and "made 900 s before the alert" in refused[1]
     assert policy.check([Action("restart", {})]) == ["restart: not an allowed kind of action"]
 
 

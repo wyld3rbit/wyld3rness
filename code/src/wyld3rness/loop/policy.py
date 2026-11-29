@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from wyld3rness.loop.env import Action
 
 Precondition = Callable[[Action], str | None]  # the reason to refuse, or None
+UNCHECKED = "its precondition could not be checked"  # the start of a refusal whose precondition raised
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,7 @@ class Policy:
             try:
                 refusal = rule.precondition(action)
             except Exception as exc:  # a precondition that cannot be checked is not met
-                refusal = f"its precondition could not be checked: {type(exc).__name__}: {exc}"
+                refusal = f"{UNCHECKED}: {type(exc).__name__}: {exc}"
             if refusal:
                 reasons.append(f"{action.label()}: {refusal}")
         return reasons

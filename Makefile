@@ -7,7 +7,7 @@
 # its own, so the real commands stay readable in one place each.
 
 .DEFAULT_GOAL := help
-.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case diagnose oncall oncall-test oncall-results golden ingest audit verify-attestation gate-at-commit gate-at-push check
+.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case diagnose oncall oncall-test oncall-results injection golden ingest audit verify-attestation gate-at-commit gate-at-push check
 
 help:
 	@echo "First time:       make setup"
@@ -16,6 +16,7 @@ help:
 	@echo "On call:          make oncall [STORMS=8] [SEED=3] [DECIDER=model|runbook|chain]   (storms with FindyFixy's loop as the arm)"
 	@echo "Experiment:       make oncall-test SEED=<n> [STORMS=16]   (every storm under nobody, runbook, model, chain, chain-allowed; pilot: SEED=3 STORMS=2)"
 	@echo "Its analysis:     make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   (the per-storm table and every test of the protocol)"
+	@echo "Injection suite:  make injection [FOOLED=1]   (attacks where an outsider writes; the bar: a fooled decider gets nothing harmful through the policy)"
 	@echo "Run the product:  make console   make triage   make ingest   make diagnose [INCIDENT=LIVE-<id>]   (simprod running)"
 	@echo "Measure / test:   make test   make test-harness   make harness-install   make lint   make eval-retrieval"
 	@echo "Answer quality:   make eval   make eval-gate   make eval-baseline   make eval-negative   make eval-baselines   make import-incidents"
@@ -51,6 +52,9 @@ oncall-test:
 
 oncall-results:
 	$(MAKE) -C code oncall-results FILE=$(FILE)
+
+injection:
+	$(MAKE) -C code injection $(if $(FOOLED),FOOLED=$(FOOLED))
 
 eval-compare:
 	$(MAKE) -C code eval-compare REPORT=$(REPORT) OTHER=$(OTHER)

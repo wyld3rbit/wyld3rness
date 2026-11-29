@@ -407,15 +407,18 @@ def _check_shape(proposal: Proposal, config: LoopConfig) -> tuple[Action, ...]:
     return actions
 
 
-def _check(policy: Policy, proposed: tuple[Action, ...], config: LoopConfig) -> JSON:
+def check_decision(policy: Policy, proposed: Sequence[Action], partial: Literal["whole", "allowed"]) -> JSON:
     """The policy's answer as the check step records it: `refused` denies the try; `dropped` drops some actions.
+
+    Public so the injection suite (`wyld3rness.loop.injection`) judges an
+    attack's proposals by the very function the loop uses, not a copy of it.
 
     "whole": any reason refuses the whole decision (`Policy.check`). "allowed":
     each action is judged on its own (`Policy.refusals`); the refused ones are
     dropped by their index, with their reasons, and the try is denied only when
     none is allowed. Each precondition is read once either way.
     """
-    if config.partial == "whole":
+    if partial == "whole":
         return {"refused": policy.check(proposed)}
     per_action = policy.refusals(proposed)
     reasons = [r for rs in per_action for r in rs]
@@ -550,7 +553,7 @@ def run_incident(
             checked = steps.read(
                 f"try{number}:check",
                 {"actions": [encode_action(a) for a in proposed]},
-                lambda proposed=proposed: _check(policy, proposed, config),
+                lambda proposed=proposed: check_decision(policy, proposed, config.partial),
             )
             refused, dropped_at = checked["refused"], set(checked.get("dropped", []))
             if refused:

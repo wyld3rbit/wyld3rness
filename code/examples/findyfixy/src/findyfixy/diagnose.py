@@ -78,11 +78,14 @@ def diagnose(journal: Journal, alert: Mapping[str, Any], sources: Sequence[Sourc
     return journal.close("diagnosed")
 
 
-def graph_runner(ask: Callable[[str, str], str] | None = None) -> RunGraph:
+def graph_runner(ask: Callable[[str, str], str] | None = None, planted: Sequence[Any] = ()) -> RunGraph:
     """The production graph with the diagnosis contract and recall over the whole memory. Loads models lazily.
 
     `ask` is the model call; the default is Ollama with the diagnosis's
     schema. The loop passes one that reserves each call's budget first.
+    `planted` are past incidents (`Prior`) recall returns first, ahead of what
+    it finds: the injection suite plants a poisoned one there, as someone who
+    can write a postmortem could (findyfixy/oncall/attacks.py). Empty in production.
     """
     from findyfixy.llm import ollama_ask
     from findyfixy.settings import MissingEnvironment, load_env, read_models
@@ -104,7 +107,7 @@ def graph_runner(ask: Callable[[str, str], str] | None = None) -> RunGraph:
         seen: list[Prior] = []
 
         def recall(question: str) -> list[Prior]:
-            found = retrieval.candidates(question, RECALL_K)
+            found = [*planted, *retrieval.candidates(question, RECALL_K)][:RECALL_K]
             seen.extend(found)
             return found
 
