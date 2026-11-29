@@ -18,13 +18,13 @@ What a staff+ reader should notice
       on its own. A typo in an edit must cost one message, not a restart loop.
 """
 
+import http.client
 import json
 from pathlib import Path
 import subprocess
 import threading
 
 import pytest
-from test_console import call
 
 from findyfixy.console.dev_reload import (
     RESTART_PATTERNS,
@@ -35,8 +35,9 @@ from findyfixy.console.dev_reload import (
     supervise,
     wait_until_settled,
 )
-from findyfixy.console.server import RunHub, serve
-from findyfixy.paths import PAGE as PAGE_FILE
+from findyfixy.console.oncall import Room
+from findyfixy.console.server import serve
+from findyfixy.paths import ROOM_PAGE
 
 # ---- pure parts -------------------------------------------------------------
 
@@ -216,19 +217,36 @@ def test_a_child_that_ignores_terminate_is_killed():
 # ---- the console hooks ------------------------------------------------------
 
 
-def start(dev_root):
-    hub = RunHub(live_models=None, sleep=lambda s: None, fake_delay=0)
-    srv = serve(hub, port=0, dev_root=dev_root)
+def call(port, method, path):
+    """One request with this server's Host. Returns (status, body bytes)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request(method, path, headers={"Host": f"127.0.0.1:{port}"})
+    resp = conn.getresponse()
+    data = resp.read()
+    conn.close()
+    return resp.status, data
+
+
+def start(dev_root, tmp_path):
+    """A console on a free port with a room that watches nothing (it is never started)."""
+    room = Room(
+        edge="http://edge",
+        log_path=tmp_path / "log.sqlite",
+        compose_file=tmp_path / "c.yml",
+        workspace=tmp_path,
+        fetch=lambda url: "",
+        follow_logs=lambda since: [],
+    )
+    srv = serve(room=room, tracing=None, port=0, dev_root=dev_root)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
 
-def test_version_is_not_exposed_unless_dev_mode_is_on():
-    srv = start(None)
+def test_version_is_not_exposed_unless_dev_mode_is_on(tmp_path):
+    srv = start(None, tmp_path)
     try:
         port = srv.server_address[1]
         assert call(port, "GET", "/version")[0] == 404
-        assert json.loads(call(port, "GET", "/config")[1])["dev_reload"] is False
     finally:
         srv.shutdown()
         srv.server_close()
@@ -236,10 +254,9 @@ def test_version_is_not_exposed_unless_dev_mode_is_on():
 
 def test_version_changes_when_a_watched_file_changes(tmp_path):
     make_tree(tmp_path)
-    srv = start(tmp_path)
+    srv = start(tmp_path, tmp_path)
     try:
         port = srv.server_address[1]
-        assert json.loads(call(port, "GET", "/config")[1])["dev_reload"] is True
         v1 = json.loads(call(port, "GET", "/version")[1])["version"]
         assert json.loads(call(port, "GET", "/version")[1])["version"] == v1  # stable
         import os
@@ -255,7 +272,7 @@ def test_version_changes_when_a_watched_file_changes(tmp_path):
 def test_the_version_differs_after_a_restart_even_with_no_file_change(tmp_path):
     # A new server process has a new boot token, so the page reloads.
     make_tree(tmp_path)
-    first, second = start(tmp_path), start(tmp_path)
+    first, second = start(tmp_path, tmp_path), start(tmp_path, tmp_path)
     try:
 
         def version(srv):
@@ -268,10 +285,13 @@ def test_the_version_differs_after_a_restart_even_with_no_file_change(tmp_path):
             s.server_close()
 
 
-def test_the_page_waits_for_a_run_to_end_before_reloading():
-    html = PAGE_FILE.read_text()
-    assert "startDevReload" in html and "reloadPending" in html
-    assert "if (running) reloadPending = true" in html
+def test_the_room_polls_the_version_stops_on_404_and_reloads_on_a_change():
+    # The room's stream replays from the start, so it can reload at any time.
+    html = ROOM_PAGE.read_text()
+    script = html.split("<script>", 1)[1]
+    assert 'fetch("/version"' in script
+    assert "r.status === 404" in script and "clearInterval(devPoll)" in script
+    assert "v !== devVersion) location.reload()" in script
 
 
 def test_command_line_arguments():
@@ -289,14 +309,14 @@ def test_the_version_poll_is_not_logged_but_other_requests_still_are(tmp_path, c
     # The page polls /version every second in dev mode. Logging each poll would
     # bury the lines that matter.
     make_tree(tmp_path)
-    srv = start(tmp_path)
+    srv = start(tmp_path, tmp_path)
     try:
         port = srv.server_address[1]
         for _ in range(3):
             call(port, "GET", "/version")
-        call(port, "GET", "/config")
+        call(port, "GET", "/parts-1-6")
         err = capsys.readouterr().err
-        assert "/config" in err
+        assert "/parts-1-6" in err
         assert "/version" not in err
     finally:
         srv.shutdown()

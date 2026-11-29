@@ -51,7 +51,7 @@ from typing import Protocol
 # Relative to the workspace root (code/). A change here needs a NEW PROCESS: Python
 # does not re-read modules it has imported, and model names are read from `.env`
 # at startup. Only `.env`'s modification time is read, never its contents. The
-# console's eval run imports the harness, so harness code restarts it too.
+# incident room imports the harness (its reconciliation), so harness code restarts it too.
 RESTART_PATTERNS = (
     "examples/findyfixy/src/**/*.py",
     "src/**/*.py",  # the harness

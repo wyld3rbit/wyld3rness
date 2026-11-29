@@ -13,7 +13,6 @@ import json
 
 import pytest
 
-from findyfixy.console.stress import PERCENT_NOTE, with_percent_note
 from findyfixy.events import Event, make_emit
 from findyfixy.triage.graph import build_graph
 from findyfixy.triage.record import (
@@ -149,13 +148,6 @@ def test_three_priors_leave_room_in_the_context_window() -> None:
     big = [Prior(f"INC-{i}", "auth", "sev2", "s" * 900, "c" * 900, "f" * 900) for i in range(3)]
     prompt = build_prompt("q" * 500, evidence="e" * 1500, prior=format_prior(big))
     assert len(prompt) / 4 < 4096 / 2
-
-
-def test_the_percentage_stress_still_lands_inside_the_report() -> None:
-    """The stress inserts text where the report ends. Prior incidents come after it."""
-    prompt = build_prompt("auth is slow", prior=format_prior(PRIORS))
-    out = with_percent_note(prompt)
-    assert out.index(PERCENT_NOTE) < out.index(PRIOR_MARKER)
 
 
 def test_the_severity_of_each_prior_incident_reaches_the_prompt() -> None:

@@ -16,6 +16,7 @@
   - DESCRIBE has exactly one entry per event kind the room emits (OnCallKind).
   - Stream text goes in with textContent only: log lines and model output are untrusted.
   - No HTML is ever parsed from stream text, nothing is evaluated, nothing is fetched from outside this console.
+  - In dev mode (findyfixy-console --reload) the page polls /version and reloads when it changes.
 -->
 <style>
 :root{--bg:#0b1220;--card:#0f1a2e;--line:#22314f;--fg:#dbe6ff;--muted:#8da2c8;--ok:#4cc38a;--bad:#ff6b6b;--warn:#f2c14e;--accent:#5cc8ff;--rust:#e07a5f}
@@ -64,7 +65,7 @@ td.changed{color:var(--warn)}
     <label>decider <select id="decider"><option value="model">model</option><option value="runbook">runbook</option></select></label>
     <button id="start" type="button">Start</button>
     <button id="stop" type="button" disabled>Stop</button>
-    <a href="/architecture" title="The architecture diagram, where a triage or eval run is shown moving through the system">Architecture →</a>
+    <a href="/parts-1-6" title="A static map of the system as it stood after Part 6, before the loop could act">Parts 1–6: before autonomy</a>
   </div>
 </header>
 <main>
@@ -223,6 +224,22 @@ async function post(path, body) {
 $("start").addEventListener("click", () => { $("start").disabled = true; post("/oncall/start", {storms: Number($("storms").value), decider: $("decider").value}); });
 $("stop").addEventListener("click", () => post("/oncall/stop"));
 openStream();
+
+/* Dev reload. Only a server started with --reload answers /version: a 404 means
+   dev mode is off, so the poll stops. The first answer is this page's version;
+   a different one later means the code changed or the server restarted. The
+   stream replays from the start, so a reload loses nothing. A failed fetch (the
+   server mid-restart) is retried on the next tick. */
+let devVersion = null;
+const devPoll = setInterval(async () => {
+  try {
+    const r = await fetch("/version", {cache: "no-store"});
+    if (r.status === 404) { clearInterval(devPoll); return; }
+    const v = (await r.json()).version;
+    if (devVersion === null) devVersion = v;
+    else if (v !== devVersion) location.reload();
+  } catch (e) { /* the server is restarting: try again next second */ }
+}, 1000);
 </script>
 </body>
 </html>

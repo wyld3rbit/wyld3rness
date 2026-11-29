@@ -35,10 +35,8 @@ OFF_THE_EVAL_PATH = (
         APP + m
         for m in (
             "console/server.py",
-            "console/eval_run.py",
-            "console/fakes.py",
+            "console/oncall.py",
             "console/dev_reload.py",
-            "console/stress.py",
             "tools/direct_run.py",
             "mcp/client.py",
             "mcp/run.py",

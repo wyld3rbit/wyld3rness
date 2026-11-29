@@ -2,7 +2,7 @@
 
 A governance harness for autonomous on-call agents: the agent decides what is wrong and what to do, and code decides everything else, so no person has to approve each action.
 
-![The console on a live eval run: golden cases move through the example agent while the harness scores them](docs/img/demo.gif)
+![An eval run as the console showed it in Parts 1 to 6: golden cases move through the example agent while the harness scores them](docs/img/demo.gif)
 
 ## Why
 
@@ -52,7 +52,7 @@ make help         # everything else
 ## Usage
 
 ```bash
-make console      # the incident room: each action the loop claims beside the service's own record, checked
+make console      # the incident room: each action the loop claims beside the service's own record, checked; the Parts 1-6 map at /parts-1-6
 make eval         # score FindyFixy on the golden cases through the harness (live models, minutes)
 make sim-up       # start simprod, the simulated production
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses

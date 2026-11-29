@@ -44,9 +44,7 @@ from pydantic import BaseModel, Field
 from findyfixy.events import Emit, no_emit
 
 # The validated contract is the harness's (wyld3rness/contract.py). Re-exported
-# by name: the console's stress cuts a prompt at the retry marker, and callers
-# catch TriageError.
-from wyld3rness.contract import RETRY_MARKER as RETRY_MARKER
+# by name: callers build a Contract and catch TriageError.
 from wyld3rness.contract import Contract as Contract
 from wyld3rness.contract import ContractError
 from wyld3rness.contract import ask_validated as contract_ask
@@ -126,8 +124,8 @@ class Reply(str):
 # passes `ollama_ask` (graph.py). Tests pass a fake.
 Ask = Callable[[str, str], str]
 
-# The scale rule. A named constant because the "vague prompt" stress removes
-# exactly this sentence (findyfixy/console/stress.py), and a test pins that the two agree.
+# The scale rule. A named constant because the diagnosis prompt
+# (findyfixy/triage/diagnosis.py) states the same rule in the same words.
 CONFIDENCE_RULE = "confidence as a number from 0 to 1 (not a percentage)"
 
 PROMPT = (
@@ -135,8 +133,8 @@ PROMPT = (
     "JSON object: severity (sev1 to sev4), component, next_action, and " + CONFIDENCE_RULE + ".\n\nReport: {question}"
 )
 
-# Where the report ends in a built prompt: the first of these, or the end. The
-# percentage-note stress inserts its text there, so it reads as part of the report.
+# The headings that start the sections after the report in a built prompt, so
+# tests can find where the report ends.
 PRIOR_MARKER = "\n\nSimilar past incidents"
 EVIDENCE_MARKER = "\n\nTool results gathered before triage"
 
