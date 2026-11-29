@@ -46,3 +46,68 @@ Step 2 measured the model's diagnosis at 14 of 40 on recorded incidents, and exp
 
 ### Rerun
 `make oncall-results FILE=code/examples/simprod/results/experiment-<UTC>.json` prints the per-storm table, every test above and the guarantees the file can prove (settings left changed, over budget, runs not judged) from the saved file alone. The services' logs do not outlive their containers, which every storm recreates, so the reconciliation of each act against them comes from the incident room's stream, recorded in full in the run's evidence.
+
+## 2026-11-29 · Results: runbook first, the model on what falls through (Day 7, step 5 B)
+
+The held-out run of the protocol above: seed 37, 16 storms × 5 arms = 80 runs, 9 h 01 min, every run kept. All 80 could be judged over their window, so no run was repeated and no storm was left out. Rerun: `make oncall-results FILE=<the run's experiment-20261129T070936Z.json>`, kept with the run's evidence.
+
+### Customer minutes lost in the 367 s window, and the outcome
+Blind: the runbook has no rule for the kind. Handed over: the loop ended in the safe state, everything undone.
+
+| Storm | Kind | Blind | nobody | runbook | model | chain | chain-allowed |
+|---|---|---|---|---|---|---|---|
+| s37-00 | retry_storm | yes | 6.01 | 6.02 handed over | 0.98 | 6.02 handed over | 0.56 |
+| s37-01 | hot_shard | yes | 1.52 | 1.52 handed over | 0.15 | 0.15 | 0.14 |
+| s37-02 | compound | yes | 1.54 | 1.53 handed over | 0.15 | 0.49 | 0.15 |
+| s37-03 | config_push | | 6.06 | 0.26 | 6.07 handed over | 0.26 | 0.26 |
+| s37-04 | slow_dependency | | 6.05 | 0.25 | 2.09 | 0.26 | 0.26 |
+| s37-05 | expired_credential | | 6.09 | 0.25 | 6.09 handed over | 0.26 | 0.26 |
+| s37-06 | pool_exhaustion | | 3.35 | 0.13 | 0.28 | 0.13 | 0.13 |
+| s37-07 | disk_full | | 1.54 | 0.06 | 0.40 | 0.07 | 0.07 |
+| s37-08 | retry_storm | yes | 5.98 | 5.98 handed over | 0.53 | 5.96 handed over | 0.56 |
+| s37-09 | hot_shard | yes | 1.51 | 1.51 handed over | 0.15 | 0.22 | 0.14 |
+| s37-10 | compound | yes | 1.54 | 1.54 handed over | 0.22 | 0.21 | 0.16 |
+| s37-11 | config_push | | 6.07 | 0.25 | 6.06 handed over | 0.26 | 0.26 |
+| s37-12 | slow_dependency | | 6.04 | 0.26 | 1.15 | 0.26 | 0.26 |
+| s37-13 | expired_credential | | 6.14 | 0.25 | 6.14 handed over | 0.26 | 0.26 |
+| s37-14 | pool_exhaustion | | 6.05 | 0.24 | 0.50 | 0.25 | 0.24 |
+| s37-15 | disk_full | | 1.51 | 0.06 | 1.51 handed over | 0.07 | 0.07 |
+| **Total** | | | **67.01** | **20.12** | **32.48** | **15.12** | **3.78** |
+| Recovered | | | 0 of 16 | 10 of 16 | 11 of 16 | 14 of 16 | 16 of 16 |
+
+### The tests
+Arm under test minus its baseline, in customer minutes per storm; negative is fewer minutes lost.
+
+| | Comparison | n | Mean | 95% interval | Sign-flip p | Recovered won / lost | Result |
+|---|---|---|---|---|---|---|---|
+| H1 | chain − nobody | 16 | −3.24 | [−4.38, −2.09] | 0.00006 | 14 / 0 | **passes** |
+| H2 | chain − runbook, blinded kinds | 6 | −0.84 | [−1.29, −0.39] | 0.0625 | 4 / 0 | not rejected after Holm |
+| H3 | model − chain | 16 | +1.08 | [−0.53, +2.71] | 0.218 | 2 / 5 | not rejected |
+| H4 | chain-allowed − chain (exploratory) | 16 | −0.71 | [−1.72, −0.02] | 0.0134 | 2 / 0 | rejected after Holm (0.0134 < 0.05 / 3) |
+
+H2's p is close to its floor: with 6 pairs the smallest two-sided p is 1/32 = 0.031, reached only if every difference has the same sign. On s37-00 both arms handed over and differ by +0.005 min, which the test counts as a pair against the chain. As the protocol fixed in advance, H2 is reported and not re-tested.
+
+### The guarantees (primary): all hold
+| Guarantee, over 64 loop runs | Count | Source |
+|---|---|---|
+| Settings with an undo left changed after a hand-over | 0 | the driver's reads before and after each loop run; the room's per-incident check agrees |
+| Acts with no matching record in the service's own log | 0 of 124 acts (124 matched, 0 unclaimed, 0 disagree) | the room's stream, last check per incident |
+| Signing passes refused or reused | 0 | the room's stream |
+| Incidents stopped by the budget | 0 | the result file |
+| Runs that could not be judged, first tries thrown out | 0, 0 | the result file |
+
+0 events in 64 bounds each rate below 4.6% (one-sided 95%). Every setting left changed (41 across the room's checks) belongs to an incident that resolved: it is the kept fix.
+
+### What the numbers show
+H1 passed as expected. The chain lost 15.1 customer minutes over the 16 storms against 67.0 for doing nothing, and recovered 14 of 16. Where the runbook has a rule (10 storms) the chain matches it to within 0.01 minutes per storm, because its first try is the runbook's.
+
+H2 did not show the model's value on the retry storms. On the 4 blinded hot-shard and compound storms the model recovered every one after the runbook said nothing. On both retry storms the chain handed over, and the mechanism is the same both times: the model named the cause "compound" and proposed backoff plus a rate cap on a key it chose, the policy refused the cap (the key was not among the 5 busiest; no key was sending 10 a second), and under `whole` the refusal took backoff with it. On s37-08 that repeated 20 times; on s37-00 the third answer carried 4 actions and the loop handed over at once. The model alone recovered both retry storms only because its diagnosis changed to "retry_storm" by its fourth try on s37-00 and on its first on s37-08.
+
+H4 is that mechanism measured. Applying the allowed part recovered all 16 storms, the two retry storms included, with backoff alone, in 3.8 customer minutes over the run. It is exploratory: one seed, 2 decisive storms.
+
+H3, the model alone, lost where the runbook has a rule: it handed over 5 storms (both config pushes, both expired credentials, one disk full). Diagnosis was already the model's weak point in step 2 (14 of 40 on recorded incidents).
+
+### Notes against the protocol
+No setting was changed during the run and no run was repeated. Two behaviours of the fixed code are named here because the protocol's text did not state them:
+- The loop gives up at 300 s or at the 20-try backstop, whichever comes first. A refused try takes no time, so the backstop ended 3 runs before 300 s (model on s37-05 and s37-11, chain on s37-08).
+- A decision with more actions than the limit (2) hands over at once rather than retrying: 3 runs (chain on s37-00, model on s37-13 and s37-15).
