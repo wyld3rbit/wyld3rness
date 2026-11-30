@@ -45,7 +45,9 @@ from wyld3rness.eval.stats import (
 )
 
 # Provenance keys that must match for a baseline to be comparable.
-COMPARABLE_KEYS: tuple[str, ...] = ("judge_digest", "prompt_versions", "golden_sha256")
+# `metrics` is the judge metrics the run scored: a labels-only run is never
+# compared with a judged one. A stamp from before the key existed scored all four.
+COMPARABLE_KEYS: tuple[str, ...] = ("judge_digest", "prompt_versions", "golden_sha256", "metrics")
 # Provenance keys NOT copied into the baseline file. Every other key is, so the
 # app's own `describe()` keys (models, thresholds) reach the baseline without
 # the harness naming them. These are left out because they describe how one
@@ -117,7 +119,7 @@ def baseline_refusals(
     reasons = traceability_problems(report["provenance"], legacy_control)
     if overall["n_run_errors"]:
         reasons.append(f"{overall['n_run_errors']} case(s) had a run error")
-    for name in METRIC_NAMES:
+    for name in (m for m in METRIC_NAMES if m in overall["scores"]):
         rate = overall["scores"][name]["failure_rate"]
         if rate is not None and rate > max_failure_rate:
             reasons.append(f"{name} failure rate {rate:.2f} is above {max_failure_rate:.2f}")
@@ -172,6 +174,8 @@ def comparability_problems(report: Mapping[str, Any], baseline: Mapping[str, Any
     problems = []
     for key in COMPARABLE_KEYS:
         now, then = report["provenance"].get(key), baseline["provenance"].get(key)
+        if key == "metrics":
+            now, then = (list(METRIC_NAMES) if v is None else v for v in (now, then))
         if key == "judge_digest" and (now in UNKNOWN or then in UNKNOWN):
             # Two unknowns are not equal: neither side shows which judge scored.
             problems.append("judge_digest is unknown, so the judge cannot be shown to be the same")
@@ -205,7 +209,7 @@ def gate(report: Mapping[str, Any], baseline: Mapping[str, Any]) -> list[str]:
         problems.append(f"{len(errors)} run error(s): " + "; ".join(errors))
 
     cap = baseline["max_failure_rate"]
-    for name in METRIC_NAMES:
+    for name in (m for m in METRIC_NAMES if m in scores):  # a labels-only run has none
         rate = scores[name]["failure_rate"]
         if rate is not None and rate > cap:
             problems.append(f"{name}: failure rate {rate:.2f} is above the cap {cap:.2f}")

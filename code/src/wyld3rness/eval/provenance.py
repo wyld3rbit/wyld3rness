@@ -18,7 +18,7 @@ baseline refuses an unknown fingerprint (see report.baseline_refusals).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 import os
 from pathlib import Path
@@ -26,11 +26,13 @@ import subprocess
 from typing import Any
 
 from wyld3rness.eval.metrics import PROMPT_VERSIONS
-from wyld3rness.eval.stats import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, require_schema
+from wyld3rness.eval.stats import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, METRIC_NAMES, MetricName, require_schema
 
 # The keys the harness writes: the one definition `build_provenance` checks its
 # own output against and the `describe()` clash check reads. `describe()` may
 # not reuse any of them.
+# The judge a labels-only run names: none runs, so none can differ.
+NO_JUDGE = "none"
 CORE_KEYS: tuple[str, ...] = (
     "judge_model",
     "judge_digest",
@@ -42,6 +44,7 @@ CORE_KEYS: tuple[str, ...] = (
     "bootstrap_seed",
     "bootstrap_resamples",
     "negative_control",
+    "metrics",
 )
 
 # ---- Provenance -------------------------------------------------------------
@@ -57,6 +60,7 @@ def build_provenance(
     now: Callable[[], datetime],
     seed: int = BOOTSTRAP_SEED,
     negative_control: bool = False,
+    metrics: Sequence[MetricName] = METRIC_NAMES,
 ) -> dict[str, Any]:
     """Everything needed to say what produced these numbers. Clock, git and Ollama injected.
 
@@ -67,15 +71,22 @@ def build_provenance(
     `negative_control` is True only for a run built to fail (for FindyFixy,
     `--no-recall`). Recording it means such a run can never be mistaken for a
     real one, and it can never become a baseline.
+
+    `metrics` is the judge metrics the run scores; empty for an app graded on
+    its labels alone (stats.aggregate). Only the judge that scores counts: the
+    prompt versions are those of `metrics`, and a labels-only run names no
+    judge ("none"), so re-pulling an unused judge model, or editing an unused
+    metric's prompt, never makes a baseline incomparable.
     """
     clash = sorted(set(describe) & set(CORE_KEYS))
     if clash:
         raise ValueError(f"describe() reuses harness provenance keys: {clash}")
     sha, dirty = git()
+    judged = bool(metrics)
     core = {
-        "judge_model": judge_model,
-        "judge_digest": digest(judge_model),
-        "prompt_versions": dict(PROMPT_VERSIONS),
+        "judge_model": judge_model if judged else NO_JUDGE,
+        "judge_digest": digest(judge_model) if judged else NO_JUDGE,
+        "prompt_versions": {m: PROMPT_VERSIONS[m] for m in metrics},
         "golden_sha256": golden_sha256,
         "git_sha": sha,
         "git_dirty": dirty,
@@ -83,6 +94,7 @@ def build_provenance(
         "bootstrap_seed": seed,
         "bootstrap_resamples": BOOTSTRAP_RESAMPLES,
         "negative_control": negative_control,
+        "metrics": list(metrics),
     }
     require_schema(core, CORE_KEYS, "the provenance stamp")
     return {**core, **describe}

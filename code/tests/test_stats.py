@@ -76,17 +76,11 @@ def test_a_label_is_scored_only_over_the_cases_that_expect_it() -> None:
     assert stat["mean"] == 1.0 and stat["n_scored"] == 1  # the unlabelled case is not a miss
 
 
-def test_label_scores_come_first_sorted_then_the_metrics_in_fixed_order() -> None:
-    """The score order is rebuilt from names alone."""
+def test_label_scores_come_first_sorted_then_the_metrics_present_in_fixed_order() -> None:
+    """The score order is rebuilt from names alone; a metric the run did not score is not invented."""
     names = ordered_score_names(["action_quality", "zeta_match", "faithfulness", "alpha_match"])
-    assert names == (
-        "alpha_match",
-        "zeta_match",
-        "faithfulness",
-        "response_relevancy",
-        "context_recall",
-        "action_quality",
-    )
+    assert names == ("alpha_match", "zeta_match", "faithfulness", "action_quality")
+    assert ordered_score_names(["cause_match", "fix_match"]) == ("cause_match", "fix_match")
     assert match_name("severity") == "severity_match"
 
 

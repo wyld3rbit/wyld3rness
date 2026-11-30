@@ -15,8 +15,8 @@ command line and the viewer can never run different wiring.
 Why so thin
     This is the composition root of the evaluation: the one place that reads
     configuration and builds real clients. The policy (metrics, gate,
-    baseline) lives in the harness, and the FindyFixy logic (holdout, severity,
-    twins) in the adapter. A change to either does not touch the wiring, and
+    baseline) lives in the harness, and the FindyFixy logic (holdout, the
+    diagnosis's labels) in the adapter. A change to either does not touch the wiring, and
     the wiring can change without a test of the policy noticing.
 
 What the attestation covers
@@ -28,7 +28,7 @@ What the attestation covers
     modules are outside the closure, so changing them needs no new run.
 
     One input is not a file: the database. The run reads its passages from
-    Postgres, loaded by `make ingest` from `data/incidents.jsonl`. A table
+    Postgres, loaded by `make ingest` from `data/simprod/incidents.jsonl`. A table
     loaded from an older corpus would pass with today's file hashes, so
     `check_database` runs ingest's own diff before the run and again before
     the attestation is written. If a re-ingest would change anything, the
@@ -57,13 +57,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 import sys
 from types import MappingProxyType
 
-from findyfixy.evals.adapter import FindyFixy, Invokable, to_case
-from findyfixy.evals.golden import DEFAULT_PATH as GOLDEN_PATH
-from findyfixy.evals.golden import load_golden
+from findyfixy.evals.adapter import FindyFixy, Invokable, diagnosis_reading
+from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden, to_case
 from findyfixy.events import Emit, no_emit
 from findyfixy.observability.adapter import RunTracer
 from findyfixy.observability.tracing import open_tracing
@@ -99,7 +99,7 @@ ATTEST_SOURCE_ROOTS: tuple[str, ...] = ("src", "examples/findyfixy/src", "exampl
 # invisible to that test. The embedding and reranker weights are pinned by
 # name and revision in the code, which is fingerprinted, not by their bytes.
 ATTEST_EXTRA: tuple[str, ...] = (
-    # the golden set, the corpus `make ingest` loads (and its twin pairs), the deploy tool's data
+    # the golden set, the incidents `make ingest` loads, the frozen synthetic set, the deploy tool's data
     "examples/findyfixy/data/",
     "examples/findyfixy/evals/baseline.json",  # what the gate compared against
     "uv.lock",  # library versions change answers (tokenizers, rerankers, clients)
@@ -118,7 +118,7 @@ def check_database() -> list[str]:
     """Why the live database does not hold the current corpus, or nothing.
 
     One short read-only connection, no model loaded: ingest's own diff of
-    `data/incidents.jsonl` against the stored hashes and model names. A
+    `data/simprod/incidents.jsonl` against the stored hashes and model names. A
     database that cannot be reached is a reason too, with the fix.
     """
     import psycopg
@@ -194,6 +194,7 @@ def open_live_session(
     under the harness's case span, and the scores land on it.
     """
     from findyfixy.llm import ollama_ask
+    from findyfixy.triage.diagnosis import DIAGNOSIS, Diagnosis
     from findyfixy.triage.graph import build_graph
 
     load_env()
@@ -222,11 +223,12 @@ def open_live_session(
         def make_graph(recall: Recall) -> Invokable:
             """The production graph with recall bound to one case, or none for the control."""
             return build_graph(
-                ollama_ask,
+                partial(ollama_ask, schema=Diagnosis),  # the grammar is the diagnosis's schema
                 small_model=small,
                 large_model=large,
                 emit=emit,
                 recall=None if negative_control else recall,
+                contract=DIAGNOSIS,
             )
 
         sut = FindyFixy(
@@ -235,6 +237,7 @@ def open_live_session(
             small_model=small,
             large_model=large,
             run_tracer=run_tracer,
+            reading=diagnosis_reading,
         )
         yield Session(
             sut=sut,
@@ -244,6 +247,7 @@ def open_live_session(
             tracing=tracing,
             scores=scores,
             reuse_identity=reuse_identity(),
+            metrics=(),  # cause and fix are a closed set, graded by exact match: no judge (ADR 0008, step 2)
         )
     finally:
         try:

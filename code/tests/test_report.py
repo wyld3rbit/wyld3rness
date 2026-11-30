@@ -490,3 +490,12 @@ def test_a_report_with_bad_case_ids_is_not_a_report(tmp_path: Path, cases: Any, 
     path.write_text(json.dumps({"provenance": {}, "aggregates": {}, "cases": cases}))
     with pytest.raises(er.ReportInvalid, match=reason):
         er.load_report(path)
+
+
+def test_a_labels_only_baseline_gates_on_its_labels_and_is_never_compared_with_a_judged_one(tmp_path: Path) -> None:
+    labels_only = run([case("c1"), case("c2")], metrics=(), provenance={**PROV, "metrics": []})
+    base = baseline_for(labels_only, tmp_path)
+    assert set(base["floors"]) == {"kind_match"}
+    assert gate(labels_only, base) == []
+    judged = run([case("c1"), case("c2")])  # the stamp has no `metrics`: all four, as before the key
+    assert any("metrics differs" in p for p in gate(judged, base))

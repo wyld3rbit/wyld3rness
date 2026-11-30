@@ -89,7 +89,7 @@ from wyld3rness.eval.report import (
 )
 from wyld3rness.eval.reuse import PriorScores, judge_code_digest, judge_identity, load_prior
 from wyld3rness.eval.runner import MAX_WORKERS, run_eval
-from wyld3rness.eval.stats import Report
+from wyld3rness.eval.stats import METRIC_NAMES, MetricName, Report
 from wyld3rness.eval.sut import SystemUnderTest
 from wyld3rness.trace.scores import ScoreSink
 from wyld3rness.trace.tracing import Tracing
@@ -120,6 +120,10 @@ class Session:
     code, decides a score in this app: FindyFixy names its embedder and the
     hash of its lock file. None, the default, turns score reuse off, because
     the harness cannot know what else the app's judging depends on.
+
+    `metrics` is the judge metrics the app's cases are scored on, all four by
+    default. An app whose answer is a closed set graded by exact match passes
+    an empty tuple: no judge runs and nothing is reused, since nothing costs.
     """
 
     sut: SystemUnderTest
@@ -129,6 +133,7 @@ class Session:
     tracing: Tracing | None = None
     scores: ScoreSink | None = None
     reuse_identity: Mapping[str, str] | None = None
+    metrics: Sequence[MetricName] = METRIC_NAMES
 
 
 @dataclass(frozen=True)
@@ -215,6 +220,7 @@ def live_runner(
                 git=lambda: git(repo_dir),
                 now=now,
                 negative_control=negative_control,
+                metrics=session.metrics,
             )
             identity = (
                 judge_identity(
@@ -224,10 +230,10 @@ def live_runner(
                     judge_code=judge_code_digest(),
                     extra=session.reuse_identity,
                 )
-                if session.reuse_identity is not None
+                if session.reuse_identity is not None and session.metrics
                 else None
             )
-            if prior is not None and identity is None:
+            if prior is not None and identity is None and session.metrics:
                 progress(
                     "no score reuse after all: the judge's digest is unknown, or the app declares no reuse identity"
                 )
@@ -250,6 +256,7 @@ def live_runner(
                 scores=session.scores,
                 judge_identity=identity,
                 prior=prior if identity is not None else None,
+                metrics=session.metrics,
             )
 
     return run

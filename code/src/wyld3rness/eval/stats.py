@@ -95,8 +95,9 @@ def ordered_score_names(names: Iterable[str]) -> tuple[str, ...]:
     Works from names alone, so a report loaded from disk (whose keys were
     sorted by the JSON writer) gets the same order as one fresh from a run.
     """
-    label_scores = sorted(set(names) - set(METRIC_NAMES))
-    return (*label_scores, *METRIC_NAMES)
+    present = set(names)
+    label_scores = sorted(present - set(METRIC_NAMES))
+    return (*label_scores, *(m for m in METRIC_NAMES if m in present))
 
 
 def groups_in(records: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -155,8 +156,9 @@ def aggregate(
     *,
     labels: Sequence[str],
     seed: int = BOOTSTRAP_SEED,
+    metrics: Sequence[MetricName] = METRIC_NAMES,
 ) -> dict[str, Any]:
-    """Summarise a list of case records. Pure.
+    """Summarise a list of case records over `labels` and the judge `metrics` the run used. Pure.
 
     Failed metrics are excluded from the mean and counted. Cases with a
     run error are excluded from everything except `n_run_errors`. A label is
@@ -169,7 +171,7 @@ def aggregate(
         key = match_name(label)
         matches = [c[key] for c in ran if c.get(key) is not None]
         scores[key] = _summary([1.0 if m else 0.0 for m in matches], 0, len(matches), seed)
-    for name in METRIC_NAMES:
+    for name in metrics:
         results = [c["metrics"][name] for c in ran]
         good = [r["score"] for r in results if not r["failed"]]
         scores[name] = _summary(good, len(results) - len(good), len(results), seed)

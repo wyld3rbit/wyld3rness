@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -210,10 +210,22 @@ gate-at-commit:
 gate-at-push:
 	$(STAGED) push $(GATED)
 
-# golden: print the 30 golden cases (alert, expected severity, reference) to read
-# and check by eye. Read-only.
+# golden: rebuild examples/findyfixy/data/simprod/golden.jsonl (40 cases, 5 per cause)
+# from the recorded incidents and print each one. Deterministic: the same incidents
+# give the same file, and a test checks the committed one.
 golden:
-	$(RUN) findyfixy-golden --show
+	$(RUN) findyfixy-golden
+
+# import-incidents: copy simprod's recorded incidents (git-ignored results) into the
+# versioned examples/findyfixy/data/simprod/incidents.jsonl that memory and the golden
+# set are built from. FILES defaults to every incidents results file.
+import-incidents:
+	$(RUN) findyfixy-import-incidents $(or $(FILES),$(wildcard examples/simprod/results/incidents-*.json))
+
+# eval-baselines: the two no-model baselines on the golden set (nearest past
+# incident; the runbook of rules), graded like the agent. Needs the database.
+eval-baselines:
+	$(RUN) findyfixy-baselines
 
 # case: print one case from the newest report: the alert, what the model and the
 # judge saw, the answer and every judge decision. For checking a score by eye.

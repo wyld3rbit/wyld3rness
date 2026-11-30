@@ -206,37 +206,46 @@ def format_prior(items: Sequence[Prior]) -> str:
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class Contract[R: BaseModel]:
+    """What the model is asked for, and the record its reply must validate as.
+
+    `prompt` holds `{question}`. The record is also the JSON Schema the model
+    server compiles into a grammar (findyfixy/llm.py), so the two travel
+    together. Every record has a bounded `confidence`, which the router reads.
+    Two contracts exist: the triage below, which the console runs, and the
+    diagnosis (findyfixy/triage/diagnosis.py), which the eval gate grades.
+    """
+
+    record: type[R]
+    prompt: str
+
+
+TRIAGE: Contract[Triage] = Contract(Triage, PROMPT)
+
+
 class TriageError(Exception):
-    """The model never produced a valid `Triage`, even after the retry.
+    """The model never produced a valid record, even after the retry.
 
     The caller decides what happens next: escalate to a larger model, or fail
     the request loudly. It carries the last validation error for the logs.
     """
 
     def __init__(self, model: str, attempts: int, last_error: ValidationError):
-        super().__init__(f"{model} gave no valid Triage after {attempts} attempt(s): {last_error}")
+        super().__init__(f"{model} gave no valid record after {attempts} attempt(s): {last_error}")
         self.model = model
         self.attempts = attempts
         self.last_error = last_error
 
 
-def parse_triage(reply: str) -> Triage:
-    """Turn raw model text into a `Triage`. Pure. Raises `ValidationError`.
-
-    `model_validate_json` handles both failures with one exception type:
-    text that is not JSON, and JSON that breaks a rule.
-    """
-    return Triage.model_validate_json(reply)
-
-
-def build_prompt(question: str, evidence: str = "", prior: str = "") -> str:
-    """Wrap a report in the triage instructions. Pure.
+def build_prompt(question: str, evidence: str = "", prior: str = "", template: str = PROMPT) -> str:
+    """Wrap a report in the contract's instructions (`template`, the triage's by default). Pure.
 
     With no `evidence` and no `prior` the prompt is exactly what it was before
     tools and recall existed. Order: report, similar past incidents, tool
     results. The most specific facts, the tool output, sit last.
     """
-    prompt = PROMPT.format(question=question)
+    prompt = template.format(question=question)
     if prior:
         prompt += PRIOR_PROMPT.format(prior=prior)
     if evidence:
@@ -244,7 +253,7 @@ def build_prompt(question: str, evidence: str = "", prior: str = "") -> str:
     return prompt
 
 
-def ask_validated(
+def ask_validated[R: BaseModel](
     ask: Ask,
     model: str,
     question: str,
@@ -253,8 +262,9 @@ def ask_validated(
     emit: Emit = no_emit,
     evidence: str = "",
     prior: str = "",
-) -> Triage:
-    """Ask `model`, validate, and retry with the error text up to `max_retries`.
+    contract: Contract[R] = TRIAGE,  # type: ignore[assignment]  # R is Triage when the default applies
+) -> R:
+    """Ask `model`, validate against `contract`, and retry with the error text up to `max_retries`.
 
     Total calls are at most `1 + max_retries`. Raises `TriageError` when every
     attempt is invalid. Connection errors and timeouts are NOT caught: those
@@ -267,7 +277,7 @@ def ask_validated(
     `emit` reports each request, reply and validation result (findyfixy/events.py).
     The default reports nothing, so existing callers are unchanged.
     """
-    prompt = build_prompt(question, evidence, prior)
+    prompt = build_prompt(question, evidence, prior, contract.prompt)
     attempts = 0
     while True:
         attempts += 1
@@ -286,17 +296,17 @@ def ask_validated(
             output_tokens=getattr(reply, "output_tokens", None),
         )
         try:
-            triage = parse_triage(reply)
+            record = contract.record.model_validate_json(reply)
         except ValidationError as err:
             emit("validation", model=model, attempt=attempts, ok=False, error=str(err))
             if attempts > max_retries:
                 raise TriageError(model, attempts, err) from err
             prompt = RETRY_PROMPT.format(
-                prompt=build_prompt(question, evidence, prior),
+                prompt=build_prompt(question, evidence, prior, contract.prompt),
                 reply=reply[:_MAX_ECHO_CHARS],
                 error=err,
             )
             emit("retry", model=model, attempt=attempts + 1)
         else:
             emit("validation", model=model, attempt=attempts, ok=True, error=None)
-            return triage
+            return record

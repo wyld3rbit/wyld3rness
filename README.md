@@ -25,10 +25,10 @@ On-call where agents handle incidents end to end and people govern the system in
 
 | What happens in an incident | Who does it | Status |
 |---|---|---|
-| An alert starts the incident | code | the alert rule built; incidents recorded from simprod's 8 fault kinds, first run pending |
+| An alert starts the incident | code | the alert rule built; 113 incidents recorded from simprod's 8 fault kinds, SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | code | recall of past incidents built; the rest planned |
-| Find the cause | model, one small step | triage built; judged on cause planned |
-| Choose a fix, as a typed action | model, one small step | planned |
+| Find the cause | model, one small step | built and graded on recorded incidents: below its pre-set bar, and below a no-model runbook |
+| Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign and apply the fix | harness | the one-time pass built in simprod; the policy planned |
 | Watch customers, keep or undo | harness | the recovery rule built; the loop planned |
 | If it failed, tell the model why and try again | code | planned |

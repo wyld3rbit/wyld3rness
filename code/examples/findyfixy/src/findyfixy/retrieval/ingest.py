@@ -1,6 +1,8 @@
 """Ingestion job: incident postmortems in, embedded chunks out (Day 3).
 
-What: reads `data/incidents.jsonl`, splits each incident into its four
+What: reads the memory's source, `data/simprod/incidents.jsonl` since Day 7
+(the incidents recorded from simprod, each as its memory row, findyfixy/recorded.py;
+the synthetic `data/incidents.jsonl` is frozen as history), splits each incident into its four
 sections, embeds each section, and stores it in Postgres with pgvector. It is
 safe to re-run: unchanged chunks are not touched.
 
@@ -40,7 +42,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 from pgvector import Vector
 import psycopg
 
-from findyfixy.paths import DATA
+from findyfixy.recorded import RECORDED_PATH, memory_row
 
 if TYPE_CHECKING:
     from psycopg import Connection
@@ -54,7 +56,7 @@ DIMENSIONS = 384
 
 # The corpus this job loads. The eval reads the table, not this file, so the
 # eval gate checks the two agree (`database_staleness`) before it attests.
-SOURCE_PATH = DATA / "incidents.jsonl"
+SOURCE_PATH = RECORDED_PATH  # the synthetic corpus, DATA / "incidents.jsonl", is frozen as history
 
 Section = Literal["summary", "timeline", "root_cause", "remediation"]
 SECTIONS: tuple[Section, ...] = get_args(Section)
@@ -191,6 +193,9 @@ def chunk_incident(row: Mapping[str, object], model: str = MODEL_NAME) -> list[C
 def read_chunks(path: Path, model: str = MODEL_NAME) -> list[Chunk]:
     """Read a JSON Lines file of incidents and chunk every row.
 
+    A recorded incident (it has `signals`) is chunked as its memory row; a
+    row already in the four sections (the frozen synthetic corpus) as it is.
+
     Blank lines are skipped. Duplicate chunk ids raise: two rows with the same
     incident id would silently overwrite each other in the table.
     """
@@ -198,7 +203,8 @@ def read_chunks(path: Path, model: str = MODEL_NAME) -> list[Chunk]:
     with path.open(encoding="utf-8") as handle:
         for line in handle:
             if line.strip():
-                chunks.extend(chunk_incident(json.loads(line), model))
+                row = json.loads(line)
+                chunks.extend(chunk_incident(memory_row(row) if "signals" in row else row, model))
     ids = [c.id for c in chunks]
     if len(ids) != len(set(ids)):
         raise ValueError(f"duplicate chunk ids in {path.name}")

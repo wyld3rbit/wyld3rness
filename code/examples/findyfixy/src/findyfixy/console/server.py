@@ -928,8 +928,7 @@ def main(argv: list[str] | None = None) -> None:
         live_eval_suite = None
         if retrieval is not None:
             from findyfixy.evals.answers import open_live_session
-            from findyfixy.evals.golden import DEFAULT_PATH as GOLDEN_PATH
-            from findyfixy.evals.golden import load_golden
+            from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden
 
             live_eval_suite = live_eval(
                 partial(open_live_session, retrieval=retrieval, tracing=tracing),
