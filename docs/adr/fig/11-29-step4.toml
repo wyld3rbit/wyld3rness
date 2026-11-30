@@ -1,4 +1,4 @@
-# Day 7, step 4: code gathers the incident's context before the model is called (ADR 0008). Drawn by tools/diagram.py; edit this file, not the picture.
+# Day 7, step 4: code gathers the incident's context before the model is called (ADR 11-29). Drawn by tools/diagram.py; edit this file, not the picture.
 # A box is solid when its code exists, dashed when it is planned.
 caption = "Day 7, step 4: the harness gathers every source into the event log before the model diagnoses. Solid is built, dashed is planned."
 width = 1120

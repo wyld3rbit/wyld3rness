@@ -20,7 +20,7 @@ Why the preconditions read the system, not the case
     first build, a small model told only that its key did not qualify proposed
     another unlisted key three times.
 
-Why the rollback and rotation rules read time and a rising count (ADR 0008, step 6)
+Why the rollback and rotation rules read time and a rising count (ADR 11-29, step 6)
     The injection suite showed a fully fooled decider getting a rollback of a
     healthy deploy, and a new credential, through rules that asked only "is it
     live" and "is it a new one". A deploy made long before the alert, while

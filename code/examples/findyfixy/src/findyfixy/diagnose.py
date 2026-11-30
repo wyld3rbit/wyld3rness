@@ -7,7 +7,7 @@
           ──► journal.close("diagnosed")
 
 What it is for
-    Step 4 of ADR 0008. The gate grades the diagnosis on recorded incidents
+    Step 4 of ADR 11-29. The gate grades the diagnosis on recorded incidents
     replayed through the same gather (findyfixy/gather.py `replayed_case`);
     this command runs it on simprod as it is now. It acts on nothing: the
     trust boundary that applies a fix is step 5.

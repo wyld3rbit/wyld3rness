@@ -18,7 +18,7 @@ On-call work that a machine could do still wakes people up. An LLM agent can tak
 
 ## The short version
 
-1. **The model makes two decisions; code owns the rest.** An incident runs as ordinary code, modeled on [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write. ([decision record](docs/adr/0008-the-trust-boundary-on-the-incident-flow.md))
+1. **The model makes two decisions; code owns the rest.** An incident runs as ordinary code, modeled on [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write.
 2. **Every change is checked before it runs and undone if customers do not recover.** Undos, which restore a value from before the change, are signed but not policy-checked. ([invariants](docs/design.md#invariants))
 3. **Every model call is paid for in advance.** Each call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made.
 4. **Customer signals decide whether a fix worked.** A fix counts when customers recover and stay recovered, as measured from signals the agent cannot write.
@@ -55,7 +55,7 @@ Before any of this ships, the evaluation gate scores every commit on golden case
 
 An agent on call fails in at least six ways, and each one needs a control that does not depend on the agent getting it right.
 
-1. **It is wrong and sure of it.** In traced runs, a small model's self-rated confidence never fell below 0.7, even on an answer whose claims its evidence barely supported ([decision record](docs/adr/0007-every-run-is-a-trace-in-a-self-hosted-backend.md)), so its confidence decides nothing. A policy that reads the live system decides what may run.
+1. **It is wrong and sure of it.** In traced runs, a small model's self-rated confidence never fell below 0.7, even on an answer whose claims its evidence barely supported, so its confidence decides nothing. A policy that reads the live system decides what may run.
 2. **Its fix looks right and does not help.** The harness watches what customers see and undoes the change when they do not recover.
 3. **Someone else wrote what it reads.** A customer can spell an instruction in an account key, and a past incident's recorded fix can be poisoned. The policy checks facts the attacker cannot write, and the pass is signed where the agent cannot reach the key (`make injection` plants such attacks).
 4. **It crashes halfway through a change.** The event log writes each step's intent before it runs, so a restart never sends an action twice. It undoes what is in force and hands the incident over, unless the log already shows the fix resolved.
@@ -64,7 +64,7 @@ An agent on call fails in at least six ways, and each one needs a control that d
 
 ## How we got here
 
-The harness grew one control at a time, each answering what the last one exposed. It started as a router that sent each incident to a small model first and escalated when the answer broke its contract or its confidence was low ([0001](docs/adr/0001-route-small-model-first.md)). The contract became typed and validated, tool arguments included ([0002](docs/adr/0002-validate-outputs-and-tool-arguments.md)). The agent got a memory of past incidents in Postgres ([0003](docs/adr/0003-incident-memory-in-postgres.md)), and hybrid keyword and vector search plus a reranker taught that memory to find the right one ([0004](docs/adr/0004-hybrid-retrieval-with-reranker.md)). Measured answer quality then became a gate on every release ([0005](docs/adr/0005-gate-releases-on-measured-answer-quality.md)), built into the harness and attested in CI so that an uncovered change cannot merge ([0006](docs/adr/0006-eval-gate-as-harness-component-attested-in-ci.md)). Tracing every run ([0007](docs/adr/0007-every-run-is-a-trace-in-a-self-hosted-backend.md)) showed that the model's own confidence could not flag its wrong answers. So the latest step leaves the model only the cause and the fix, and puts a trust boundary around everything else in the incident flow ([0008](docs/adr/0008-the-trust-boundary-on-the-incident-flow.md)).
+The harness grew one control at a time, each answering what the last one exposed, and [the decision records](docs/adr/README.md) keep each choice with the options it rejected. It started as a router that sent each incident to a small model first and escalated when the answer broke its contract or its confidence was low. The contract became typed and validated, tool arguments included. The agent got a memory of past incidents in Postgres, and hybrid keyword and vector search plus a reranker taught that memory to find the right one. Measured answer quality then became a gate on every release, built into the harness and attested in CI so that an uncovered change cannot merge. Tracing every run showed that the model's own confidence could not flag its wrong answers. So the latest step leaves the model only the cause and the fix, and puts a trust boundary around everything else in the incident flow.
 
 ## Quick start
 

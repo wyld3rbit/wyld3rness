@@ -72,7 +72,7 @@ Rules before a model (`Fallthrough`)
     runbook with no rule ends at once in the safe state with nothing applied.
 
 Plain Python, not a workflow engine: every step is a line here and every path is
-tested with fakes (`code/tests/test_loop_run.py`). The first build of ADR 0008
+tested with fakes (`code/tests/test_loop_run.py`). The first build of ADR 11-29
 ran this loop (tag `archive/part-07`); this one adds the event log and the
 decider's history. What changes at scale: one incident per process, one writer
 per incident (the journal's claim); many at once need the store's lease.

@@ -44,7 +44,7 @@ def test_a_changed_frozen_picture_is_refused(tmp_path, monkeypatch) -> None:
 
 
 def test_a_frozen_record_is_never_drawn_from_the_page() -> None:
-    """render() refuses every frozen ADR, including 0005, whose phase is drawn again for 0006."""
+    """render() refuses every frozen ADR, including 10-26, whose phase is drawn again for 11-09."""
     for record in snap.FROZEN:
         with pytest.raises(ValueError, match="frozen"):
             snap.render(record, PAGE)
