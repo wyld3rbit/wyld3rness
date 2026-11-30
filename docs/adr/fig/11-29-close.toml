@@ -1,4 +1,4 @@
-# Day 7 at close: the system that runs end to end (ADR 0008, Outcome). Drawn by tools/diagram.py; edit this file, not the picture.
+# Day 7 at close: the system that runs end to end (ADR 11-29, Outcome). Drawn by tools/diagram.py; edit this file, not the picture.
 # A box is solid when its code exists, dashed when it is planned.
 caption = "Day 7 at close: the runbook first, the model on what falls through; the harness owns every step from gather to keep or undo. Solid is built, dashed is planned."
 width = 1120

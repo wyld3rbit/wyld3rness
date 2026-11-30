@@ -1,4 +1,4 @@
-# ADR 0007: Every run is an OpenTelemetry trace in a self-hosted backend
+# ADR 11-10: Every run is an OpenTelemetry trace in a self-hosted backend
 
 Status: accepted. Written 2026-11-10, in the commit that closes the phase.
 Phase: Day 6. Code at close: the commit that adds this record. Run data: the Results section of [lessons/d06.md](../../lessons/d06.md).
@@ -7,7 +7,7 @@ Phase: Day 6. Code at close: the commit that adds this record. Run data: the Res
 
 Tracing is a harness component. Every FindyFixy run, every eval case and every command that touches a model, the database, a tool or the network becomes one OpenTelemetry trace, sent to a self-hosted Langfuse. Eval scores sit on their case's trace, and every model call carries its tokens and a cost from a committed reference price table. Tracing never slows a run and never changes an answer or a score.
 
-![Architecture at the close of Day 6](img/0007-architecture.svg)
+![Architecture at the close of Day 6](img/11-10-tracing.svg)
 
 ## Diagnosis
 
@@ -53,7 +53,7 @@ Real user data in prompts: add redaction before export and a retention policy. M
 
 Step 1, answer first and judge after: report `eval-20261110T064445Z`, identical case by case to the attested run `eval-20261110T025827Z`. Wall time 846.4 s before, 663.4 s after (answer pass 84.3 s, judge pass 579.1 s). Each model load took 1.9 to 3.2 s, and the case-by-case order paid two loads per case.
 
-Gate runs during the phase, each identical case by case to the one before: `eval-20261110T080005Z`, `eval-20261110T085644Z`, `eval-20261110T184932Z`, `eval-20261110T205517Z`, `eval-20261110T233234Z`, `eval-20261110T234417Z` with `qwen3:8b` as the large model, and `eval-20261111T003655Z` after the review fixes (attestation over 46 files). The scores, unchanged since ADR 0006: severity match 0.77, faithfulness 0.79, response relevancy 0.67, context recall 0.93, action quality 0.92.
+Gate runs during the phase, each identical case by case to the one before: `eval-20261110T080005Z`, `eval-20261110T085644Z`, `eval-20261110T184932Z`, `eval-20261110T205517Z`, `eval-20261110T233234Z`, `eval-20261110T234417Z` with `qwen3:8b` as the large model, and `eval-20261111T003655Z` after the review fixes (attestation over 46 files). The scores, unchanged since ADR 11-09: severity match 0.77, faithfulness 0.79, response relevancy 0.67, context recall 0.93, action quality 0.92.
 
 The three dashboard questions, over the last two runs (60 FindyFixy runs), read through Langfuse's metrics API:
 

@@ -103,12 +103,12 @@
   <h1>Parts 1–6: before autonomy</h1>
   <p><a href="/">← Incident room</a> · How the system stood after Part 6: it answered questions and was measured and traced, but it could not act. Top lane: the harness. Bottom lane: FindyFixy. Dashed boxes were not built yet. Point at or tap a box to see what it does.</p>
   <ol class="parts">
-    <li><b>Day 1</b> A small model answers first, and the route sends a low-confidence answer to the large model. <span class="adr">ADR 0001</span></li>
-    <li><b>Day 2</b> Every model reply and every tool argument is validated; the investigate step can look up recent deploys. <span class="adr">ADR 0002</span></li>
-    <li><b>Day 3</b> Past incidents are stored in Postgres with pgvector. <span class="adr">ADR 0003</span></li>
-    <li><b>Day 4</b> Recall finds similar past incidents with hybrid search and a reranker. <span class="adr">ADR 0004</span></li>
-    <li><b>Day 5</b> Releases are gated on measured answer quality; the eval gate became a harness component, attested in CI. <span class="adr">ADR 0005, ADR 0006</span></li>
-    <li><b>Day 6</b> Every run is an OpenTelemetry trace in a self-hosted backend (Langfuse). <span class="adr">ADR 0007</span></li>
+    <li><b>Day 1</b> A small model answers first, and the route sends a low-confidence answer to the large model. <span class="adr">ADR 10-17</span></li>
+    <li><b>Day 2</b> Every model reply and every tool argument is validated; the investigate step can look up recent deploys. <span class="adr">ADR 10-20</span></li>
+    <li><b>Day 3</b> Past incidents are stored in Postgres with pgvector. <span class="adr">ADR 10-21</span></li>
+    <li><b>Day 4</b> Recall finds similar past incidents with hybrid search and a reranker. <span class="adr">ADR 10-25</span></li>
+    <li><b>Day 5</b> Releases are gated on measured answer quality; the eval gate became a harness component, attested in CI. <span class="adr">ADR 10-26, ADR 11-09</span></li>
+    <li><b>Day 6</b> Every run is an OpenTelemetry trace in a self-hosted backend (Langfuse). <span class="adr">ADR 11-10</span></li>
   </ol>
 </header>
 

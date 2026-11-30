@@ -25,7 +25,7 @@ in `wyld3rness.loop.run`): which part that is, and why the rest was dropped.
 Why data and plain Python and not a policy engine (Cedar, OPA): a handful of
 rules, all of them tested with fakes, do not justify a new language or a
 container. The table can move to an engine behind the same `check` when
-policies need review by people who do not read Python (ADR 0008, step 5).
+policies need review by people who do not read Python (ADR 11-29, step 5).
 """
 
 from __future__ import annotations

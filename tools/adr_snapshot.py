@@ -19,11 +19,11 @@ accepted ADR already shows, which is the drift this script exists to prevent.
 Teaching the script both layouts would keep a second copy of the old geometry
 in code, for pictures that must never change again. So those pictures are
 frozen instead: the committed files are the source, `FROZEN` holds the SHA-256
-of each, and `make adr-snapshot` checks them and leaves them alone. ADR 0005's
+of each, and `make adr-snapshot` checks them and leaves them alone. ADR 10-26's
 picture is frozen too: it shows the eval gate as first built inside the app, and
 Day 5 was rebuilt after that ADR was accepted. Pictures are keyed by ADR number
-(`RECORDS` maps each to the phase it shows), so ADR 0006 draws the rebuilt
-phase 5 from the page while 0005 keeps its own. ADR 0006's picture is frozen too: Day 6 relabelled the
+(`RECORDS` maps each to the phase it shows), so ADR 11-09 draws the rebuilt
+phase 5 from the page while 10-26 keeps its own. ADR 11-09's picture is frozen too: Day 6 relabelled the
 Tracing box it shows as planned. The root .gitattributes marks the pictures `-text`, so
 no checkout converts line endings: the hash and a byte compare see the same
 bytes on every machine. Hashing normalised text instead would accept a copy
@@ -57,8 +57,8 @@ FIRST_BUILT = {
 PHASES = range(1, 7)
 
 # ADR number -> the phase its picture shows. Usually the same number. Day 5 was
-# rebuilt after ADR 0005 was accepted, so ADR 0006 records the rebuilt phase 5
-# and ADR 0005 keeps the picture it was accepted with.
+# rebuilt after ADR 10-26 was accepted, so ADR 11-09 records the rebuilt phase 5
+# and ADR 10-26 keeps the picture it was accepted with.
 RECORDS: dict[int, int] = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6}
 
 # ADR pictures kept byte for byte, by ADR number (see the docstring). 1 to 4 were
@@ -220,15 +220,22 @@ def snapshot(phase: int, page: str) -> str:
     )
 
 
+# Each record's name: the date its phase closed and a short topic. Its picture has the same name.
+NAMES: dict[int, str] = {
+    1: "10-17-router", 2: "10-20-contract", 3: "10-21-memory", 4: "10-25-retrieval",
+    5: "10-26-eval-gate", 6: "11-09-attestation", 7: "11-10-tracing", 8: "11-29-trust-boundary",
+}
+
+
 def image_path(record: int) -> Path:
-    """Where the picture for ADR `record` lives."""
-    return OUT / f"{record:04d}-architecture.svg"
+    """Where the picture for the `record`-th ADR lives."""
+    return OUT / f"{NAMES[record]}.svg"
 
 
 def render(record: int, page: str) -> str:
     """The picture for ADR `record`, drawn from the page. Refuses a frozen record."""
     if record in FROZEN:
-        raise ValueError(f"ADR {record:04d} is frozen: its picture is the committed file")
+        raise ValueError(f"ADR {NAMES[record][:5]} is frozen: its picture is the committed file")
     return snapshot(RECORDS[record], page)
 
 

@@ -16,7 +16,7 @@ restart forgets them. Why the signer is outside the
 agent: the agent never holds anything that can make a token, so a fully fooled
 model cannot authorise itself. Why the service checks it and not the harness:
 the check must sit where the action runs, after anything that could change the
-request on the way (ADR 0008, step 4).
+request on the way (ADR 11-29, step 4).
 
 The format is a protocol between two codebases: this module writes it and the
 service that checks it (simprod's `credentials.py`, standard library only, in a

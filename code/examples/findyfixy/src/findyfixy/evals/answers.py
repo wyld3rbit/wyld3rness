@@ -244,7 +244,7 @@ def open_live_session(
             tracing=tracing,
             scores=scores,
             reuse_identity=reuse_identity(),
-            metrics=(),  # cause and fix are a closed set, graded by exact match: no judge (ADR 0008, step 2)
+            metrics=(),  # cause and fix are a closed set, graded by exact match: no judge (ADR 11-29, step 2)
         )
     finally:
         try:

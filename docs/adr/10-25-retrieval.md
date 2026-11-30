@@ -1,4 +1,4 @@
-# ADR 0004: Retrieve with hybrid search and a reranker
+# ADR 10-25: Retrieve with hybrid search and a reranker
 
 Status: accepted. Written 2026-10-29, after the phase closed, from the phase notes, the changelog and the decision log.
 Phase: Day 4. Code at close: commit `cd9283d`. Run data: the Results section of [lessons/d04.md](../../lessons/d04.md).
@@ -7,7 +7,7 @@ Phase: Day 4. Code at close: commit `cd9283d`. Run data: the Results section of 
 
 The recall step uses hybrid search (BM25 and vector, fused by reciprocal rank) followed by a cross-encoder reranker. It returns 3 incidents, ranked by their best chunk.
 
-![Architecture at the close of Day 4](img/0004-architecture.svg)
+![Architecture at the close of Day 4](img/10-25-retrieval.svg)
 
 ## Diagnosis
 

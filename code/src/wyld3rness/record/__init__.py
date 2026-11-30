@@ -3,7 +3,7 @@
     agent ──Journal──► events.py (typed events, fold) ──► store.py (SQLite, one writer per incident)
 
 A crashed run resumes by reading its incident's events back. Day 7 step 3,
-ADR 0008. Standard library and pydantic only.
+ADR 11-29. Standard library and pydantic only.
 """
 
 from wyld3rness.record.events import (

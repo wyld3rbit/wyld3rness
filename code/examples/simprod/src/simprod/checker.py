@@ -20,7 +20,7 @@ FindyFixy's loop container for the loop's own verdict; never in the agent's
 container, which has no route to simprod.
 
 The verdict rules lived here first and moved to the harness unchanged
-(ADR 0008, step 3), so the loop keeps or undoes a fix by the rule the controls were
+(ADR 11-29, step 3), so the loop keeps or undoes a fix by the rule the controls were
 scored on. This module keeps what is simprod's: the metrics format, the
 scraper, and the measurement checks (late sends, scrape gaps). The services'
 image copies this file but never imports it; the host and the loop container do.

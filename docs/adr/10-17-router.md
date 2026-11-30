@@ -1,4 +1,4 @@
-# ADR 0001: Route on a small model first and distrust its confidence
+# ADR 10-17: Route on a small model first and distrust its confidence
 
 Status: accepted. Written 2026-10-29, after the phase closed, from the phase notes, the changelog and the decision log.
 Phase: Day 1. Code at close: commit `853532b`. Run data: the Results section of [lessons/d01.md](../../lessons/d01.md).
@@ -7,7 +7,7 @@ Phase: Day 1. Code at close: commit `853532b`. Run data: the Results section of 
 
 A small model answers first. A large model answers when the small model's confidence is below 0.7. No routing rule goes live on that confidence until it is measured against answer correctness.
 
-![Architecture at the close of Day 1](img/0001-architecture.svg)
+![Architecture at the close of Day 1](img/10-17-router.svg)
 
 ## Diagnosis
 

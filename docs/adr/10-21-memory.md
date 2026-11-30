@@ -1,4 +1,4 @@
-# ADR 0003: Store incident memory in Postgres with pgvector
+# ADR 10-21: Store incident memory in Postgres with pgvector
 
 Status: accepted. Written 2026-10-29, after the phase closed, from the phase notes, the changelog and the decision log.
 Phase: Day 3. Code at close: commit `21b4c4a`. Run data: the Results section of [lessons/d03.md](../../lessons/d03.md).
@@ -7,7 +7,7 @@ Phase: Day 3. Code at close: commit `21b4c4a`. Run data: the Results section of 
 
 Past incidents are stored as 800 embedded chunks in Postgres with pgvector. An ingestion job re-runs safely: an unchanged corpus writes 0 chunks.
 
-![Architecture at the close of Day 3](img/0003-architecture.svg)
+![Architecture at the close of Day 3](img/10-21-memory.svg)
 
 ## Diagnosis
 

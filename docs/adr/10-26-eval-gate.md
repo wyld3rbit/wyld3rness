@@ -1,4 +1,4 @@
-# ADR 0005: Gate releases on measured answer quality
+# ADR 10-26: Gate releases on measured answer quality
 
 Status: accepted. Written 2026-10-29, after the phase closed, from the phase notes, the changelog and the decision log.
 Phase: Day 5. Code at close: commit `1e7f27a`. Run data: the Day 5 entries of [code/CHANGELOG.md](../../CHANGELOG.md), and `record/progress.json`. There is no `notes/day5.md`.
@@ -7,7 +7,7 @@ Phase: Day 5. Code at close: commit `1e7f27a`. Run data: the Day 5 entries of [c
 
 A change that lowers answer quality fails the build. The gate scores 30 golden cases on 5 measures with a judge from a different model family, and compares them with a frozen baseline.
 
-![Architecture at the close of Day 5](img/0005-architecture.svg)
+![Architecture at the close of Day 5](img/10-26-eval-gate.svg)
 
 ## Diagnosis
 
