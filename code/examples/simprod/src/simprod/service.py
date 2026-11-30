@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
+from pathlib import Path
 import re
 import sys
 import threading
@@ -81,6 +82,41 @@ def log(service: str, event: str, **fields: Any) -> None:
     with _log_lock:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
+
+
+class StateFile:
+    """A service's fault state on the container's disk: it outlives a restart, not a recreate.
+
+    The restart action ends the process and Docker starts it again in the same
+    container, so a file there is still present; a fresh container (every storm
+    resets the services) starts without it. That is the line between what a
+    restart can fix (memory: queues, settings changed at run time) and what it
+    cannot (a full disk, an expired credential, a deploy, a slow upstream).
+    Written whole to a temporary file and renamed, so a crash never leaves half
+    a file.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> JSON:
+        """What was saved, or {} when nothing was."""
+        try:
+            loaded = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return loaded if isinstance(loaded, dict) else {}
+
+    def save(self, state: JSON) -> None:
+        """Replace what was saved."""
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state))
+        tmp.replace(self.path)
+
+
+def state_from_env() -> StateFile:
+    """The container's state file: SIMPROD_STATE, by default under /tmp."""
+    return StateFile(Path(os.environ.get("SIMPROD_STATE", "/tmp/simprod-state.json")))
 
 
 # ---- Metrics ------------------------------------------------------------------------
@@ -278,6 +314,10 @@ class Service:
         self.routes = {(r.method, r.path): r for r in [*builtin, *routes]}
         self.metrics.counter("http_requests_total", "Requests served, by route and status")
         self.metrics.histogram("http_request_duration_ms", "Time to serve a request, by route")
+        self.metrics.counter(
+            "http_client_gone_total",
+            "Connections the caller closed before the answer: work done for a caller that gave up",
+        )
 
     def openapi(self) -> JSON:
         """The OpenAPI 3.1 spec, generated from the route table."""
@@ -397,6 +437,14 @@ def _handler_for(service: Service) -> type[BaseHTTPRequestHandler]:
             """Serve a POST through the service's dispatch."""
             self._serve()
 
+        def handle_one_request(self) -> None:
+            """One request; a client that closed its connection is counted, not printed as a traceback."""
+            try:
+                super().handle_one_request()
+            except (BrokenPipeError, ConnectionResetError):
+                service.metrics.inc("http_client_gone_total")
+                self.close_connection = True
+
         def _serve(self) -> None:
             """Read the body, dispatch, write the response; a client that hung up is not an error."""
             length = int(self.headers.get("Content-Length") or 0)
@@ -412,6 +460,7 @@ def _handler_for(service: Service) -> type[BaseHTTPRequestHandler]:
                 self.wfile.write(data)
             except (BrokenPipeError, ConnectionResetError):
                 # The client gave up (a gateway timeout): the work was done for nobody.
+                service.metrics.inc("http_client_gone_total")
                 self.close_connection = True
 
         def log_message(self, format: str, *args: Any) -> None:

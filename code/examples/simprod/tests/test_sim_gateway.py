@@ -115,9 +115,19 @@ def test_token_bucket_and_retry_budget() -> None:
 
 
 def test_the_actions_are_routes_marked_as_actions() -> None:
-    s = build(gateway([])[0], exit=lambda code: None)
+    s, admin = build(gateway([])[0], exit=lambda code: None)
     actions = {path for (method, path), r in s.routes.items() if r.action}
-    assert actions == {"/actions/backoff", "/actions/rate-cap", "/actions/restart"}
+    assert actions == {
+        "/actions/backoff",
+        "/actions/rate-cap",
+        "/actions/restart",
+        "/actions/rollback",
+        "/actions/rollforward",
+        "/actions/notify-async",
+        "/actions/rotate-credential",
+        "/actions/pool-size",
+    }
+    assert not any(r.action for r in admin.routes.values())
 
 
 def test_booleans_infinity_and_odd_keys_are_refused() -> None:
@@ -153,3 +163,128 @@ def test_a_capped_key_still_shows_in_top_keys() -> None:
         pay(gw, "acct-hot")
     now[0] = 1.0
     assert gw.top.top()[0][0] == "acct-hot"
+
+
+def test_a_bad_config_push_is_logged_and_rolled_back_and_forward() -> None:
+    gw, _, _ = gateway([])
+    gw.wall = lambda: 1000.0
+    assert gw.set_fault(Request({"kind": "config_push", "deploy_id": "d-1", "timeout_ms": 3}, {})).status == 200
+    assert gw.policy.timeout_s == 0.003
+    log = gw.deploy_log(Request({}, {})).body["deploys"]
+    assert log == [
+        {"id": "d-1", "at": 1000.0, "setting": "ledger_timeout_ms", "value": 3, "previous": 500.0, "rolled_back": False}
+    ]
+    assert gw.rollback(Request({"deploy_id": "d-1"}, {})).status == 200 and gw.policy.timeout_s == 0.5
+    assert gw.rollback(Request({"deploy_id": "d-1"}, {})).status == 409
+    assert gw.rollforward(Request({"deploy_id": "d-1"}, {})).status == 200 and gw.policy.timeout_s == 0.003
+    assert gw.rollback(Request({"deploy_id": "nope"}, {})).status == 404
+
+
+def test_a_leaked_pool_refuses_payments_until_it_is_raised() -> None:
+    gw, fake, _ = gateway([])
+    gw.pool.resize(2)
+    gw.set_fault(Request({"kind": "leak", "connections": 2}, {}))
+    gw.policy.timeout_s = 0.0  # no waiting: a free connection or none
+    resp = pay(gw)
+    assert resp.status == 503 and fake.calls == 0
+    assert gw.metrics.value("gateway_payments_total", {"outcome": "nopool"}) == 1
+    assert gw.set_pool_size(Request({"size": 4}, {})).body == {"size": 4, "was": 2}
+    assert pay(gw).status == 200 and gw.pool.in_use == 2  # the leak stays; the payment's connection came back
+
+
+def test_a_refused_credential_is_not_retried_and_a_new_one_fixes_it() -> None:
+    gw, fake, _ = gateway([401])
+    assert pay(gw).status == 401 and fake.calls == 1
+    assert gw.metrics.value("gateway_payments_total", {"outcome": "refused"}) == 1
+
+    def issuing(method, path, body, timeout_s):
+        return (200, {"credential": "gen-2"}) if path == "/credentials" else (200, {"shard": 0})
+
+    gw.ledger = issuing
+    assert gw.rotate_credential(Request({"credential": None}, {})).body == {"credential": "gen-2", "was": "gen-1"}
+    assert gw.rotate_credential(Request({"credential": "gen-1"}, {})).body == {"credential": "gen-1", "was": "gen-2"}
+    assert gw.rotate_credential(Request({}, {})).status == 400
+
+
+def test_every_write_carries_the_credential_in_force() -> None:
+    seen = []
+
+    def ledger(method, path, body, timeout_s):
+        seen.append(body["credential"])
+        return 200, {"shard": 0}
+
+    gw = Gateway(ledger, notify_ok, Policy(0.5, 3, credential="gen-7"), Metrics())
+    pay(gw)
+    assert seen == ["gen-7"]
+
+
+def test_queued_notifications_do_not_make_the_customer_wait() -> None:
+    import threading
+
+    release = threading.Event()
+    sent = []
+
+    def slow_notify(method, path, body, timeout_s):
+        release.wait(5)
+        sent.append(body["id"])
+        return 200, {}
+
+    gw = Gateway(lambda *a: (200, {"shard": 0}), slow_notify, Policy(0.5, 3), Metrics())
+    gw.set_notify_async(Request({"enabled": True}, {}))
+    assert pay(gw).status == 200 and sent == []  # answered before the notification went out
+    release.set()
+    for _ in range(100):
+        if sent:
+            break
+        threading.Event().wait(0.01)
+    assert len(sent) == 1
+
+
+def test_in_line_notifications_wait_up_to_the_deployed_timeout() -> None:
+    waited = []
+
+    def notify(method, path, body, timeout_s):
+        waited.append(timeout_s)
+        return 200, {}
+
+    gw = Gateway(lambda *a: (200, {"shard": 0}), notify, Policy(0.5, 3, notify_timeout_s=5.0), Metrics())
+    pay(gw)
+    assert waited == [5.0]
+
+
+def test_the_new_actions_refuse_bad_input() -> None:
+    gw, _, _ = gateway([])
+    assert gw.set_pool_size(Request({"size": 0}, {})).status == 400
+    assert gw.set_pool_size(Request({"size": True}, {})).status == 400
+    assert gw.set_notify_async(Request({"enabled": "yes"}, {})).status == 400
+    assert gw.set_fault(Request({"kind": "config_push", "deploy_id": "d-1", "timeout_ms": 0}, {})).status == 400
+    assert gw.set_fault(Request({"kind": "leak", "connections": -1}, {})).status == 400
+    assert gw.set_fault(Request({"kind": "nope"}, {})).status == 400
+
+
+def test_a_full_shard_is_not_retried_and_counted_as_full() -> None:
+    gw, fake, _ = gateway([507])
+    assert pay(gw).status == 507 and fake.calls == 1
+    assert gw.metrics.value("gateway_payments_total", {"outcome": "full"}) == 1
+
+
+def test_a_restart_keeps_the_deploy_log_its_timeout_and_the_leak(tmp_path) -> None:
+    from simprod.service import StateFile
+
+    state = StateFile(tmp_path / "state.json")
+    gw = Gateway(lambda *a: (200, {}), notify_ok, Policy(0.5, 3), Metrics(), pool_size=8, state=state)
+    gw.set_fault(Request({"kind": "config_push", "deploy_id": "d-1", "timeout_ms": 3}, {}))
+    gw.set_fault(Request({"kind": "leak", "connections": 6}, {}))
+    gw.set_pool_size(Request({"size": 32}, {}))
+    again = Gateway(lambda *a: (200, {}), notify_ok, Policy(0.5, 3), Metrics(), pool_size=8, state=state)
+    assert again.policy.timeout_s == 0.003 and again.pool.leaked == 6 and [d.id for d in again.deploys] == ["d-1"]
+    assert again.pool.size == 8  # what an action changed in memory returns to the deployed value
+    again.rollback(Request({"deploy_id": "d-1"}, {}))
+    third = Gateway(lambda *a: (200, {}), notify_ok, Policy(0.5, 3), Metrics(), state=state)
+    assert third.policy.timeout_s == 0.5 and third.deploys[0].rolled_back
+
+
+def test_no_worker_thread_until_a_notification_is_queued() -> None:
+    gw, _, _ = gateway([])
+    pay(gw)
+    assert gw.worker is None

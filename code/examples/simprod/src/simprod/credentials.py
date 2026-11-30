@@ -43,7 +43,17 @@ HEADER = "X-Action-Token"
 MAX_TTL_S = 120  # a token valid for longer than this is refused, whatever its signature says
 KEY = "actions"
 # The service's own path for each action, and the action's name in the credential.
-ACTION_NAMES = {"/actions/backoff": "backoff", "/actions/rate-cap": "rate_cap", "/actions/restart": "restart"}
+ACTION_NAMES = {
+    "/actions/backoff": "backoff",
+    "/actions/rate-cap": "rate_cap",
+    "/actions/restart": "restart",
+    "/actions/rollback": "rollback",
+    "/actions/rollforward": "rollforward",
+    "/actions/notify-async": "notify_async",
+    "/actions/rotate-credential": "rotate_credential",
+    "/actions/pool-size": "pool_size",
+    "/actions/disk-quota": "disk_quota",
+}
 
 JSON = dict[str, Any]
 Verify = Callable[[bytes, str], bool]  # (signed bytes, signature) -> genuine?

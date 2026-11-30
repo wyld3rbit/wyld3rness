@@ -1,0 +1,117 @@
+# Day 7, step 1: incidents recorded from simprod (ADR 0008). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 7, step 1: a seeded fault becomes one recorded incident. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "simprod (sealed: the agent never sees the fault)"
+x = 20
+y = 20
+w = 520
+h = 170
+
+[[zone]]
+label = "harness"
+kind = "harness"
+x = 580
+y = 20
+w = 520
+h = 170
+
+[[box]]
+id = "fault"
+name = "Seeded fault"
+sub = "8 kinds: the cause"
+icon = "Question"
+x = 50
+y = 70
+status = "planned"
+
+[[box]]
+id = "services"
+name = "3 services"
+sub = "customers paying"
+icon = "Gateway"
+x = 340
+y = 70
+status = "built"
+
+[[box]]
+id = "alert"
+name = "Alert"
+sub = "on customer failures"
+icon = "Investigate"
+x = 610
+y = 70
+status = "planned"
+
+[[box]]
+id = "severity"
+name = "Severity rule"
+sub = "share that failed"
+icon = "Policy"
+x = 900
+y = 70
+status = "planned"
+
+[[box]]
+id = "fix"
+name = "Correct fix"
+sub = "applied, then its undo"
+icon = "Deploy tool"
+x = 50
+y = 280
+status = "planned"
+
+[[box]]
+id = "recorder"
+name = "Recorder"
+sub = "one incident per run"
+icon = "Tracing"
+x = 480
+y = 280
+status = "planned"
+
+[[box]]
+id = "file"
+name = "Incident file"
+sub = "about 100, versioned"
+icon = "Triage record"
+x = 900
+y = 280
+status = "planned"
+
+[[edge]]
+from = "fault"
+to = "services"
+label = "breaks"
+status = "planned"
+
+[[edge]]
+from = "services"
+to = "alert"
+label = "ok / failed"
+status = "planned"
+
+[[edge]]
+from = "alert"
+to = "severity"
+label = "incident window"
+status = "planned"
+
+[[edge]]
+from = "fix"
+to = "services"
+label = "recovers"
+status = "planned"
+
+[[edge]]
+from = "severity"
+to = "recorder"
+status = "planned"
+
+[[edge]]
+from = "recorder"
+to = "file"
+status = "planned"

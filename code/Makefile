@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -53,7 +53,7 @@ down:
 # 127.0.0.1:8100 (docs/simprod.md). sim-down stops it; `make down` too.
 sim-up:
 	$(RUN) simprod-vault init
-	docker compose -f $(SIM_COMPOSE) up -d --build --wait
+	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes
 	$(RUN) simprod-vault setup
 
 sim-down:
@@ -69,10 +69,16 @@ load-test:
 # (nobody, the scripted fix, a wrong fix undone) against their bars.
 # Need sim-up. Results in examples/simprod/results/.
 controls-pilot:
-	$(RUN) simprod-controls pilot
+	$(RUN) simprod-controls pilot $(if $(PARTIAL),--partial)
 
 controls:
 	$(RUN) simprod-controls run
+
+# record-incidents: one incident per seeded storm, every label computed by code
+# (docs/simprod.md). About 3 minutes a storm; N=100 by default. Needs the pilot's WAIT and HOLD.
+# PARTIAL=1 (on both targets) runs the partial draws instead: 13 storms that land under a tenth failed (SEV3).
+record-incidents:
+	$(RUN) simprod-record $(if $(PARTIAL),--partial) $(if $(N),--n $(N))
 
 audit:
 	uv export --frozen --all-packages --format requirements-txt --no-emit-workspace -o .audit-req.txt > /dev/null

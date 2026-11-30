@@ -1,7 +1,8 @@
 """The controls: before any agent runs, prove that the storms are real and the checker is fair.
 
-    make controls-pilot     a few storms, nobody and the scripted fix, long windows ──► WAIT and HOLD
-    make controls           21 storms x 3 arms, with WAIT and HOLD fixed           ──► the bars below
+    make controls-pilot     2 storms of each kind, nobody and the scripted fix,
+                            long windows                                           ──► WAIT and HOLD
+    make controls           3 storms of each kind x 3 arms, WAIT and HOLD fixed    ──► the bars below
 
 One storm under one arm:
 
@@ -9,11 +10,11 @@ One storm under one arm:
         ──► inject the fault (chaos, sealed) ──► DETECT_S later, the arm acts
         ──► wait WAIT ──► verify ──► hold HOLD ──► clear, verdict
 
-nobody    acts with nothing. Bar: 21 of 21 not recovered (the storm lasts by itself).
+nobody    acts with nothing. Bar: every storm not recovered (it lasts by itself).
 scripted  acts with the storm's fix, a set of actions chosen from the seed (an
-          oracle). Bar: 21 of 21 recovered and held.
+          oracle). Bar: every storm recovered and held.
 wrong     acts with the storm's wrong fix (faults.py), undone if not verified
-          after WAIT. Bar: 21 of 21 not verified, undone, and the gateway back
+          after WAIT. Bar: every storm not verified, undone, and the gateway back
           to its starting settings.
 
 Every arm also needs every action and undo it sent answered 200: a refused
@@ -21,7 +22,7 @@ action would make a "fix" or an "undo" that never happened look like a result.
 And a run counts only if it can be judged (`invalid`): the customer stream
 measured whole and the load really offered. A run that cannot is run once
 more, both tries kept; if the second cannot be judged either, it is a miss.
-The storms cycle through the three kinds, so 21 is 7 of each.
+The storms cycle through the kinds (faults.py), the same number of each.
 
 If nobody's storms end by themselves, a later "fix" would be credited for what
 time did. If the scripted fix fails, the environment cannot be won and any
@@ -57,7 +58,7 @@ import urllib.request
 from simprod import loadtest, vault
 from simprod.checker import Scraper, late_share, max_gap
 from simprod.credentials import HEADER
-from simprod.faults import FAULTS_VERSION, Storm, storms
+from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
 from wyld3rness.loop.verdict import (
     Second,
     customer_minutes,
@@ -73,15 +74,13 @@ JSON = dict[str, Any]
 RATE = 200  # R, set by research log entry 007 (C = 800/s, R = C / 4); the compose defaults match (tests check)
 WARM_S = 20
 DETECT_S = 15
-PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 9, 90  # 3 of each kind
-# 7 of each kind. Seed 7 ran under entry 008's rules (entry 010); 11 is fresh for entry 011,
-# so the amended rules are not judged on the storms that prompted them.
-CONTROLS_SEED, CONTROLS_STORMS = 11, 21
-# From the pilot (entry 008, re-run after entry 009 on 2026-11-25), recomputed from its saved
-# series under the 5 s judging window of entry 011, written before the controls run.
-# Slowest scripted recovery 12.6 s, so WAIT = 2 x 12.6 rounded up to 5; no good second
-# under nobody, so HOLD is its 30 s floor. None: `make controls` refuses.
-WAIT_S: int | None = 30
+PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 2 * len(KINDS), 90  # 2 of each kind
+CONTROLS_SEED, CONTROLS_STORMS = 11, 3 * len(KINDS)  # 3 of each kind
+# Set from the pilot before the controls run, as twice the slowest scripted
+# recovery and twice the longest good stretch nobody fixed (see the docstring).
+# The pilot of fault version 3 (8 kinds, 16 storms): scripted recovery 4.9 to
+# 9.9 s after acting, no good second under nobody. Version 2's gave WAIT 30 and HOLD 30.
+WAIT_S: int | None = 20
 HOLD_S: int | None = 30
 MAX_GAP_S = 2.5  # longest allowed time between two scrapes after the fault: one fast-failing scrape at most
 # Every compose setting the storm arithmetic rests on (faults.py), pinned so a value
@@ -99,7 +98,7 @@ def storm_env(storm: Storm, rate: int) -> dict[str, str]:
     return {
         **loadtest.PINNED,
         **STORM_FIXED,
-        "GATEWAY_BACKOFF": "1" if storm.gateway_backoff else "0",
+        **storm.gateway_env,
         **loadtest.soak_ledger(rate),
         "CUSTOMER_RATE": str(rate),
         "CUSTOMER_SEED": str(storm.seed),
@@ -115,6 +114,7 @@ def reset(storm: Storm, rate: int) -> None:
         "-d",
         "--wait",
         "--force-recreate",
+        "--renew-anon-volumes",  # a fresh fault-state volume too: no fault carried over (service.py StateFile)
         "ledger",
         "notifications",
         "gateway",
@@ -422,7 +422,7 @@ def line(r: JSON) -> str:
     s = r["storm"]
     acts = ", ".join(f"{a['path'].rsplit('/', 1)[-1]}={a['status']}" for a in r["actions"] + r["undos"]) or "-"
     return (
-        f"{s['id']:<8} {s['kind']:<11} {r['arm']:<8} warm {'ok' if r['warm_ok'] else 'BAD'}  "
+        f"{s['id']:<8} {s['kind']:<19} {r['arm']:<8} warm {'ok' if r['warm_ok'] else 'BAD'}  "
         f"verified {r['verified']!s:<5} recovered {r['recovered']!s:<5} at {r['recovered_at']}  "
         f"minutes {r['customer_minutes']:<6} actions {acts}"
         + (f"  restored {r['restored']}" if "restored" in r else "")
@@ -430,17 +430,23 @@ def line(r: JSON) -> str:
     )
 
 
-def pilot() -> int:
-    """Pilot storms, nobody and scripted, with a long window; prints and saves WAIT and HOLD."""
+def pilot(partial: bool = False) -> int:
+    """Pilot storms, nobody and scripted, with a long window; prints and saves WAIT and HOLD.
+
+    `partial` pilots the partial draws instead, two of each kind in PARTIAL_KINDS:
+    the windows must hold for them too before partial incidents are recorded.
+    """
+    kinds = PARTIAL_KINDS if partial else KINDS
     report: JSON = {
         "started_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "rate": RATE,
         "seed": PILOT_SEED,
+        "partial": partial,
         "conditions": loadtest.conditions(),
         "runs": [],
     }
-    out = results_path("pilot")
-    for storm in storms(PILOT_STORMS, RATE, PILOT_SEED):
+    out = results_path("pilot-partial" if partial else "pilot")
+    for storm in storms(2 * len(kinds), RATE, PILOT_SEED, kinds, partial):
         for arm in ("nobody", "scripted"):
             r = run_storm(storm, arm, RATE, wait_s=PILOT_OBSERVE_S - 10, hold_s=10)
             report["runs"].append(r)
@@ -482,7 +488,7 @@ def bars(runs: list[JSON]) -> JSON:
 
 
 def controls() -> int:
-    """21 storms x 3 arms with the pilot's WAIT and HOLD; prints and saves the bars."""
+    """CONTROLS_STORMS storms x 3 arms with the pilot's WAIT and HOLD; prints and saves the bars."""
     if WAIT_S is None or HOLD_S is None:
         print("WAIT_S and HOLD_S are not set: run `make controls-pilot` and record them first", file=sys.stderr)
         return 2
@@ -521,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     """`pilot` or `run`."""
     parser = argparse.ArgumentParser(prog="simprod-controls", description=__doc__.splitlines()[0])
     parser.add_argument("cmd", choices=["pilot", "run"])
+    parser.add_argument("--partial", action="store_true", help="pilot the partial draws (faults.py)")
     args = parser.parse_args(argv)
     if args.cmd == "run" and (WAIT_S is None or HOLD_S is None):
         return controls()  # refuses with its message before anything is started or restored
@@ -530,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"the vault is not ready ({exc}): run `make sim-up`", file=sys.stderr)
         return 2
     try:
-        return pilot() if args.cmd == "pilot" else controls()
+        return pilot(args.partial) if args.cmd == "pilot" else controls()
     finally:
         try:
             loadtest.compose("--profile", "storm", "stop", "customers")  # no load left running afterwards

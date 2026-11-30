@@ -1,8 +1,10 @@
-"""The loop's building blocks: what an agent's action is, how it is signed, and how recovery is judged.
+"""The loop's building blocks: what an agent's action is, how it is signed, and how an incident is judged.
 
 Modules, from the bottom of the dependency graph up:
     verdict.py     the good-second rule: verified, recovered and held, judged from
                    the user stream only. Standard library only.
+    impact.py      when an incident starts (the alert) and how severe it was, from
+                   the same stream, by rules written down before any run.
     env.py         Action, Applied and the Environment port an app implements for
                    the system it operates.
     credential.py  a one-time pass for exactly one action, signed by a vault the
