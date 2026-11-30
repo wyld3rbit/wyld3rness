@@ -620,3 +620,20 @@ def test_a_run_started_in_a_terminal_shows_through_the_drivers_events_file(tmp_p
     shown = [(e.kind, e.data.get("storm") or e.data.get("phase")) for e in r._events]
     assert shown == [("storm_started", "s37-00"), ("storm_phase", "fault")]
     assert r._events[0].data["fault"] == "disk_full" and r._events[0].data["arm"] == "nobody"
+
+
+def test_a_new_run_in_a_file_that_kept_its_inode_is_read_from_the_start(tmp_path: Path) -> None:
+    """Linux can give a new events file the inode of the deleted one; the first bytes tell the runs apart."""
+    events = tmp_path / "live-events.jsonl"
+    events.write_text('{"event": "storm_started", "storm": "old", "kind": "x"}\n')
+    r = room(tmp_path, events_file=events)
+    t = threading.Thread(target=r._events_file_loop, daemon=True)
+    t.start()
+    time.sleep(0.3)
+    with events.open("w") as f:  # same inode, new content longer than the old offset
+        f.write('{"event": "storm_started", "wall": 1, "storm": "s37-00", "kind": "disk_full", "arm": "nobody"}\n')
+        f.write('{"event": "storm_phase", "wall": 2, "phase": "fault", "at": 20}\n')
+    time.sleep(1.2)
+    r.close()
+    shown = [(e.kind, e.data.get("storm") or e.data.get("phase")) for e in r._events]
+    assert shown == [("storm_started", "s37-00"), ("storm_phase", "fault")]
