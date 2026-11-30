@@ -13,7 +13,7 @@ Why try 1 is the gate's prompt
     The eval gate grades the diagnosis on recorded incidents with exactly this
     case and prompt (findyfixy/gather.py `replayed_case`). Adding the history
     only after a failed try keeps the first decision the one the gate
-    measured; what a retry gains is measured live (ADR 0008, step 5).
+    measured; what a retry gains is measured live (ADR 11-29, step 5).
 
 Why the history says what the system did, not what the model thought
     A retry is told the actions, the verdict measured on customers, and the

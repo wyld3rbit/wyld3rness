@@ -43,7 +43,7 @@ from wyld3rness.loop.run import DEADLINE_S, DECIDED_BY, Decider, Fallthrough, Lo
 from wyld3rness.record import Journal, SQLiteStore
 from wyld3rness.trace.prices import parse_prices
 
-BUDGET_USD = 0.005  # per incident, at the reference prices (ADR 0008): about twice 12 worst-case small-model calls
+BUDGET_USD = 0.005  # per incident, at the reference prices (ADR 11-29): about twice 12 worst-case small-model calls
 
 
 def _print_event(event: Any) -> None:

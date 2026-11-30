@@ -36,7 +36,7 @@ Counters are cumulative since each service started (every storm starts on
 fresh containers): a rate would need two scrapes, and every recorded incident
 has one. Step 4 gathers live signals in the same form (findyfixy/gather.py)
 and leaves rates out: on these snapshots a nearest neighbour already tells the
-kinds apart in 99 of 100 (ADR 0008, step 4).
+kinds apart in 99 of 100 (ADR 11-29, step 4).
 """
 
 from __future__ import annotations

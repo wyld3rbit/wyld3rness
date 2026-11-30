@@ -6,7 +6,7 @@
          ──now(), wait(s)─────────────────► the incident's clock
 
 An app implements this for the system it operates. FindyFixy implements it
-over simprod in Day 7 step 5 (ADR 0008); the first build of Day 7, archived at
+over simprod in Day 7 step 5 (ADR 11-29); the first build of Day 7, archived at
 the tag `archive/part-07`, had one. The harness never imports it.
 
 Why the undo comes back from `apply` and is not looked up later: the right

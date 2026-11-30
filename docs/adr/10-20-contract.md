@@ -1,4 +1,4 @@
-# ADR 0002: Validate every model output and every tool argument
+# ADR 10-20: Validate every model output and every tool argument
 
 Status: accepted. Written 2026-10-29, after the phase closed, from the phase notes, the changelog and the decision log.
 Phase: Day 2. Code at close: commit `5262b5b`. Run data: the Results section of [lessons/d02.md](../../lessons/d02.md).
@@ -7,7 +7,7 @@ Phase: Day 2. Code at close: commit `5262b5b`. Run data: the Results section of 
 
 Model output is a typed Triage record. An invalid reply gets one retry that carries the validation error. Tool arguments are validated inside the tool as well as at the wrapper. MCP was measured against a direct call before it carried a tool.
 
-![Architecture at the close of Day 2](img/0002-architecture.svg)
+![Architecture at the close of Day 2](img/10-20-contract.svg)
 
 ## Diagnosis
 

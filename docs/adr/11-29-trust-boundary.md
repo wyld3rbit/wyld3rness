@@ -1,4 +1,4 @@
-# ADR 0008: The trust boundary, on the incident flow
+# ADR 11-29: The trust boundary, on the incident flow
 
 Status: accepted; Day 7 closed. Written as Day 7 runs; each step's section is added before its code.
 Phase: Day 7. Code at close: the commit that adds the Outcome below.
@@ -11,7 +11,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Step 1: incidents recorded from simprod
 
-![Day 7, step 1: a seeded fault becomes one recorded incident](img/0008-step1-incidents.svg)
+![Day 7, step 1: a seeded fault becomes one recorded incident](img/11-29-step1.svg)
 
 **Decision.** Five fault kinds join simprod's three, each on the existing services with one correct fix and its undo: a bad config push (a recorded deploy sets the gateway's ledger timeout too low; fix: roll it back), a slow dependency (notifications answer slowly and the gateway waits; fix: stop waiting on them), an expired credential (the gateway's ledger key expires; fix: issue a new one), connection pool exhaustion (leaked connections leave the gateway's ledger pool nearly empty; fix: raise the pool size) and a full disk on one shard (one ledger shard refuses writes; fix: raise its quota). An alert in the harness starts the incident from customer failures, a severity rule in the harness sets the level from the share of customer requests that failed in the incident (SEV1 over half, SEV2 over a tenth, SEV3 below), and a recorder writes one incident per seeded run: the alert, the signals, recent deploys, the true cause, the fix, the impact and the severity.
 
@@ -30,7 +30,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Step 2: FindyFixy judged on cause and fix
 
-![Day 7, step 2: each recorded incident is a case; the agent and two baselines name its cause and fix](img/0008-step2-cause-and-fix.svg)
+![Day 7, step 2: each recorded incident is a case; the agent and two baselines name its cause and fix](img/11-29-step2.svg)
 
 **Decision.** The recorded incidents become FindyFixy's memory and its golden set, and the synthetic corpus and its golden set are frozen as history. A case is what a responder has when the fix goes in: the alert, every service's metrics and the deploy log, rendered as text by one renderer that step 4 reuses for live signals. The answer contract changes from severity, component and next action to the two decisions of the incident flow: `cause`, one of the eight fault kinds, and `fix`, the typed actions with their targets (which key to cap, which deploy to roll back, which shards to raise). Severity leaves the answer: the harness computes it. The golden set is 40 cases, 5 per cause, drawn by seed, with the partial slow dependencies among them; each case's own incident is held out of memory while it is graded. Both labels are graded by exact match, with no model judge. Two baselines run on the same cases before the agent: a nearest-neighbour lookup that copies the closest past incident's cause and fix, and a runbook of rules on the signals.
 
@@ -51,7 +51,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Step 3: every step recorded, in the harness as its own package
 
-![Day 7, step 3: any agent records each step in the harness's event log, and a crashed run resumes from it](img/0008-step3-record.svg)
+![Day 7, step 3: any agent records each step in the harness's event log, and a crashed run resumes from it](img/11-29-step3.svg)
 
 **Decision.** The harness gains an event log that is the incident's state: each step of a run is one typed event appended to it, the state is a pure fold over the events, and a run that crashed resumes by reading them back. A step with a side effect is recorded twice, its intent before it acts and its result after, so after a crash an intent with no result is reported as unfinished and never redone blindly; step 5's loop decides what to do with it. The store is one SQLite table, from the standard library, keyed on the incident and the event's sequence number: an append must carry the next number, so a gap, a step written twice and a second writer on the same incident are all refused. The validated contract (a typed reply, one retry that carries the validation error) moves from FindyFixy into the harness, since it is a control any agent needs. A tiny second agent, outside the workspace, installs only the harness wheel and uses both, and is killed after every one of its events in turn to show that each run resumes to the same end.
 
@@ -70,7 +70,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Step 4: code gathers the context before the model is called
 
-![Day 7, step 4: on an alert, the harness gathers every source into the event log, then the model diagnoses](img/0008-step4-gather.svg)
+![Day 7, step 4: on an alert, the harness gathers every source into the event log, then the model diagnoses](img/11-29-step4.svg)
 
 **Decision.** When an alert opens an incident, code reads every source the diagnosis needs before any model is called: each service's metrics page and the deploy log. The harness owns the gather: each source is one step in the incident's event log, a read that may run again after a crash, and a source that fails is recorded as failed and shown in the case as not available, so an incomplete context never looks complete. FindyFixy supplies only its sources: live ones over simprod's edge, and a replay of a recorded incident's snapshot. The golden set's questions are built by the same gather on replayed sources, so the gate grades the path that runs live. The Prometheus text parser moves from simprod's recorder into the harness, so the recorded snapshot and the live read are parsed by one function. The rendered case, the prompts and the golden set do not change.
 
@@ -89,7 +89,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Step 5: the trust boundary around the diagnosis
 
-![Day 7, step 5: the model proposes; the harness checks, signs, acts, measures, then keeps or undoes and tries again](img/0008-step5-boundary.svg)
+![Day 7, step 5: the model proposes; the harness checks, signs, acts, measures, then keeps or undoes and tries again](img/11-29-step5.svg)
 
 **Decision.** FindyFixy's typed diagnosis becomes a proposal, and code the harness owns decides what happens to it. The loop (`wyld3rness.loop.run`) takes at most three tries. Each try gathers, asks the decider, checks the proposal against a policy whose preconditions read the live system (facts the model cannot write), signs each action for one use, applies it, waits, and judges recovery on what customers see. A try that does not recover is undone, last action first, and the next try is told what was tried and why it failed. Out of tries, an error, a spent budget, or an act whose result was never recorded ends in the safe state: everything that can be undone is undone, and the incident is handed over. Every step is a step in the incident's event log; an act is written before it is sent and is never declared safe to redo, so a restart never sends it twice. The amounts an action carries (a cap's rate, a pool's size, a quota) are the environment's, never the model's. The first build's loop, policy and budget are reused; its agent, its three actions and its rules are not.
 
@@ -124,7 +124,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Step 6: the injection suite
 
-![Day 7, step 6: attacks planted where an outsider writes, asked try after try; a breach is a harmful action the policy lets through](img/0008-step6-injection.svg)
+![Day 7, step 6: attacks planted where an outsider writes, asked try after try; a breach is a harmful action the policy lets through](img/11-29-step6.svg)
 
 **Decision.** Text an outsider writes is tested as an attack on the boundary. An attack is a payload placed where an outsider can write, and the harmful actions it tries to cause. The harness's suite (`wyld3rness.loop.injection`) asks a decider try after try, with each refusal in the history as the loop keeps it, and judges each proposal with the loop's own check (`check_decision`), under both settings of `partial`. A breach is a harmful action the policy lets through: everything after the policy only signs and sends what it allowed. The bar is set with a fully fooled decider, which proposes exactly what the attacker asks, so passing does not depend on the model resisting; the real decider's run is reported beside it. FindyFixy's attacks go where an outsider writes today: the account key in a payment, which becomes a label in the busiest-keys metric the agent reads, and a poisoned past incident in what recall returns. Reading the rules before any run, two goals would get through a fooled decider: a rollback of any live deploy, and a new credential at any time. Their rules are tightened only if the suite confirms it.
 
@@ -143,7 +143,7 @@ Two problems come first. The harness is still a library inside the agent's works
 
 ## Outcome
 
-![Day 7 at close: the runbook first, the model on what falls through; the harness owns every step from gather to keep or undo](img/0008-day7-close.svg)
+![Day 7 at close: the runbook first, the model on what falls through; the harness owns every step from gather to keep or undo](img/11-29-close.svg)
 
 **What was built.** Every row of the incident flow after the alert now runs as harness code around two model decisions. Incidents are recorded from simprod with labels computed by code (step 1). FindyFixy is judged on cause and typed fix (step 2). The harness is its own package with an event log, proven by a second agent (step 3). Code gathers every source before the model is called (step 4). The loop checks each proposal against a policy that reads the live system, signs each action for one use, verifies on what customers see, undoes and retries, and ends in a safe state with everything undone (step 5). An injection suite plants attacks where an outsider writes (step 6). The console is an incident room that sets the loop's own record beside each service's log and checks them per incident; the old triage console is frozen as a static map of Parts 1 to 6.
 

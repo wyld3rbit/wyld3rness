@@ -1,13 +1,13 @@
-# ADR 0006: The eval gate is a harness component, attested in CI
+# ADR 11-09: The eval gate is a harness component, attested in CI
 
 Status: accepted. Written 2026-11-09, in the commit that closes the rebuilt phase.
-Phase: Day 5, rebuilt. It supersedes the layout in [ADR 0005](0005-gate-releases-on-measured-answer-quality.md), whose policies on the judge, holdout, failures and baseline still hold. Code at close: the commit that adds this record. Run data: the Results section of [lessons/d05.md](../../lessons/d05.md).
+Phase: Day 5, rebuilt. It supersedes the layout in [ADR 10-26](10-26-eval-gate.md), whose policies on the judge, holdout, failures and baseline still hold. Code at close: the commit that adds this record. Run data: the Results section of [lessons/d05.md](../../lessons/d05.md).
 
 ## Decision
 
 The answer-quality gate is a harness component that any app plugs into through one interface. FindyFixy is its first consumer. A full local run that passes writes an attestation, and CI fails any pull request that changes an answer-affecting file without a matching passing attestation.
 
-![Architecture at the close of the rebuilt Day 5](img/0006-architecture.svg)
+![Architecture at the close of the rebuilt Day 5](img/11-09-attestation.svg)
 
 ## Diagnosis
 

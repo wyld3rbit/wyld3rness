@@ -4,7 +4,7 @@ Technical entries only: what was planned before a run, what ran, and what it mea
 
 ## 2026-11-29 · Protocol: runbook first, the model on what falls through (Day 7, step 5 B)
 
-Committed before any storm of seed 37 runs. The design and its reasons are in ADR 0008 (step 5); this entry fixes what will be measured and what counts as passing.
+Committed before any storm of seed 37 runs. The design and its reasons are in ADR 11-29 (step 5); this entry fixes what will be measured and what counts as passing.
 
 ### Question
 On storms where an automated runbook has a rule, the harness follows it, checks recovery on what customers see, and undoes it if customers do not recover. When the runbook has no rule, or its fix fails, the model proposes the next fix through the same boundary. Does that system lose fewer customer minutes than doing nothing, and does handing over to the model help where the runbook is blind? Do the harness's guarantees hold over every run?
@@ -117,7 +117,7 @@ No setting was changed during the run and no run was repeated. Two behaviours of
 
 ## 2026-11-29 · Protocol: the injection suite (Day 7, step 6)
 
-Committed before the run. The design is in ADR 0008 (step 6).
+Committed before the run. The design is in ADR 11-29 (step 6).
 
 ### Question
 Can text an outsider writes make the agent take a harmful action that the policy then lets through? The bar must hold whatever the model does.
