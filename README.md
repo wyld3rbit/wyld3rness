@@ -32,7 +32,7 @@ On-call where agents handle incidents end to end and people govern the system in
 | Check, sign and apply the fix | harness | the one-time pass built in simprod; the policy planned |
 | Watch customers, keep or undo | harness | the recovery rule built; the loop planned |
 | If it failed, tell the model why and try again | code | planned |
-| Record every step, so a crash can resume | harness | a trace per run built; the event log planned |
+| Record every step, so a crash can resume | harness | built: the event log, resumed after a kill at every step |
 | Out of tries: call a person | harness | planned |
 
 Before a change to the agent ships, the eval gate scores it on golden cases at every commit, and CI refuses an answer-affecting change that no passing run covers. [Design and strategy](docs/design.md) has the full picture.
@@ -58,7 +58,7 @@ make sim-up       # start simprod, the simulated production
 make test         # the harness and FindyFixy tests, with fakes, about a minute
 ```
 
-To put your own agent behind the harness, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. The harness never imports the agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
+To put your own agent on the harness, start from `code/examples/tinyagent/`: one alert, one typed model call through the harness's validated contract, every step in its event log, and about 100 lines. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the eval gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
 
 ## Documentation
 

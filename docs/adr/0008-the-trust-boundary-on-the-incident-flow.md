@@ -1,6 +1,6 @@
 # ADR 0008: The trust boundary, on the incident flow
 
-Status: direction accepted; steps 1 and 2 accepted. Written as Day 7 runs; each step's section is added before its code.
+Status: direction accepted; steps 1, 2 and 3 accepted. Written as Day 7 runs; each step's section is added before its code.
 Phase: Day 7. Code at close: not yet.
 
 ## Direction
@@ -48,3 +48,22 @@ Two problems come first. The harness is still a library inside the agent's works
 | Do nothing | no cost | the gate keeps grading severities that were drawn at random |
 
 **What would make it wrong.** The nearest-neighbour baseline may already be near perfect on cause: on the 100 incidents it named the right kind for 99, leaving each out in turn. Then the agent's worth is in the fix targets, which differ in every incident, or nowhere, and the result says that memory does the work and the model adds cost. That result is kept.
+
+## Step 3: every step recorded, in the harness as its own package
+
+![Day 7, step 3: any agent records each step in the harness's event log, and a crashed run resumes from it](img/0008-step3-record.svg)
+
+**Decision.** The harness gains an event log that is the incident's state: each step of a run is one typed event appended to it, the state is a pure fold over the events, and a run that crashed resumes by reading them back. A step with a side effect is recorded twice, its intent before it acts and its result after, so after a crash an intent with no result is reported as unfinished and never redone blindly; step 5's loop decides what to do with it. The store is one SQLite table, from the standard library, keyed on the incident and the event's sequence number: an append must carry the next number, so a gap, a step written twice and a second writer on the same incident are all refused. The validated contract (a typed reply, one retry that carries the validation error) moves from FindyFixy into the harness, since it is a control any agent needs. A tiny second agent, outside the workspace, installs only the harness wheel and uses both, and is killed after every one of its events in turn to show that each run resumes to the same end.
+
+**Blueprint searched.** 12-Factor Agents treats an agent as a stateless reducer over its event thread, with execution state and business state in one place, so a run can be paused, resumed and replayed. The durable-execution engines (Temporal, DBOS, Restate) and the LangGraph checkpointer all persist each step's intent and result and replay on resume; event sourcing names the pattern of state as a fold over an append-only log.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A SQLite table in the harness, behind a store port (chosen) | atomic appends; the uniqueness key refuses a second writer; no new package | one machine; a shared store is a later swap behind the port |
+| A durable-execution engine or the LangGraph checkpointer | replay and retries already written | a server or a framework inside a harness whose install must stay small; the agent is tied to it |
+| An append-only JSON lines file | the simplest file | needs fsync and torn-line repair, and cannot stop two writers |
+| Do nothing | no cost | a crash loses the incident; Day 9's game day has nothing to resume from |
+
+**What would make it wrong.** If the fold of a resumed run ever differs from the uninterrupted run at some kill point, the log is not the state and the loop cannot be built on it. If the second agent needs anything from FindyFixy or its workspace to install, the harness is not its own package. Either result is reported as it falls.

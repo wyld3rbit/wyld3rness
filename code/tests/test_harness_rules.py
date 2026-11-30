@@ -16,8 +16,12 @@ import tomllib
 
 import wyld3rness
 
+# The package as it is imported: the source tree in the workspace, the built
+# wheel under `make harness-install`, so the rules hold for what ships.
 HARNESS = Path(wyld3rness.__file__).resolve().parent
-PYPROJECT = HARNESS.parents[1] / "pyproject.toml"
+# The declared dependencies, from the project file beside this suite (not beside
+# the package, which an installed wheel does not ship).
+PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 # Top-level import names of the harness's declared dependencies. Kept next to
 # pyproject.toml's list by `test_the_allowlist_matches_the_declared_dependencies`.
 THIRD_PARTY = {

@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install
 
 # Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
 #   make up COLIMA_MEMORY=8
@@ -141,8 +141,11 @@ console:
 triage:
 	$(RUN) findyfixy-triage
 
+# The tiny agent's suite (its crash test among them) runs in the wheel's own
+# environment, so `make test` ends with harness-install.
 test:
 	$(RUN) pytest
+	$(MAKE) --no-print-directory harness-install
 
 # lint: Ruff (lint rules and formatting) and mypy (strict on the harness,
 # typed definitions required in FindyFixy). Runs in the pre-commit hook when
@@ -158,6 +161,25 @@ lint:
 # here even if a test missed it.
 test-harness:
 	uv run --isolated --package wyld3rness pytest tests
+
+# harness-install: the harness as its own package. Builds its wheel, installs
+# it with the tiny second agent (examples/tinyagent, outside the workspace) into
+# a fresh environment, offline, with the harness's dependencies and dev tools at the versions uv.lock pins, the
+# wheel and the agent on top with no resolution of their own, then runs the agent's tests (with
+# the crash test that kills it after every event) and the harness's suite
+# there. Nothing from the workspace is on the path: a dependency the wheel
+# forgot, or an import of FindyFixy, fails here. The folder is rebuilt each run.
+HARNESS_INSTALL := .harness-install
+harness-install:
+	rm -rf $(HARNESS_INSTALL)
+	uv build --offline --package wyld3rness --wheel --out-dir $(HARNESS_INSTALL)/dist --quiet
+	UV_PROJECT_ENVIRONMENT=$(abspath $(HARNESS_INSTALL))/venv uv sync --frozen --offline --quiet \
+	  --package wyld3rness --no-install-project
+	uv pip install --offline --quiet --no-deps --python $(HARNESS_INSTALL)/venv/bin/python \
+	  $(HARNESS_INSTALL)/dist/*.whl ./examples/tinyagent
+	@ls $(HARNESS_INSTALL)/dist
+	cd examples/tinyagent && ../../$(HARNESS_INSTALL)/venv/bin/python -I -m pytest -q -p no:cacheprovider tests
+	$(HARNESS_INSTALL)/venv/bin/python -I -m pytest -q -p no:cacheprovider tests
 
 eval-retrieval:
 	$(RUN) findyfixy-eval-retrieval
