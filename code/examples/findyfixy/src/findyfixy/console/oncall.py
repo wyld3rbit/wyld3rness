@@ -73,6 +73,7 @@ TAIL_LINES = 15  # the driver's last plain lines, shown when it ends
 MAX_TEXT = 6_000  # a field longer than this (a whole case) is cut, with its length noted
 CHECK_DELAY_S = 2.5  # after a close, wait for the settings poll to see the last undo before checking
 STOP_GRACE_S = 30.0  # time for the driver's clean-up after an interrupt, before a kill
+HEAD_BYTES = 256  # the first bytes of the driver's events file, compared to tell a new run's file from a longer old one
 DRIVER_ACTIONS = {path: name for name, path in PATHS.items()}  # /gateway/actions/rate-cap -> rate_cap
 _SETTING_PREFIXES = ("gateway_backoff_enabled", "gateway_notify_async", "gateway_pool_size", "gateway_rate_caps")
 
@@ -555,24 +556,36 @@ class Room:
         """
         if self.events_file is None:
             return
-        first = self.events_file.stat() if self.events_file.exists() else None
+        path = self.events_file
+
+        def head_of(n: int = HEAD_BYTES) -> bytes:
+            with path.open("rb") as handle:
+                return handle.read(n)
+
+        first = path.stat() if path.exists() else None
         offset, inode = (first.st_size, first.st_ino) if first else (0, None)
+        head = head_of() if first else b""
 
         def poll() -> None:
-            nonlocal offset, inode
-            if self.driving or self.events_file is None or not self.events_file.exists():
+            nonlocal offset, inode, head
+            if self.driving or not path.exists():
                 return
-            stat = self.events_file.stat()
+            stat = path.stat()
             size = stat.st_size
-            if stat.st_ino != inode or size < offset:  # a new run replaced the file: from the start
+            # A new run replaced the file: read it from the start. The inode alone cannot tell,
+            # because Linux often gives a new file the inode of the one just deleted, and the
+            # size cannot either once the new run has written past the old offset; the first
+            # bytes can, because every run's file opens with its own first event.
+            if stat.st_ino != inode or size < offset or head_of(len(head)) != head:
                 offset, inode = 0, stat.st_ino
             if size == offset:
                 return
-            with self.events_file.open(encoding="utf-8") as handle:
+            with path.open(encoding="utf-8") as handle:
                 handle.seek(offset)
                 chunk = handle.read(size - offset)
             complete = chunk[: chunk.rfind("\n") + 1]  # a line still being written waits for the next poll
             offset += len(complete.encode("utf-8"))
+            head = head_of()
             for line in complete.splitlines():
                 self._driver_line(line)
 
