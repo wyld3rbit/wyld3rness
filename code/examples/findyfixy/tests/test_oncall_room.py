@@ -491,6 +491,14 @@ def test_a_recorded_storm_fills_every_panel_and_matches_the_act_to_the_services_
     assert shown["chart"]  # the lines and marks were drawn
 
 
+def test_the_chart_keeps_to_the_drivers_samples_once_they_arrive() -> None:
+    events = storm_events()
+    room = {"kind": "customers", "t": 9.5, "data": {"at": 41, "ok": 150, "failed": 5, "source": "room"}}
+    events.insert(next(i for i, e in enumerate(events) if e["t"] == 9) + 1, room)
+    shown = run_page(events, ["chartsrc"])
+    assert shown["chartsrc"] == "(the storm driver's own scraper)"
+
+
 def test_an_incidents_checks_are_one_row_however_often_they_come() -> None:
     events = storm_events()
     events.append(dict(events[-2], t=12))  # the same checks again, as when the driver's verdict arrives

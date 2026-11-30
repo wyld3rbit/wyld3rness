@@ -90,7 +90,7 @@ td.changed{color:var(--warn)}
 "use strict";
 /* One handler per event kind the room emits (findyfixy/console/oncall.py OnCallKind). */
 const $ = (id) => document.getElementById(id);
-const S = {checkRows: {}, customers: [], acts: [], records: [], incident: null, opened: null, settings: null, before: {}, phases: {}, storm: null};
+const S = {checkRows: {}, customers: [], acts: [], records: [], incident: null, opened: null, settings: null, before: {}, phases: {}, storm: null, driver: false};
 const WINDOW_S = 240;
 
 function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
@@ -174,12 +174,20 @@ const DESCRIBE = {
     if (d.exit !== 0) row($("loopsteps"), "✗", "the storm driver stopped (exit " + d.exit + ")", (d.tail || []).slice(-4).join(" · "), "bad");
   },
   storm_started: (d, t) => {
-    S.storm = {t: d.wall || t, id: d.storm}; S.phases = {}; S.customers = [];
+    S.storm = {t: d.wall || t, id: d.storm}; S.phases = {}; S.customers = []; S.driver = false;
     const arm = d.arm ? [["arm", d.arm + (d.position ? " (" + d.position + " of " + d.arms + ")" : "")]] : [];
     showStrip([["storm", d.number + " of " + d.of]].concat(arm, [["fault (sealed from the loop):", d.fault], ["incident", d.incident || "none: nobody acts"]])); drawChart();
   },
   storm_phase: (d, t) => { S.phases[d.phase] = d.wall || t; const s = $("strip"); s.append(el("span", "· " + d.phase)); drawChart(); },
-  customers: (d, t) => { S.customers.push({t: d.source === "driver" ? (d.wall || t) : d.at, ok: d.ok, failed: d.failed}); if (S.customers.length > 2000) S.customers.shift(); $("chartsrc").textContent = d.source === "driver" ? "(the storm driver's own scraper)" : "(the room's own scrape)"; drawChart(); },
+  // One series per storm: the storm driver's own samples once they arrive, the room's scrape only while no driver runs.
+  // Mixing the two drew two sources (and two clocks) into one line and flipped the title between them.
+  customers: (d, t) => {
+    const driver = d.source === "driver";
+    if (driver && !S.driver) { S.driver = true; S.customers = []; }
+    if (!driver && S.driver) return;
+    S.customers.push({t: driver ? (d.wall || t) : d.at, ok: d.ok, failed: d.failed}); if (S.customers.length > 2000) S.customers.shift();
+    $("chartsrc").textContent = driver ? "(the storm driver's own scraper)" : "(the room's own scrape)"; drawChart();
+  },
   storm_result: (d) => {
     // The event log's words, never "safe state": that names how the loop stops, not how the system is.
     const outcome = d.ended === "resolved" ? "resolved" : d.ended ? "handed over: not resolved" : d.arm === "nobody" ? "no loop: watched only" : "?";
