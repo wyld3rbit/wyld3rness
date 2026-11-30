@@ -271,16 +271,36 @@ def first_party(root: Path, source_roots: Sequence[str] = (".",)) -> dict[str, P
     return found
 
 
+def _exactly(base: Path, path: Path) -> bool:
+    """True when `path` is a file under `base` whose every name matches the disk exactly, letter case included.
+
+    `is_file` alone answers yes for `Journal.py` when only `journal.py` exists on
+    a case-insensitive disk (macOS by default). The closure would then attest a
+    file that a case-sensitive checkout (Linux CI) does not have, and every
+    verification there fails with "removed". Python's own finder matches case
+    exactly, so this does too.
+    """
+    if not path.is_file():
+        return False
+    here = base
+    for part in path.relative_to(base).parts:
+        if part not in {child.name for child in here.iterdir()}:
+            return False
+        here = here / part
+    return True
+
+
 def module_file(base: Path, name: str) -> Path | None:
     """The file that defines module `name` in the source root `base`, or None.
 
     A package wins over a same-named module, as it does for Python's own
-    finder when both sit in one directory.
+    finder when both sit in one directory. Names match the disk exactly,
+    letter case included (`_exactly`).
     """
     path = base.joinpath(*name.split("."))
-    if (path / "__init__.py").is_file():
+    if _exactly(base, path / "__init__.py"):
         return path / "__init__.py"
-    if path.with_suffix(".py").is_file():
+    if _exactly(base, path.with_suffix(".py")):
         return path.with_suffix(".py")
     return None
 
