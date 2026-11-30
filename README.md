@@ -12,7 +12,7 @@
 
 ![One recorded retry storm replayed in the incident room. The runbook has no rule, and the model proposes backoff plus a rate cap on acct-0977, a customer that was not busy. The policy refuses the cap and lets backoff through, the gateway's own log shows only backoff, and customers recover.](docs/img/demo.gif)
 
-*A retry storm, replayed from a saved run. The model also asked to cap a customer who had done nothing wrong. The policy refused that part, applied only backoff, and customers recovered.*
+*A retry storm, replayed from a saved run under the setting that applies the allowed part of a decision. The model also asked to cap a customer who had done nothing wrong. The policy refused that part, only backoff ran, and customers recovered.*
 
 On-call work that a machine could do still wakes people up. An LLM agent can take some of it, but it will sometimes be wrong with full confidence, and some of the text it reads is written by outsiders. Trying to make the agent never wrong is a losing game. wyld3rness makes being wrong safe and affordable instead. People set the rules and the budget before anything runs, and code decides every step after that.
 
