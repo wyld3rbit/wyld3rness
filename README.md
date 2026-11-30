@@ -34,7 +34,7 @@ On-call where agents handle incidents end to end and people govern the system in
 | Check, sign and apply the fix | harness | built: a policy that reads the live system, a one-time pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
 | If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then the safe state |
-| Record every step, so a crash can resume | harness | built: the event log, resumed after a kill at every step |
+| Record every step, so a crash is safe | harness | built: the event log; a restart after a kill at any step never resends an action, undoes what is in force and hands over |
 | Out of tries: call a person | harness | planned |
 
 Before a change to the agent ships, the eval gate scores it on golden cases at every commit, and CI refuses an answer-affecting change that no passing run covers. [Design and strategy](docs/design.md) has the full picture.
