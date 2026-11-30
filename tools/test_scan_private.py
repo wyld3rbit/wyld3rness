@@ -348,3 +348,11 @@ def test_the_real_pre_push_hook_blocks_a_bad_push_and_allows_a_clean_one(repo, t
     assert "bad.txt:1: local_path" in blocked.stderr
     assert SOMEONE not in blocked.stdout + blocked.stderr
     assert git(remote, "rev-list", "--count", "main").stdout.strip() == published  # nothing arrived
+
+
+def test_only_the_readme_credit_line_may_carry_a_private_term():
+    credit = "made with ❤️ in Seattle by [Zephyrine P](https://example.org/in/zephyrine/)"
+    assert sp.owner_allowed("README.md", credit, "private_term")
+    assert not sp.owner_allowed("README.md", "Zephyrine wrote this", "private_term")
+    assert not sp.owner_allowed("docs/design.md", credit, "private_term")
+    assert not sp.owner_allowed("README.md", credit, "email")

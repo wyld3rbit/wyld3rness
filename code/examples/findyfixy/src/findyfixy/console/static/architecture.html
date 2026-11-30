@@ -3,42 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FindyFixy</title>
+<title>FindyFixy · Parts 1–6: before autonomy</title>
 <!-- The icon is inline, so the browser makes no request for /favicon.ico. A
      magnifier (find) with a check (fix). -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1220'/%3E%3Ccircle cx='27' cy='27' r='13' fill='none' stroke='%235cc8ff' stroke-width='6'/%3E%3Cline x1='37' y1='37' x2='52' y2='52' stroke='%235cc8ff' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M20 27l5 5 9-10' fill='none' stroke='%234ade80' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!--
   What this is
-    One page: the system as a schematic in two lanes, a Run button, and a live
-    event log. The top lane is the harness. The bottom lane is
-    FindyFixy, the app the harness tests. Served by `uv run findyfixy-console`.
-    Opening the file directly shows the diagram but cannot run anything (it
-    needs the server's /run, /eval and /events).
+    A static map of the system as it stood after Part 6, before the loop could
+    act: the harness in the top lane, FindyFixy (the app it tests) below. The
+    console serves it at /parts-1-6, beside the incident room at /. It runs
+    nothing. Its one script shows a box's In, Out and Logic in the panel under
+    the diagram when the box is pointed at, focused or tapped (a browser's own
+    tooltip is slow and, inside an image-role diagram, often not shown at all).
+    The text goes in with textContent only.
 
-  How it works
-    POST /run starts a triage run; POST /eval starts an eval run of the first N
-    golden cases. GET /events streams the run as Server-Sent Events. Each event
-    carries its `source`: "app" (the graph's events, findyfixy/events.py) or
-    "harness" (the runner's events, wyld3rness/eval/events.py). Each event does two
-    things: it is written to the log at once, and it is queued as an animation
-    step. The queue plays steps one after another, so a burst of events (a fast
-    fake run) still reads as a sequence.
+  Frozen
+    The page stays at Part 6. Later architecture pictures are drawn from the
+    spec files in docs/adr/fig by tools/diagram.py, not from this page.
 
   Honest status
-    Every node carries data-status (built or planned) and data-code: the graph
+    Every box carries data-status (built or planned) and data-code: the graph
     node ("graph:small") or the module (a path relative to code/) that
-    implements it, or "none". DESCRIBE, in the script, has one entry per event
-    kind the code can emit. tests/test_page_truth.py fails when a built node
-    names code that does not exist, a planned node names code that does, the
-    graph has a node the page lacks, or an event kind has no entry.
+    implements it, or "none". tests/test_page_truth.py fails when a built box
+    names code that does not exist, a planned box names code that does, or the
+    graph has a node the page lacks.
 
-  Security note
-    Event data includes model output, which is untrusted text. Everything from
-    the stream goes in with textContent, never as markup.
-
-  How to extend (one edit per build day)
-    Flip a node's data-status from "planned" to "built" and point its data-code
-    at the code. Add the phase to tools/adr_snapshot.py.
+  Who reads the schematic
+    tools/adr_snapshot.py and tools/diagram.py read the first svg element below: its
+    lanes, edges (ids e_*), labels, boxes and their icons (class "i"). ADR
+    pictures 0001 to 0007 are frozen by hash, so the boxes keep their markup.
 -->
 <style>
   :root {
@@ -49,62 +42,26 @@
     --text: #dbe6ff;
     --muted: #8da2c8;
     --accent: #5cc8ff;
-    --ok: #4ade80;
-    --bad: #fb7185;
-    --warn: #fbbf24;
     --planned: #7f8fb0;
     --harness: #c084fc;
   }
   * { box-sizing: border-box; }
-  /* Author CSS such as `.field { display: grid }` beats the browser's own
-     `[hidden]` rule. Without this line, hidden controls stay visible. */
-  [hidden] { display: none !important; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   }
+  a { color: var(--accent); }
   header { padding: 12px 16px 0; max-width: 1200px; margin: 0 auto; }
   h1 { font-size: 20px; margin: 0 0 4px; }
-  header p { margin: 0; color: var(--muted); }
+  header p { margin: 0 0 8px; color: var(--muted); }
+  ol.parts { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 2px; font-size: 14px; }
+  ol.parts b { display: inline-block; min-width: 52px; color: var(--accent); }
+  ol.parts .adr { color: var(--muted); }
   /* min-width: 0 lets grid children shrink below their content width. Without
-     it, a long label or a pre block pushes the whole page past a phone screen. */
-  main > *, .controls > * { min-width: 0; }
+     it, the schematic pushes the whole page past a phone screen. */
+  main > * { min-width: 0; }
   main { max-width: 1200px; margin: 0 auto; padding: 10px 16px 24px; display: grid; gap: 12px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-
-  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-  .field { display: grid; gap: 4px; min-width: 0; flex: 0 1 270px; }
-  .field.grow { flex: 1 1 260px; }
-  .actions { display: flex; gap: 8px; align-items: end; }
-  .options { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-top: 10px; }
-  .options input[type=number] { width: 72px; }
-  .stress { display: flex; gap: 8px; align-items: center; font-size: 13px; }
-  .stress select { width: auto; padding: 4px 6px; }
-  .hint { color: var(--muted); font-size: 12px; }
-  .qtext { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
-  @media (min-width: 900px) { .qtext { grid-template-columns: 1fr 1fr; } }
-  #huntstatus:empty, #evalstatus:empty, #msg:empty { display: none; }
-  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text); }
-  .check input { margin-top: 3px; }
-  label { font-size: 12px; color: var(--muted); }
-  select, input[type=text], input[type=number] {
-    background: var(--bg); color: var(--text); border: 1px solid var(--line);
-    border-radius: 6px; padding: 8px; font: inherit; width: 100%;
-  }
-  button {
-    background: var(--accent); color: #04121f; border: 0; border-radius: 6px;
-    padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer;
-  }
-  button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: 13px/1.4 ui-monospace, Menlo, monospace; width: 100%; height: 104px; resize: vertical; }
-  #preview { margin: 0; height: 104px; max-height: none; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--muted); }
-  #huntstatus, #evalstatus { margin-top: 8px; font-size: 14px; }
-  #evalstatus.ok { color: var(--ok); }
-  #evalstatus.bad { color: var(--bad); }
-  #evalstatus.warn { color: var(--warn); }
-  #msg { color: var(--warn); min-height: 1.4em; margin-top: 8px; font-size: 13px; }
 
   /* The schematic keeps a minimum width and scrolls inside its panel on a
      phone, so its labels stay readable and the page itself never scrolls sideways. */
@@ -115,140 +72,47 @@
   .lane-label { fill: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; }
   .lane-label.harness { fill: var(--harness); }
   .edge { fill: none; stroke: var(--line); stroke-width: 2; }
-  .edge.dashed { stroke-dasharray: 5 5; }
-  .edge.faint { opacity: 0; transition: opacity .2s; }
-  .edge.tool { stroke-dasharray: 5 5; stroke: var(--warn); }
-  .node.skipped rect { opacity: .4; }
-  .node.skipped .t, .node.skipped .s { opacity: .5; }
+  .edge.tool { stroke-dasharray: 5 5; stroke: #fbbf24; }
   .edge-label { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+  .node { cursor: pointer; }
+  .node.on rect, .node.on polygon, .node:focus rect, .node:focus polygon { stroke-width: 3; }
+  .node:focus { outline: none; }
+  .what { white-space: pre-line; margin: 0; color: var(--text); }
+  h2 { font-size: 15px; margin: 0 0 6px; }
   .node rect, .node polygon { fill: var(--bg); stroke: var(--accent); stroke-width: 1.5; }
   .node .t { fill: var(--text); font-size: 14px; font-weight: 600; text-anchor: middle; }
   .node .s { fill: var(--muted); font-size: 11px; text-anchor: middle; }
-  .node .badge { fill: var(--muted); font-size: 11px; text-anchor: middle; }
   .node[data-status=planned] rect { stroke: var(--planned); stroke-dasharray: 5 4; }
   .node[data-status=planned] .t { fill: var(--planned); }
   .node[data-status=planned] .s { fill: var(--planned); }
   /* Harness controls. The app's own steps keep the accent colour.
      Only the stroke changes, so a planned control stays dashed. */
   .node[data-layer=harness] rect { stroke: var(--harness); }
-  .node.active rect, .node.active polygon { stroke: #fff; fill: #12304d; }
-  .node.calling rect { animation: pulse 1s ease-in-out infinite; }
-  .node.ok rect, .node.ok polygon { stroke: var(--ok); }
-  .node.bad rect, .node.bad polygon { stroke: var(--bad); }
-  .node.warn rect { stroke: var(--warn); }
-  .node.warn .badge { fill: var(--warn); }
-  .node.ok .badge { fill: var(--ok); }
-  .node.bad .badge { fill: var(--bad); }
-  @keyframes pulse { 50% { fill: #1a3a5e; } }
-  #dot { fill: var(--accent); opacity: 0; }
-  #dot.on { opacity: 1; }
+  .node .i.i.i { fill: none; stroke: #e07a5f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .node[data-status=planned] .i.i.i { stroke: var(--planned); }
 
   .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
   .legend span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid; margin-right: 6px; vertical-align: middle; }
   .l-built::before { border-color: var(--accent); }
   .l-planned::before { border-color: var(--planned); border-top-style: dashed !important; }
   .l-harness::before { border-color: var(--harness); }
-
-  .lower { display: grid; gap: 16px; grid-template-columns: 1fr; }
-  @media (min-width: 900px) { .lower { grid-template-columns: 1.6fr 1fr; } }
-  h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-  #log { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  #log li { border-bottom: 1px solid var(--line); padding: 6px 2px; cursor: pointer; }
-  #log .t { color: var(--muted); display: inline-block; width: 56px; }
-  #log li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  #log a { color: var(--accent); }
-  #log .k { display: inline-block; min-width: 120px; color: var(--accent); }
-  #log .k.bad { color: var(--bad); }
-  #log .k.ok { color: var(--ok); }
-  #log .k.warn { color: var(--warn); }
-  #log .k.h { color: var(--harness); }
-  #log .k.h.bad { color: var(--bad); }
-  #log .k.h.ok { color: var(--ok); }
-  #log .k.h.warn { color: var(--warn); }
-  #log pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; color: var(--muted); display: none; }
-  #log li.open pre { display: block; }
-  #log li:empty { display: none; }
-  #empty { color: var(--muted); font-size: 13px; }
-  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
-  dt { color: var(--muted); }
-  dd { margin: 0; word-break: break-word; }
-  .sev { font-weight: 700; }
-  @media (prefers-reduced-motion: reduce) {
-    .node.calling rect { animation: none; }
-  }
-  .node .i.i.i { fill: none; stroke: #e07a5f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; animation: none; }
-  .node[data-status=planned] .i.i.i { stroke: var(--planned); stroke-dasharray: none; }
 </style>
 </head>
 <body>
 <header>
-  <h1>FindyFixy</h1>
-  <p>Fire a run and watch it move through the system. Top lane: the harness. Bottom lane: FindyFixy. Dashed boxes are not built yet.</p>
+  <h1>Parts 1–6: before autonomy</h1>
+  <p><a href="/">← Incident room</a> · How the system stood after Part 6: it answered questions and was measured and traced, but it could not act. Top lane: the harness. Bottom lane: FindyFixy. Dashed boxes were not built yet. Point at or tap a box to see what it does.</p>
+  <ol class="parts">
+    <li><b>Day 1</b> A small model answers first, and the route sends a low-confidence answer to the large model. <span class="adr">ADR 0001</span></li>
+    <li><b>Day 2</b> Every model reply and every tool argument is validated; the investigate step can look up recent deploys. <span class="adr">ADR 0002</span></li>
+    <li><b>Day 3</b> Past incidents are stored in Postgres with pgvector. <span class="adr">ADR 0003</span></li>
+    <li><b>Day 4</b> Recall finds similar past incidents with hybrid search and a reranker. <span class="adr">ADR 0004</span></li>
+    <li><b>Day 5</b> Releases are gated on measured answer quality; the eval gate became a harness component, attested in CI. <span class="adr">ADR 0005, ADR 0006</span></li>
+    <li><b>Day 6</b> Every run is an OpenTelemetry trace in a self-hosted backend (Langfuse). <span class="adr">ADR 0007</span></li>
+  </ol>
 </header>
 
 <main>
-  <section class="panel" aria-label="Run controls">
-    <div class="controls">
-      <div class="field">
-        <label for="kind">Run</label>
-        <select id="kind">
-          <option value="triage" selected>Triage run (one question)</option>
-          <option value="eval">Eval run (golden cases, scored)</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="mode">Mode</label>
-        <select id="mode">
-          <option value="live" selected>Live (Ollama)</option>
-          <option value="fake">Fake (scripted, no model)</option>
-        </select>
-      </div>
-      <div class="field" id="cases-field" hidden>
-        <label for="cases">Cases, first N of <span id="cases-size">the set</span></label>
-        <input type="number" id="cases" min="1" value="2" title="The gate applies only when every case runs: the baseline is defined on the full set.">
-      </div>
-      <div class="field grow" id="fake-field">
-        <label for="scenario">Scenario</label>
-        <select id="scenario"></select>
-      </div>
-      <div class="field" id="qset-field" hidden>
-        <label for="qset">Question set</label>
-        <select id="qset">
-          <option value="incidents">Realistic incidents</option>
-          <option value="lesson">Lesson questions</option>
-        </select>
-      </div>
-      <div class="field grow" id="question-field" hidden>
-        <label for="question">Question</label>
-        <select id="question"></select>
-      </div>
-      <div class="actions">
-        <button id="run">Run</button>
-        <button id="stop" class="secondary" hidden>Stop</button>
-        <button id="replay" class="secondary" disabled>Replay</button>
-      </div>
-    </div>
-    <div id="live-extra" hidden>
-      <div class="options">
-        <label class="check" title="Run the tool step first: the model may look up recent deploys, and the result goes into the triage prompt. Adds a model call to every run."><input type="checkbox" id="usetools" checked> Tool step</label>
-        <label class="check" title="Both models run for real. Only the route is overridden, so the large model answers."><input type="checkbox" id="force"> Force escalation</label>
-        <label class="stress" title="Make the triage model fail on purpose, with real replies. Pick a setting to see what it does.">Stress
-          <select id="stress"><option value="none">none</option></select></label>
-        <label class="check" title="The small model's first reply is replaced with an illegal one (confidence 75). The retry then runs for real."><input type="checkbox" id="retry"> Force retry</label>
-        <label class="check" title="Repeat real runs until a reply fails validation, up to the max."><input type="checkbox" id="hunt"> Hunt for a bad value, max</label>
-        <input type="number" id="huntmax" min="1" max="50" value="20" aria-label="Maximum runs for the hunt (hard limit 50)" title="Hard limit 50">
-        <span class="hint">hover an option for what it does</span>
-      </div>
-      <div class="qtext">
-        <pre id="preview" aria-label="Question text that will be sent"></pre>
-        <textarea id="custom" rows="4" maxlength="8000" placeholder="Or paste your own report or log lines here (max 8000 characters). Typed text is used instead of the selected question." aria-label="Custom question"></textarea>
-      </div>
-    </div>
-    <div id="huntstatus" role="status" aria-live="polite"></div>
-    <div id="evalstatus" role="status" aria-live="polite"></div>
-    <div id="msg" role="status" aria-live="polite"></div>
-  </section>
-
   <section class="panel" aria-label="Architecture schematic">
     <div class="schematic">
     <svg viewBox="-60 -128 1000 594" role="img" aria-labelledby="svgtitle">
@@ -269,7 +133,6 @@
       <!-- app edges -->
       <path id="e_q_inv" class="edge" d="M120,260 L142,260"/>
       <path id="e_inv_small" class="edge" d="M272,260 L294,260"/>
-      <path id="e_q_small" class="edge dashed faint" d="M65,292 C65,338 330,338 330,292"/>
       <path id="e_small_val" class="edge" d="M424,260 L446,260"/>
       <path id="e_val_route" class="edge" d="M576,260 L598,260"/>
       <path id="e_retry" class="edge" d="M511,292 C511,352 359,352 359,292"/>
@@ -278,12 +141,10 @@
       <path id="e_large_rec" class="edge" d="M723,420 C845,420 845,330 845,292"/>
       <path id="e_q_recall" class="edge tool" d="M65,228 L65,126"/>
       <path id="e_inv_tool" class="edge tool" d="M207,228 L207,126"/>
-      <path id="e_tool_inv" class="edge" d="M207,126 L207,228" style="stroke:none"/>
       <text class="edge-label" x="435" y="366">retry with the error text (once)</text>
       <text class="edge-label" x="749" y="250">confident</text>
       <text class="edge-label" x="745" y="352">low confidence or invalid</text>
       <text class="edge-label" x="71" y="182">similar incidents</text>
-      <text id="l_bypass" class="edge-label" x="198" y="356" style="opacity:0">tool step off</text>
 
       <!-- app nodes: data-code names the graph node or module that implements each box -->
       <g class="node" id="n_q" data-status="built" data-code="graph:__start__">
@@ -359,7 +220,7 @@
 
       <!-- harness nodes: one edit per build day flips data-status to built -->
       <g class="node" id="n_eval" data-status="built" data-layer="harness" data-code="wyld3rness/eval/runner.py">
-        <title>In: An app's golden cases, through one interface (SystemUnderTest: describe, answer, summarise). FindyFixy plugs in with an adapter: 40 incidents recorded from simprod, 5 per cause, each with its true cause and fix.&#10;Out: Scores per metric with confidence intervals, a saved report, and a pass or fail gate.&#10;Logic: The harness package (code/src/wyld3rness/eval) never imports the app. A judge model from a different family scores faithfulness, context recall, action quality and response relevancy; labels are matched exactly, and FindyFixy's cause and fix are graded on that alone, with no judge. The gate fails if a score drops below its frozen floor (baseline mean minus 0.05), regresses outside its 95% interval, or the judge failure rate passes 0.15. Moving it into the harness changed no score: the frozen baseline still reproduces byte for byte.&#10;Watch it: choose Eval run above. Each case goes into the app lane, the answer comes back, and the metrics are scored here. The console is a viewer: it writes no report and no baseline, and it applies the gate only when every golden case ran.</title>
+        <title>In: An app's golden cases, through one interface (SystemUnderTest: describe, answer, summarise). FindyFixy plugs in with an adapter: 40 incidents recorded from simprod, 5 per cause, each with its true cause and fix.&#10;Out: Scores per metric with confidence intervals, a saved report, and a pass or fail gate.&#10;Logic: The harness package (code/src/wyld3rness/eval) never imports the app. A judge model from a different family scores faithfulness, context recall, action quality and response relevancy; labels are matched exactly, and FindyFixy's cause and fix are graded on that alone, with no judge. The gate fails if a score drops below its frozen floor (baseline mean minus 0.05), regresses outside its 95% interval, or the judge failure rate passes 0.15. Moving it into the harness changed no score: the frozen baseline still reproduces byte for byte.&#10;See it run: make eval scores the golden cases and writes a report; make eval-gate runs the full set and applies the gate. Each case goes into the app lane, and its answer comes back to be scored here.</title>
         <rect x="-44" y="-96" width="130" height="80" rx="8"/>
         <circle class="i" transform="translate(-39 -92) scale(.56)" cx="12" cy="12" r="10"/><circle class="i" transform="translate(-39 -92) scale(.56)" cx="12" cy="12" r="6"/><circle class="i" transform="translate(-39 -92) scale(.56)" cx="12" cy="12" r="2"/>
         <text class="t" x="21" y="-74">Eval gate</text>
@@ -375,7 +236,7 @@
         <text class="s" x="189" y="-52">local run, attested</text>
       </g>
       <g class="node" data-status="built" data-layer="harness" data-code="wyld3rness/trace/spans.py">
-        <title>In: An app's run events (FindyFixy: findyfixy/observability/adapter.py), the eval runner's cases and judge calls, and every command.&#10;Out: One OpenTelemetry trace per run, eval case and command, sent to a local Langfuse: a span per step with inputs, outputs and errors, and on model calls the model and its input and output tokens. Eval scores sit on their case's trace. Each model call carries a cost, priced by Langfuse from a committed reference price table (examples/findyfixy/config/prices.toml, make obs-prices). Every trace carries a user, and a hunt's or an eval run's traces share a session.&#10;Logic: Spans follow the OpenTelemetry GenAI conventions, so any OTLP backend reads them. The exporter sends in batches on its own thread: a slow or stopped backend never slows a run, and a full queue drops spans rather than block. Tracing changes no answer and no score: the gate's runs with it on were identical case by case.&#10;Watch it: with Langfuse running (make obs-up), each run in the event log gets a run_traced line with a link to its trace.</title>
+        <title>In: An app's run events (FindyFixy: findyfixy/observability/adapter.py), the eval runner's cases and judge calls, and every command.&#10;Out: One OpenTelemetry trace per run, eval case and command, sent to a local Langfuse: a span per step with inputs, outputs and errors, and on model calls the model and its input and output tokens. Eval scores sit on their case's trace. Each model call carries a cost, priced by Langfuse from a committed reference price table (examples/findyfixy/config/prices.toml, make obs-prices). Every trace carries a user, and an eval run's traces share a session.&#10;Logic: Spans follow the OpenTelemetry GenAI conventions, so any OTLP backend reads them. The exporter sends in batches on its own thread: a slow or stopped backend never slows a run, and a full queue drops spans rather than block. Tracing changes no answer and no score: the gate's runs with it on were identical case by case.&#10;See it: start Langfuse with make obs-up. Every make triage and make eval run is then a trace there, and so is every console request.</title>
         <rect x="292" y="-96" width="130" height="64" rx="8"/>
         <path class="i" transform="translate(297 -92) scale(.56)" d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
         <text class="t" x="357" y="-70">Tracing</text>
@@ -402,8 +263,6 @@
         <text class="t" x="861" y="-70">Human review</text>
         <text class="s" x="861" y="-52">Day 9, approval</text>
       </g>
-
-      <circle id="dot" r="7" cx="0" cy="0"/>
     </svg>
     </div>
     <div class="legend">
@@ -412,773 +271,31 @@
       <span class="l-harness">harness control</span>
     </div>
   </section>
-
-  <div class="lower">
-    <section class="panel" aria-label="Event log">
-      <h2>Event log</h2>
-      <p id="empty">No run yet. Press Run.</p>
-      <ol id="log" aria-live="off"></ol>
-    </section>
-    <section class="panel" aria-label="Result">
-      <h2>Result</h2>
-      <dl id="result"><dt>Status</dt><dd>idle</dd></dl>
-    </section>
-  </div>
+  <section class="panel" aria-live="polite">
+    <h2 id="what">Point at or tap a box</h2>
+    <p id="what-text" class="what">Its input, its output and its logic show here.</p>
+  </section>
 </main>
-
 <script>
 "use strict";
-
-const $ = (id) => document.getElementById(id);
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-// Animation pace. Normal for a single run and for the replay of a hunt's
-// final run. Fast while a hunt is cycling, so the page keeps up with the server.
-const PACE_NORMAL = { step: reduceMotion ? 0 : 350, dot: reduceMotion ? 0 : 450 };
-const PACE_FAST = { step: reduceMotion ? 0 : 60, dot: reduceMotion ? 0 : 150 };
-// Live runs: events arrive when the real work happens, so the picture must not
-// add delay of its own. A short move, no pause.
-const PACE_REALTIME = { step: 0, dot: reduceMotion ? 0 : 120 };
-let pace = PACE_NORMAL;
-// Events received but not yet animated. In a live run, if this grows past one the
-// picture is behind reality, so it skips moves and pauses until it catches up.
-// Fake runs are not skipped: their events arrive in bursts and need pacing to read.
-let backlog = 0;
-
-let source = null;
-let running = false;
-let lastRunExists = false;
-let queue = Promise.resolve();
-const banks = { lesson: [], incidents: [] };   // filled from /config
-let reloadPending = false;    // dev mode: a reload is due once the current run ends
-let hunting = false;          // true once the stream shows a hunt_started
-let iteration = [];           // events of the hunt's current run, for the slow replay
-// Cases per eval set, by mode, and the default count. Filled from /config; the
-// server reads each size from its set and checks every request against it.
-const evalCfg = { sizes: { live: null, fake: null }, fallback: 2 };
-
-// ---- small helpers -------------------------------------------------------
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// Incidents are long. Show the start of a question, not the whole text.
-function clip(text, n) {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > n ? flat.slice(0, n) + "..." : flat;
-}
-
-function catchingUp() { return view.live && backlog > 1; }
-
-function say(text) { $("msg").textContent = text; }
-
-function nodeEl(id) { return $("n_" + id); }
-
-function setBadge(id, text) { $("b_" + id).textContent = text || " "; }
-
-// The app lane only. An eval run clears it before each case and leaves the
-// harness lane (the Eval gate's progress) as it is.
-function resetApp() {
-  document.querySelectorAll(".node:not([data-layer=harness])").forEach((n) => n.classList.remove("active", "calling", "ok", "bad", "warn", "skipped"));
-  ["recall", "inv", "tool", "small", "val", "route", "large", "rec"].forEach((id) => setBadge(id, ""));
-  $("e_q_small").style.opacity = 0;
-  $("l_bypass").style.opacity = 0;
-  $("dot").classList.remove("on");
-}
-
-function resetVisuals() {
-  resetApp();
-  document.querySelectorAll(".node[data-layer=harness]").forEach((n) => n.classList.remove("active", "calling", "ok", "bad", "warn"));
-  ["eval", "evalscore"].forEach((id) => setBadge(id, ""));
-}
-
-// No tool step: show the bypass and dim the boxes that stay idle. A triage run
-// says so in run_started; the eval graph never has one. An investigate event,
-// if one arrives anyway, un-dims its box.
-function showToolBypass() {
-  nodeEl("inv").classList.add("skipped");
-  nodeEl("tool").classList.add("skipped");
-  $("e_q_small").style.opacity = 1;
-  $("l_bypass").style.opacity = 1;
-}
-
-function mark(id, ...cls) {
-  const el = nodeEl(id);
-  el.classList.remove("calling", "ok", "bad", "warn", "active");
-  cls.forEach((c) => el.classList.add(c));
-}
-
-// Move the dot along an edge path. Resolves when it arrives.
-async function travel(edgeId) {
-  const path = $(edgeId);
-  const dot = $("dot");
-  // requestAnimationFrame never fires in a background tab, which would freeze
-  // the whole queue. Skip the dot when hidden, and cap the wait as a backstop.
-  if (pace.dot === 0 || document.hidden || catchingUp()) return;
-  const len = path.getTotalLength();
-  dot.classList.add("on");
-  const start = performance.now();
-  await new Promise((resolve) => {
-    const backstop = setTimeout(resolve, pace.dot + 250);
-    function frame(now) {
-      const p = Math.min(1, (now - start) / pace.dot);
-      const pt = path.getPointAtLength(len * p);
-      dot.setAttribute("cx", pt.x);
-      dot.setAttribute("cy", pt.y);
-      if (p < 1) requestAnimationFrame(frame); else { clearTimeout(backstop); resolve(); }
-    }
-    requestAnimationFrame(frame);
+/* Show the box under the pointer (or focused, or tapped) in the panel below: its name and its <title> text. */
+(function () {
+  const head = document.getElementById("what"), text = document.getElementById("what-text");
+  document.querySelectorAll("svg g.node").forEach(function (box) {
+    const name = box.querySelector("text.t"), title = box.querySelector("title");
+    if (!name || !title) return;
+    box.setAttribute("tabindex", "0");
+    const show = function () {
+      head.textContent = name.textContent;
+      text.textContent = title.textContent;
+      document.querySelectorAll("svg g.node.on").forEach(function (b) { b.classList.remove("on"); });
+      box.classList.add("on");
+    };
+    box.addEventListener("mouseenter", show);
+    box.addEventListener("focus", show);
+    box.addEventListener("click", show);
   });
-  dot.classList.remove("on");
-}
-
-// ---- event log -----------------------------------------------------------
-// Short text for metric and label values from a harness event.
-function scoreText(score) { return score == null ? "FAILED" : score.toFixed(2); }
-function metricName(name) { return name.replace("response_", "").replaceAll("_", " "); }
-function labelsText(d) {
-  return Object.entries(d.labels).map(([k, v]) => {
-    const want = d.expected[k];
-    return v === want ? String(v) : `${v == null ? "none" : v}, expected ${want}`;
-  }).join("; ") || "no labels";
-}
-function evalVerdict(d) {
-  if (d.subset) return { cls: "warn", badge: "subset, no gate", text: `subset, gate not applied (${d.summary.n} case${d.summary.n === 1 ? "" : "s"} ran; the baseline is defined on the full set)` };
-  if (d.gate.length === 0) return { cls: "ok", badge: "gate PASS", text: "PASS: the gate found no problem against evals/baseline.json" };
-  return { cls: "bad", badge: "gate FAIL", text: `FAIL: ${d.gate.length} gate problem(s), listed under Result` };
-}
-
-// The handler table: one entry per event kind the code can emit, per source.
-// "app" is findyfixy/events.py (the graph); "harness" is wyld3rness/eval/events.py (the
-// runner). tests/test_page_truth.py parses this table and fails when a kind is
-// missing or stale, so no event can arrive that the page does not show.
-const DESCRIBE = {
-  app: {
-    run_started: (d) => `${d.mode} run, small=${d.small_model}, large=${d.large_model}, ${d.forced ? "ESCALATION FORCED" : "threshold " + d.threshold}${d.stress && d.stress !== "none" ? ", STRESS: " + d.stress.replaceAll("_", " ") : ""}`,
-    node_entered: (d) => d.model ? `${d.node} (${d.model})` : d.node,
-    tool_call: (d) => `${d.name}(${Object.entries(d.args).map(([k, v]) => k + "=" + v).join(", ")})`,
-    tool_result: (d) => d.error ? `ERROR ${clip(d.result, 80)}` : clip(d.result, 90),
-    model_request: (d) => `${d.model ?? "tool model"}, attempt ${d.attempt}`,
-    model_reply: (d) => `${d.model ?? "tool model"}, attempt ${d.attempt}, ${d.reply.length} chars, ${servedText(d)}${d.input_tokens != null ? `, ${d.input_tokens} in / ${d.output_tokens} out tokens` : ""}`,
-    validation: (d) => d.ok ? `attempt ${d.attempt} valid` : `attempt ${d.attempt} INVALID`,
-    fault_injected: (d) => `INJECTED: ${d.model} reply replaced, ${d.field} = ${d.value}`,
-    retry: (d) => `re-asking ${d.model}, attempt ${d.attempt}`,
-    node_exited: (d) => {
-      if (d.node === "recall") return d.incidents.length ? `${d.incidents.length} similar incident(s): ${d.incidents.join(", ")}` : "no similar incidents";
-      if (d.node === "investigate") return `${d.calls} tool call(s), ${d.turns} turn(s), ${tokensText(d)}${d.hit_turn_cap ? ", HIT TURN CAP" : ""}`;
-      return d.triage ? `${d.node} produced a record` : `${d.node} produced no valid record`;
-    },
-    route: (d) => `confidence ${d.confidence === null ? "none" : d.confidence} vs ${d.threshold} -> ${d.target === "__end__" ? "done" : d.target}${d.threshold > 1 ? " (forced)" : ""}`,
-    run_finished: (d) => `final: ${d.model_used} model`,
-    run_failed: (d) => `${d.error_type}`,
-    run_traced: (d) => d.url ? `trace ${d.trace_id.slice(0, 8)}, open it in the trace backend` : `trace ${d.trace_id.slice(0, 8)} (no backend project set, so no link)`,
-    hunt_started: (d) => `up to ${d.max} runs, ${d.questions} question(s) in rotation`,
-    hunt_run: (d) => `run ${d.index} of ${d.max}`,
-    hunt_finished: (d) => `${d.reason} after ${d.runs} run(s)`,
-  },
-  harness: {
-    eval_started: (d) => `${d.n} case(s): ${clip(d.cases.join(", "), 60)}; ${clip(Object.entries(d.system).map(([k, v]) => k + "=" + v).join(", "), 90)}`,
-    case_started: (d) => `case ${d.index} of ${d.n}: ${d.id} (${d.group})`,
-    case_answered: (d) => d.run_error ? `${d.id} RUN ERROR ${clip(d.run_error, 90)}` : `${d.id} answered ${labelsText(d)}`,
-    metric_scored: (d) => `${d.id} ${d.name} ${scoreText(d.score)}${d.failed && d.error ? ": " + clip(d.error, 60) : ""}`,
-    case_scored: (d) => `${d.id} scored`,
-    eval_finished: (d) => `${d.summary.n} case(s), ${d.summary.n_run_errors} run error(s); ${evalVerdict(d).text}`,
-    eval_failed: (d) => d.reason === "stopped" ? `stopped: ${d.error}` : `${d.error_type}: ${clip(d.error, 120)}`,
-  },
-};
-
-function sourceOf(ev) { return ev.source || "app"; }
-
-// Own keys only: a kind named like an Object method must not find a handler.
-function summarize(ev) {
-  const table = DESCRIBE[sourceOf(ev)];
-  if (!table || !Object.hasOwn(table, ev.kind)) return `UNHANDLED ${sourceOf(ev)} event kind`;
-  return table[ev.kind](ev.data);
-}
-
-// A trace link from the server, used only if it is a plain http(s) URL: the
-// value travels in an event, and a javascript: or data: URL must never become
-// a clickable link.
-function traceHref(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
-  } catch { return null; }
-}
-
-function addLog(ev) {
-  $("empty").hidden = true;
-  const li = document.createElement("li");
-  const t = document.createElement("span"); t.className = "t"; t.textContent = ev.t.toFixed(2) + "s";
-  const k = document.createElement("span"); k.className = "k"; k.textContent = ev.kind;
-  if (sourceOf(ev) === "harness") {
-    k.classList.add("h");
-    if (ev.kind === "eval_failed" || (ev.kind === "case_answered" && ev.data.run_error) || (ev.kind === "metric_scored" && ev.data.failed)) k.classList.add("bad");
-    if (ev.kind === "eval_finished") k.classList.add(evalVerdict(ev.data).cls);
-  }
-  if (!Object.hasOwn(DESCRIBE[sourceOf(ev)] || {}, ev.kind)) k.classList.add("warn");
-  if (ev.kind === "run_failed" || (ev.kind === "validation" && !ev.data.ok) || (ev.kind === "tool_result" && ev.data.error)) k.classList.add("bad");
-  if (ev.kind === "run_finished" || (ev.kind === "validation" && ev.data.ok)) k.classList.add("ok");
-  if (ev.kind === "fault_injected") k.classList.add("warn");
-  if (ev.kind === "model_reply" && ev.data.mismatch) k.classList.add("bad");
-  if (ev.kind === "hunt_finished") k.classList.add(ev.data.reason === "found" ? "bad" : "ok");
-  const s = document.createElement("span"); s.textContent = summarize(ev);
-  const href = ev.kind === "run_traced" ? traceHref(ev.data.url) : null;
-  if (href) {
-    const a = document.createElement("a");
-    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = " (open trace)";
-    // Follow the link, do not toggle the row: by mouse, and by Enter on the focused link.
-    a.addEventListener("click", (e) => e.stopPropagation());
-    a.addEventListener("keydown", (e) => e.stopPropagation());
-    s.append(a);
-  }
-  const pre = document.createElement("pre"); pre.textContent = JSON.stringify(ev.data, null, 2);
-  li.append(t, k, s, pre);
-  const toggle = () => {
-    li.classList.toggle("open");
-    li.setAttribute("aria-expanded", li.classList.contains("open"));
-  };
-  li.tabIndex = 0;
-  li.setAttribute("role", "button");
-  li.setAttribute("aria-expanded", "false");
-  li.addEventListener("click", toggle);
-  li.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
-  });
-  $("log").append(li);
-  $("log").scrollTop = $("log").scrollHeight;
-}
-
-// ---- result panel --------------------------------------------------------
-function showResult(rows) {
-  const dl = $("result");
-  dl.replaceChildren();
-  for (const [k, v, cls] of rows) {
-    const dt = document.createElement("dt"); dt.textContent = k;
-    const dd = document.createElement("dd"); dd.textContent = v;
-    if (cls) dd.className = cls;
-    dl.append(dt, dd);
-  }
-}
-
-// ---- animation: one async step per event ---------------------------------
-// `view` tracks which node is "current", so a validation event knows whether
-// to light the Validate box (small model) or just flag the large node.
-const view = { recall: null, node: null, forced: false, tools: false, toolStep: null, served: {}, hasMismatch: false, live: false, replaying: false, stress: "none",
-               evalRun: { n: 0, index: 0, id: "", fake: false, latest: {} } };
-
-
-// Compact text for a tool call's arguments, and for what came back.
-function argsText(args) { return clip(Object.values(args).join(", "), 22); }
-function resultText(d) {
-  if (d.error) return "error";
-  try {
-    const v = JSON.parse(d.result);
-    if (Array.isArray(v)) return `${v.length} deploy${v.length === 1 ? "" : "s"}`;
-  } catch (_) { /* not JSON: show it clipped */ }
-  return clip(d.result, 22);
-}
-// What the server says answered. Unknown is shown as unknown, never as a match.
-function servedText(d) {
-  if (d.served_by == null) return "served by: not reported";
-  return d.mismatch ? `MISMATCH: asked ${d.model}, served by ${d.served_by}` : `served by ${d.served_by}`;
-}
-function servedSummary() {
-  const parts = [];
-  // The tool step's own replies carry served_by. Fall back to its summary only
-  // if no reply did (an older stream).
-  if (view.toolStep && !("inv" in view.served)) {
-    const s = view.toolStep.served_by || [];
-    parts.push(`investigate: ${s.length ? s.join(", ") : "not reported"}`);
-  }
-  for (const [node, name] of Object.entries(view.served)) {
-    parts.push(`${node === "inv" ? "investigate" : node}: ${name == null ? "not reported" : name}`);
-  }
-  return parts.join(" | ") || "not reported";
-}
-function tokensText(d) {
-  return d.input_tokens == null ? "tokens unknown" : `${d.input_tokens} in / ${d.output_tokens} out tokens`;
-}
-
-// The result panel during an eval run: where it is, and the case's latest scores.
-function showEvalProgress() {
-  const e = view.evalRun;
-  showResult([
-    ["Status", "running", ""],
-    ["Case", `${e.index} of ${e.n}${e.id ? ": " + e.id : ""}`, ""],
-    ...Object.entries(e.latest).map(([name, score]) => [metricName(name), scoreText(score), score == null ? "bad" : ""]),
-    ...(e.fake ? [["Data", "FAKE: invented cases, scripted models and judge", "bad"]] : []),
-  ]);
-}
-
-function finishEval(d) {
-  const v = evalVerdict(d);
-  const fake = view.evalRun.fake ? "FAKE data. " : "";
-  $("evalstatus").className = v.cls;
-  $("evalstatus").textContent = `${fake}Verdict: ${v.text}.`;
-  mark("eval", v.cls);
-  setBadge("eval", v.badge);
-  const rows = [
-    ["Status", "finished", "ok"],
-    ["Cases", `${d.summary.n}, ${d.summary.n_run_errors} with a run error`, d.summary.n_run_errors ? "bad" : ""],
-    ...Object.entries(d.summary.scores).map(([name, st]) => [metricName(name),
-      st.mean == null ? `n/a, ${st.n_failed} failed` : `${st.mean.toFixed(3)}${st.ci ? ` [${st.ci[0].toFixed(2)}, ${st.ci[1].toFixed(2)}]` : ""}${st.n_failed ? `, ${st.n_failed} failed` : ""}`, ""]),
-    ["Gate", d.subset ? "subset, gate not applied" : (d.gate.length ? "FAIL" : "PASS"), v.cls],
-    ...(d.subset ? [] : d.gate.map((problem, i) => [`Problem ${i + 1}`, problem, "bad"])),
-    ...(view.evalRun.fake ? [["Data", "FAKE: invented cases, scripted models and judge", "bad"]] : []),
-  ];
-  showResult(rows);
-}
-
-// Harness events: the Eval gate's progress, and the hand-off to and from the app lane.
-async function animateHarness(ev) {
-  const d = ev.data;
-  switch (ev.kind) {
-    case "eval_started":
-      resetVisuals();
-      view.evalRun = { n: d.n, index: 0, id: "", cases: d.cases, fake: d.system.data === "FAKE", latest: {} };
-      view.live = !view.evalRun.fake;
-      if (!view.replaying) pace = view.live ? PACE_REALTIME : PACE_NORMAL;
-      mark("eval", "active");
-      setBadge("eval", `0 of ${d.n} cases`);
-      $("evalstatus").className = "";
-      $("evalstatus").textContent = `${view.evalRun.fake ? "FAKE data. " : ""}Eval run: ${d.n} case(s).`;
-      showEvalProgress();
-      break;
-    case "case_started":
-      resetApp();
-      Object.assign(view, { node: null, recall: null, tools: false, toolStep: null, served: {} });
-      Object.assign(view.evalRun, { index: d.index, id: d.id, latest: {} });
-      mark("eval", "calling");
-      setBadge("eval", `case ${d.index} of ${d.n}`);
-      setBadge("evalscore", "");
-      showToolBypass();
-      await travel("e_eval_q");
-      mark("q", "active");
-      showEvalProgress();
-      break;
-    case "case_answered": {
-      if (view.node === "large") await travel("e_large_rec");
-      const miss = Object.entries(d.labels).some(([k, v]) => v !== d.expected[k]);
-      mark("rec", d.run_error ? "bad" : (miss ? "warn" : "ok"));
-      setBadge("rec", d.run_error ? "run error" : labelsText(d));
-      await travel("e_rec_eval");
-      // Answer pass: every case is answered before any is judged (runner.py),
-      // so this case's scores arrive later, in the judge pass.
-      mark("eval", "calling");
-      setBadge("eval", `${d.id} answered`);
-      break;
-    }
-    case "metric_scored":
-      // Judge pass: scores arrive after every case was answered, so the case
-      // they belong to is taken from the event, not from the last case_started.
-      if (d.id !== view.evalRun.id) {
-        Object.assign(view.evalRun, { id: d.id, index: view.evalRun.cases.indexOf(d.id) + 1, latest: {} });
-      }
-      view.evalRun.latest[d.name] = d.score;
-      setBadge("evalscore", `${metricName(d.name)} ${scoreText(d.score)}`);
-      showEvalProgress();
-      break;
-    case "case_scored":
-      mark("eval", "active");
-      setBadge("eval", `${d.id} scored`);
-      break;
-    case "eval_finished":
-      finishEval(d);
-      break;
-    case "eval_failed": {
-      const stopped = d.reason === "stopped";
-      mark("eval", stopped ? "warn" : "bad");
-      setBadge("eval", stopped ? "stopped" : "run failed");
-      $("evalstatus").className = stopped ? "warn" : "bad";
-      $("evalstatus").textContent = stopped
-        ? `${view.evalRun.fake ? "FAKE data. " : ""}Eval run stopped: ${d.error}. No verdict: a stopped run is not a designed subset.`
-        : `Eval run failed: ${d.error_type}. No verdict.`;
-      showResult([["Status", stopped ? "stopped" : "failed", stopped ? "warn" : "bad"], ["Error", d.error_type, ""], ["Detail", d.error, ""]]);
-      break;
-    }
-  }
-  await sleep(catchingUp() ? 0 : pace.step);
-}
-
-async function animate(ev) {
-  if (sourceOf(ev) === "harness") return animateHarness(ev);
-  const d = ev.data;
-  switch (ev.kind) {
-    case "run_started":
-      resetVisuals();
-      view.node = null;
-      view.recall = null;
-      view.forced = d.forced;
-      view.tools = d.tools;
-      view.toolStep = null;
-      view.served = {};
-      view.hasMismatch = false;
-      view.live = d.mode === "live";
-      view.stress = d.stress || "none";
-      if (!view.replaying) pace = view.live ? PACE_REALTIME : PACE_NORMAL;
-      mark("q", "active");
-      if (!d.recall) nodeEl("recall").classList.add("skipped");
-      if (!d.tools) showToolBypass();   // no tool step: the bypass, idle boxes dimmed
-      showResult([["Status", "running", ""], ["Question", clip(d.question, 160), ""],
-                  ...(d.stress && d.stress !== "none" ? [["Stress", d.stress.replaceAll("_", " "), "bad"]] : [])]);
-      break;
-    case "node_entered":
-      if (d.node === "recall") {
-        // Recall is a side lookup that feeds the prompt, so it does not become
-        // the current model node: validation events must still find `small`.
-        await travel("e_q_recall");
-        mark("recall", "calling");
-        setBadge("recall", "searching");
-        break;
-      }
-      if (d.node === "investigate") {
-        view.node = "inv";
-        view.tools = true;
-        nodeEl("inv").classList.remove("skipped");
-        await travel("e_q_inv");
-        mark("inv", "calling");
-        setBadge("inv", "asking the model");
-        break;
-      }
-      view.node = d.node;
-      if (d.node === "small") await travel(view.tools ? "e_inv_small" : "e_q_small");
-      nodeEl(d.node).classList.remove("skipped");
-      mark(d.node, "active");
-      break;
-    case "tool_call":
-      await travel("e_inv_tool");
-      mark("tool", "active");
-      setBadge("tool", argsText(d.args));
-      break;
-    case "tool_result":
-      await travel("e_tool_inv");
-      // An empty list is legal but suspicious: the window may be wrong. Amber, not green.
-      mark("tool", d.error ? "bad" : (d.result.trim() === "[]" ? "warn" : "ok"));
-      setBadge("tool", resultText(d));
-      break;
-    case "model_request":
-      mark(view.node, "calling");
-      setBadge(view.node, `calling, attempt ${d.attempt}`);
-      break;
-    case "fault_injected":
-      setBadge(view.node, "reply INJECTED");
-      break;
-    case "model_reply":
-      view.served[view.node] = d.served_by;
-      mark(view.node, "active");
-      if (d.mismatch) { view.hasMismatch = true; mark(view.node, "bad"); setBadge(view.node, "MODEL MISMATCH"); break; }
-      if ($("b_" + view.node).textContent === "reply INJECTED") break;
-      setBadge(view.node, `replied, attempt ${d.attempt}`);
-      break;
-    case "validation":
-      if (view.node === "small") {
-        await travel("e_small_val");
-        mark("val", d.ok ? "ok" : "bad");
-        setBadge("val", d.ok ? `attempt ${d.attempt} valid` : `attempt ${d.attempt} invalid`);
-      } else {
-        mark("large", d.ok ? "ok" : "bad");
-        setBadge("large", d.ok ? "valid" : `attempt ${d.attempt} invalid`);
-      }
-      break;
-    case "retry":
-      if (view.node === "small") {
-        await travel("e_retry");
-        mark("small", "active");
-        setBadge("small", `retry, attempt ${d.attempt}`);
-      } else {
-        setBadge("large", `retry, attempt ${d.attempt}`);
-      }
-      break;
-    case "node_exited":
-      if (d.node === "recall") {
-        view.recall = d.incidents;
-        mark("recall", "ok");
-        setBadge("recall", d.incidents.length ? `${d.incidents.length} found` : "none found");
-      }
-      if (d.node === "investigate") {
-        view.toolStep = d;
-        mark("inv", d.hit_turn_cap ? "bad" : "ok");
-        setBadge("inv", d.calls ? `${d.calls} call${d.calls === 1 ? "" : "s"}, ${d.turns} turns` : "no lookup");
-      }
-      break;
-    case "route": {
-      if (view.node === "small") await travel("e_val_route");
-      const c = d.confidence === null ? "none" : d.confidence;
-      mark("route", d.target === "large" ? "bad" : "ok");
-      setBadge("route", view.forced ? `${c}, forced` : `${c} vs ${d.threshold}`);
-      if (d.target === "large") await travel("e_route_large");
-      else await travel("e_route_rec");
-      break;
-    }
-    case "run_finished": {
-      // `model_used` is a real model name in live mode, so use the node instead.
-      if (view.node === "large") await travel("e_large_rec");
-      mark("rec", "ok");
-      setBadge("rec", d.triage.severity);
-      showResult([
-        ["Status", "finished", "ok"],
-        ["Model", d.model_used, ""],
-        ["Severity", d.triage.severity, "sev"],
-        ["Component", d.triage.component, ""],
-        ["Next action", d.triage.next_action, ""],
-        ["Confidence", String(d.triage.confidence), ""],
-        ["Served by", servedSummary(), view.hasMismatch ? "bad" : ""],
-        ...(view.stress !== "none" ? [["Stress", view.stress.replaceAll("_", " "), "bad"]] : []),
-        ...(view.recall ? [["Recalled", view.recall.length ? view.recall.join(", ") : "nothing similar", ""]] : []),
-        ...(view.toolStep ? [["Tool step", `${view.toolStep.calls} call(s), ${view.toolStep.turns} turn(s), ${tokensText(view.toolStep)}`, ""]] : []),
-      ]);
-      break;
-    }
-    case "hunt_started":
-      pace = PACE_FAST;
-      $("huntstatus").textContent = `Hunting: up to ${d.max} runs`;
-      break;
-    case "hunt_run":
-      $("huntstatus").textContent = `Hunting: run ${d.index} of ${d.max}, no bad value yet`;
-      break;
-    case "run_failed":
-      if (view.node) mark(view.node, "bad");
-      showResult([["Status", "failed", "bad"], ["Error", d.error_type, ""], ["Detail", d.error, ""]]);
-      break;
-  }
-  await sleep(catchingUp() ? 0 : pace.step);
-}
-
-// The hunt's last step. Say what happened, then, if a bad value was found,
-// replay that one run at normal speed so the flash and the retry can be seen.
-async function finishHunt(d) {
-  const text = {
-    found: `Found a bad value on run ${d.runs} of ${d.max}. Replaying that run slowly.`,
-    exhausted: `No bad value in ${d.runs} runs. That is a result: the model did not slip.`,
-    stopped: `Stopped after ${d.runs} run(s). No bad value yet.`,
-    error: `Hunt ended on an error after ${d.runs} run(s). See the log.`,
-  }[d.reason];
-  $("huntstatus").textContent = text;
-  if (d.reason === "found") {
-    pace = PACE_NORMAL;
-    view.replaying = true;   // run_started inside the replay must not switch to real-time pacing
-    for (const ev of iteration) await animate(ev);
-    view.replaying = false;
-    $("huntstatus").textContent = `Found a bad value on run ${d.runs} of ${d.max}.`;
-  }
-  pace = PACE_NORMAL;
-}
-
-// ---- streaming -----------------------------------------------------------
-function finishRun() {
-  running = false;
-  if (reloadPending) location.reload();
-  $("stop").hidden = true;
-  $("run").disabled = false;
-  $("replay").disabled = !lastRunExists;
-}
-
-function openStream() {
-  if (source) source.close();
-  $("log").replaceChildren();
-  $("empty").hidden = true;
-  queue = Promise.resolve();
-  hunting = false;
-  iteration = [];
-  $("huntstatus").textContent = "";
-  $("evalstatus").textContent = "";
-  pace = PACE_NORMAL;
-  source = new EventSource("/events?from=0");
-  source.onmessage = (m) => {
-    const ev = JSON.parse(m.data);
-    addLog(ev);
-    const app = sourceOf(ev) === "app";
-    if (app && ev.kind === "hunt_started") hunting = true;
-    if (app && ev.kind === "run_started") iteration = [];
-    if (hunting) iteration.push(ev);
-    backlog++;
-    queue = queue.then(() => { backlog--; return animate(ev); });
-    // An eval run ends on its own harness terminal; the graph inside each case
-    // never emits run_finished. A hunt ends on hunt_finished. Its inner runs
-    // also end with run_finished or run_failed, which must NOT close the stream.
-    const ends = !app
-      ? ev.kind === "eval_finished" || ev.kind === "eval_failed"
-      : hunting
-        ? ev.kind === "hunt_finished"
-        : ev.kind === "run_finished" || ev.kind === "run_failed";
-    if (ev.kind === "hunt_finished") queue = queue.then(() => finishHunt(ev.data));
-    if (ends) {
-      source.close();
-      queue = queue.then(finishRun);
-    }
-  };
-  source.onerror = () => {
-    // The server closes after the terminal event; if we get here before it,
-    // the connection dropped. Stop rather than loop on reconnects.
-    if (running) { say("Stream lost. Press Replay to try again."); }
-    source.close();
-    finishRun();
-  };
-}
-
-async function startRun() {
-  const mode = $("mode").value;
-  const evalRun = $("kind").value === "eval";
-  const body = { mode };
-  if (evalRun) {
-    // The server checks the range again (1 to the set's size). This only keeps
-    // the request sensible when the box holds something odd.
-    const n = Math.round(Number($("cases").value));
-    const size = evalCfg.sizes[mode] ?? n;
-    body.cases = Number.isFinite(n) && n >= 1 ? Math.min(size, n) : evalCfg.fallback;
-    $("cases").value = body.cases;
-  } else if (mode === "fake") {
-    body.scenario = $("scenario").value;
-  } else {
-    body.question = $("custom").value.trim() || $("question").value;
-    body.force_escalation = $("force").checked;
-    body.force_retry = $("retry").checked;
-    body.use_tools = $("usetools").checked;
-    body.stress = $("stress").value;
-    if ($("hunt").checked) body.hunt_max = Math.max(1, Math.min(50, Number($("huntmax").value) || 20));
-  }
-  say("");
-  $("stop").disabled = false;
-  running = true;
-  $("run").disabled = true;
-  $("replay").disabled = true;
-  let res;
-  try {
-    res = await fetch(evalRun ? "/eval" : "/run", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    say("Could not reach the server. Is `uv run findyfixy-console` running?");
-    finishRun();
-    return;
-  }
-  if (res.status !== 202) {
-    let detail = "";
-    try { detail = (await res.json()).error; } catch (_) { /* no body */ }
-    say(`Run refused (${res.status}): ${detail}`);
-    finishRun();
-    return;
-  }
-  lastRunExists = true;
-  $("stop").hidden = !(body.hunt_max || evalRun);   // the runs that honour /stop
-  openStream();
-}
-
-// ---- dev mode: reload when the server or the page changes ------------------
-// Only runs when the server was started with `--reload`. It polls /version,
-// which changes when a watched file changes or the server restarts. A reload
-// during a run waits until the run ends, so a live run is not cut off.
-function startDevReload() {
-  let known = null;
-  setInterval(async () => {
-    try {
-      const res = await fetch("/version", { cache: "no-store" });
-      const v = (await res.json()).version;
-      if (known === null) known = v;
-      else if (v !== known) { if (running) reloadPending = true; else location.reload(); }
-    } catch (_) { /* the server is restarting: try again next tick */ }
-  }, 1000);
-}
-
-// ---- setup ---------------------------------------------------------------
-// Option labels are short titles. The value is the full text sent to the
-// server. Both go in through the Option constructor (text, not markup).
-function fillQuestions() {
-  const sel = $("question");
-  sel.replaceChildren();
-  for (const q of banks[$("qset").value]) sel.append(new Option(q.label, q.text));
-  showPreview();
-}
-
-function showPreview() {
-  // What will actually be sent: typed text wins over the dropdown.
-  const typed = $("custom").value.trim();
-  $("preview").textContent = typed || $("question").value;
-}
-
-// Triage runs choose a question (live) or a scenario (fake). Eval runs choose
-// only how many golden cases to run; live or fake still applies.
-function syncMode() {
-  const live = $("mode").value === "live";
-  const evalRun = $("kind").value === "eval";
-  $("cases-field").hidden = !evalRun;
-  const size = evalCfg.sizes[$("mode").value];
-  if (size) { $("cases").max = size; $("cases-size").textContent = String(size); }
-  $("fake-field").hidden = live || evalRun;
-  for (const id of ["qset-field", "question-field", "live-extra"]) $(id).hidden = !live || evalRun;
-}
-
-async function init() {
-  $("mode").addEventListener("change", syncMode);
-  $("kind").addEventListener("change", syncMode);
-  $("run").addEventListener("click", startRun);
-  // The server says whether anything will stop; the message repeats its answer.
-  $("stop").addEventListener("click", async () => {
-    $("stop").disabled = true;
-    try {
-      const res = await fetch("/stop", { method: "POST" });
-      const stopping = (await res.json()).stopping;
-      say(stopping ? "Stopping after the current run or case." : "Nothing to stop: the run has already ended.");
-    } catch (_) {
-      say("Could not reach the server to stop.");
-      $("stop").disabled = false;
-    }
-  });
-  // A hunt looks for real slips, so it cannot be combined with a forced fault
-  // (the server refuses it). Retry and escalation can be combined.
-  $("hunt").addEventListener("change", () => {
-    if ($("hunt").checked) { $("force").checked = false; $("retry").checked = false; }
-  });
-  for (const id of ["force", "retry"]) {
-    $(id).addEventListener("change", () => { if ($(id).checked) $("hunt").checked = false; });
-  }
-  $("replay").addEventListener("click", () => { running = true; $("run").disabled = true; $("replay").disabled = true; openStream(); });
-  syncMode();
-  try {
-    const cfg = await (await fetch("/config")).json();
-    if (!cfg.tools_available) {
-      $("usetools").checked = false;
-      $("usetools").disabled = true;
-      $("usetools").parentElement.title = "Set SMALL_MODEL and LARGE_MODEL in .env and restart the console.";
-    }
-    if (cfg.dev_reload) startDevReload();
-    if (cfg.eval_sizes) {
-      evalCfg.sizes = cfg.eval_sizes;
-      evalCfg.fallback = cfg.eval_default;
-      $("cases").value = cfg.eval_default;
-      syncMode();
-    }
-    for (const [name, text] of Object.entries(cfg.stresses || {})) {
-      if (name === "none") continue;
-      const o = new Option(name.replaceAll("_", " "), name);
-      o.title = text;
-      $("stress").append(o);
-    }
-    $("stress").addEventListener("change", () => {
-      $("stress").title = (cfg.stresses || {})[$("stress").value] || "";
-      say($("stress").value === "none" ? "" : `Stress: ${cfg.stresses[$("stress").value]}`);
-    });
-    for (const s of cfg.scenarios) $("scenario").append(new Option(s.replaceAll("_", " "), s));
-    banks.lesson = cfg.questions.map((q) => ({ label: q, text: q }));
-    banks.incidents = cfg.incidents.map((i) => ({ label: i.title, text: i.text }));
-    $("qset").addEventListener("change", fillQuestions);
-    $("question").addEventListener("change", showPreview);
-    $("custom").addEventListener("input", showPreview);
-    if (!banks.incidents.length) $("qset").value = "lesson";
-    fillQuestions();
-    if (!cfg.live_available) {
-      // Live is the default, but it needs the model names in .env.
-      $("mode").value = "fake";
-      syncMode();
-      $("mode").querySelector("option[value=live]").disabled = true;
-      say("Live mode is off: set SMALL_MODEL and LARGE_MODEL in .env and restart the console.");
-    }
-  } catch (err) {
-    say("Open this page through the console server to run it: uv run findyfixy-console");
-    $("run").disabled = true;
-  }
-}
-init();
+})();
 </script>
 </body>
 </html>

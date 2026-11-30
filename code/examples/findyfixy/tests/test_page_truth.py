@@ -1,50 +1,29 @@
-"""The architecture page must say only what the code makes true.
+"""The Parts 1 to 6 map must say only what the code makes true.
 
 What this covers
-    The page (docs/architecture.html) draws the system and animates it from
-    events. Two kinds of drift would make it lie without anyone noticing:
-
-    - Status drift. A box marked built whose code is gone, a box marked
-      planned whose code already exists, or a graph node with no box at all.
-      Each node carries `data-code`: a graph node (`graph:small`), a module
-      path relative to code/, or `none`. These tests resolve it against the
-      real compiled graph and the file tree.
-    - Event drift. The graph or the harness emits a kind the page has no
-      handler for, so the event is silently not drawn. The page keeps one
-      handler table (`DESCRIBE`) per event source. These tests parse it and
-      compare it with the vocabularies the code declares.
-
-    A last test plays a whole fake eval stream, as the console really emits
-    it, through the page's own script (tests/js/replay.js) and checks that
-    every event is shown and the verdict line is right.
+    The map (console/static/architecture.html, served at /parts-1-6) draws the
+    system as it stood after Part 6. Status drift would make it lie without
+    anyone noticing: a box marked built whose code is gone, a box marked
+    planned whose code already exists, or a graph node with no box at all.
+    Each box carries `data-code`: a graph node (`graph:small`), a module path
+    relative to code/, or `none`. These tests resolve it against the real
+    compiled graph and the file tree.
 
 Why parse the page instead of running it in a browser
-    The facts checked here are static: attributes and a table of names. A
-    regex over a file we own is exact and runs in milliseconds. The replay
-    covers behaviour, with a stub DOM, and needs Node (skipped without it).
+    The facts checked here are static attributes. A regex over a file we own
+    is exact and runs in milliseconds.
 """
 
 import json
-import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
-import time
-from typing import get_args
 
 import pytest
 
-from findyfixy.console.fakes import ScriptedToolModel, fake_ask
-from findyfixy.console.server import EvalRequest, RunHub, wire
-from findyfixy.events import EventKind
-from findyfixy.paths import PAGE, ROOT, WORKSPACE
+from findyfixy.paths import MAP_PAGE, ROOT, WORKSPACE
 from findyfixy.tools.deploys import make_deploys_tool
 from findyfixy.tools.investigate import build_investigator
 from findyfixy.triage.graph import build_graph
-from wyld3rness.eval.events import EvalEventKind
-
-REPLAY = ROOT / "tests" / "js" / "replay.js"
 
 _NODE = re.compile(r'<g class="node"([^>]*)>(.*?)</g>', re.S)
 _ATTR = re.compile(r'([\w-]+)="([^"]*)"')
@@ -66,18 +45,12 @@ def page_nodes(page: str) -> list[dict[str, str]]:
     return nodes
 
 
-def handler_table(page: str) -> dict[str, set[str]]:
-    """The keys of each source block in the page's `DESCRIBE` table. Pure.
+class _NeverCalled:
+    """A tool-calling model stand-in. Compiling the graph calls no model, so it only has to exist."""
 
-    The table's layout is fixed: `const DESCRIBE = {`, then two-space indented
-    `source: {` blocks whose keys sit at four spaces. Deeper lines (a handler's
-    body) are not keys.
-    """
-    body = page.split("const DESCRIBE = {\n", 1)[1].split("\n};\n", 1)[0]
-    table: dict[str, set[str]] = {}
-    for block in re.finditer(r"^  (\w+): \{\n(.*?)^  \},$", body, re.S | re.M):
-        table[block.group(1)] = set(re.findall(r"^    (\w+): ", block.group(2), re.M))
-    return table
+    def invoke(self, messages: object, /) -> object:
+        """Fail loudly if a test ever runs the graph instead of compiling it."""
+        raise AssertionError("the graph was run, not compiled")
 
 
 def graph_nodes() -> set[str]:
@@ -87,10 +60,10 @@ def graph_nodes() -> set[str]:
     missed. Compiling calls no model.
     """
     graph = build_graph(
-        fake_ask("stay_small", lambda s: None, 0),
+        lambda model, prompt: "",  # never called: compiling runs nothing
         small_model="small",
         large_model="large",
-        investigator=build_investigator(ScriptedToolModel(24), make_deploys_tool()),
+        investigator=build_investigator(_NeverCalled(), make_deploys_tool()),
         recall=lambda question: [],
     )
     return set(graph.get_graph().nodes)
@@ -124,7 +97,7 @@ def status_problems(page: str, graph: set[str]) -> list[str]:
 
 def test_every_node_names_its_code_and_its_status_is_true() -> None:
     """Built means the code exists; planned means it does not; the graph is fully drawn."""
-    assert status_problems(PAGE.read_text(), graph_nodes()) == []
+    assert status_problems(MAP_PAGE.read_text(), graph_nodes()) == []
 
 
 def test_the_check_reads_the_real_graph() -> None:
@@ -132,137 +105,38 @@ def test_the_check_reads_the_real_graph() -> None:
     assert {"__start__", "recall", "investigate", "small", "large", "__end__"} <= graph_nodes()
 
 
-def test_every_event_kind_the_code_can_emit_has_a_handler_and_none_is_stale() -> None:
-    """The page's table equals each vocabulary: nothing undrawn, nothing dead."""
-    table = handler_table(PAGE.read_text())
-    assert table.keys() == {"app", "harness"}
-    assert table["app"] == set(get_args(EventKind))
-    assert table["harness"] == set(get_args(EvalEventKind))
+def test_pointing_at_a_box_shows_what_it_does_in_the_panel() -> None:
+    """The map's one script: a box's name and its In, Out and Logic go into the panel, as text."""
+    import shutil as _shutil
+    import subprocess as _subprocess
+    import tempfile as _tempfile
 
-
-def test_the_two_vocabularies_share_no_kind() -> None:
-    """The console ends a stream on a kind alone, so the two sets must be disjoint."""
-    assert not set(get_args(EventKind)) & set(get_args(EvalEventKind))
-
-
-# ---- The whole stream through the page's own script ---------------------------
-
-
-def fake_eval_stream(n: int, stop_after_first_model_call: bool = False) -> list[dict]:
-    """The events a fake eval run of `n` cases really streams, as the page receives them.
-
-    With `stop_after_first_model_call`, the first scripted model call presses
-    stop, as POST /stop would during case 1.
-    """
-    holder: list[RunHub] = []
-
-    def sleep(seconds: float) -> None:
-        """The fake model's pause: here, optionally, the moment someone presses stop."""
-        if stop_after_first_model_call:
-            holder[0].stop()
-
-    hub = RunHub(live_models=None, sleep=sleep, fake_delay=0)
-    holder.append(hub)
-    hub.start_eval(EvalRequest(mode="fake", cases=n))
-    events, done = [], False
-    deadline = time.monotonic() + 10
-    while not done and time.monotonic() < deadline:
-        new, done = hub.wait_for(len(events), 1.0)
-        events += new
-    assert done, "the fake eval run did not finish"
-    return [wire(e) for e in events]
-
-
-def replay(tmp_path: Path, events: list[dict], ids: str) -> dict:
-    """Play `events` through the page's script with reduced motion; return rows and texts.
-
-    Reduced motion is the page's own setting (prefers-reduced-motion): no
-    pauses and no moving dot, whatever the events are. So the stream is played
-    exactly as the console sent it, fake marker and timestamps included.
-    """
-    path = tmp_path / "events.json"
-    path.write_text(json.dumps(events))
-    env = {k: v for k, v in os.environ.items() if k != "NODE_OPTIONS"}
-    out = subprocess.run(
-        ["node", str(REPLAY), str(PAGE), str(path), "2", ids, "reduced"],
-        capture_output=True,
-        text=True,
-        timeout=40,
-        env=env,
-    )
+    jsc = Path("/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc")
+    runner = _shutil.which("node") or (str(jsc) if jsc.exists() else None)
+    if runner is None:
+        pytest.skip("no JavaScript engine (node, or macOS's jsc)")
+    page = MAP_PAGE.read_text()
+    assert "innerHTML" not in page and "eval(" not in page and page.count("<script>") == 1
+    script = page.split("<script>", 1)[1].split("</script>", 1)[0].replace('"use strict";', "")
+    stub = """
+const say = (typeof console !== "undefined" && console.log) ? (s) => console.log(s) : (s) => print(s);
+function node(text) { return { textContent: text || "", attrs: {}, handlers: {}, classes: new Set(),
+  setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(e, f) { this.handlers[e] = f; },
+  classList: null }; }
+const box = node(); box.classList = { add: (c) => box.classes.add(c), remove: (c) => box.classes.delete(c) };
+const name = node("Recall"), title = node("In: the question.\\nOut: three past incidents.");
+box.querySelector = (sel) => sel === "text.t" ? name : title;
+const head = node(), text = node();
+var document = { getElementById: (id) => id === "what" ? head : text,
+  querySelectorAll: (sel) => sel === "svg g.node" ? [box] : [] };
+"""
+    probe = "box.handlers.mouseenter(); say(JSON.stringify([head.textContent, text.textContent, box.attrs.tabindex]));"
+    with _tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write(stub + script + probe)
+    out = _subprocess.run([runner, f.name], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
-    return json.loads(out.stdout)
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
-def test_a_fake_eval_stream_plays_through_the_page_and_ends_on_the_verdict(tmp_path: Path) -> None:
-    """Every event of an unmodified fake stream is shown, and the verdict is marked FAKE.
-
-    An exception in any handler would stop the page's queue and leave rows
-    missing, so the row count proves every handler ran.
-    """
-    events = fake_eval_stream(2)
-    kinds = {(e["source"], e["kind"]) for e in events}
-    assert ("harness", "metric_scored") in kinds and ("app", "route") in kinds
-    shown = replay(tmp_path, events, "evalstatus,result,b_eval")
-    assert len(shown["rows"]) == len(events)
-    assert [r["kind"] for r in shown["rows"]] == [e["kind"] for e in events]
-    assert shown["text"]["evalstatus"].startswith("FAKE data. Verdict: subset, gate not applied")
-    assert shown["text"]["b_eval"] == "subset, no gate"
-    result = shown["text"]["result"]
-    assert result[result.index("Gate") + 1] == "subset, gate not applied"
-    assert result[result.index("Data") + 1].startswith("FAKE")
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
-def test_a_stopped_eval_stream_says_stopped_and_gives_no_verdict(tmp_path: Path) -> None:
-    """A stop is shown as a stop, never as a verdict."""
-    events = fake_eval_stream(30, stop_after_first_model_call=True)
-    assert events[-1]["kind"] == "eval_failed" and events[-1]["data"]["reason"] == "stopped"
-    shown = replay(tmp_path, events, "evalstatus,b_eval")
-    assert len(shown["rows"]) == len(events)
-    assert shown["text"]["evalstatus"].startswith("FAKE data. Eval run stopped: stopped after 1 of 30 cases")
-    assert shown["text"]["b_eval"] == "stopped"
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
-def test_scores_in_the_judge_pass_show_under_their_own_case(tmp_path: Path) -> None:
-    """Scores arrive after every case is answered; the panel must name the case they belong to.
-
-    The stream is cut right after the first judged case's last score, so the
-    panel still shows progress, not the verdict.
-    """
-    events = fake_eval_stream(2)
-    first = next(e for e in events if e["kind"] == "case_scored")
-    cut = events[: events.index(first)]
-    shown = replay(tmp_path, cut, "result")
-    result = shown["text"]["result"]
-    assert result[result.index("Case") + 1] == f"1 of 2: {first['data']['id']}"
-
-
-def test_a_fake_eval_stream_has_the_shape_the_page_expects() -> None:
-    """Started; per case started and answered; then per case four metrics and scored; finished."""
-    harness = [e["kind"] for e in fake_eval_stream(2) if e["source"] == "harness"]
-    answer_pass = ["case_started", "case_answered"]
-    judge_pass = [*["metric_scored"] * 4, "case_scored"]
-    assert harness == ["eval_started", *answer_pass, *answer_pass, *judge_pass, *judge_pass, "eval_finished"]
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
-def test_a_trace_link_is_followed_only_for_http_urls() -> None:
-    """The run_traced URL travels in an event; a javascript: or data: URL must never become a link."""
-    page = PAGE.read_text()
-    func = re.search(r"function traceHref\(url\) \{.*?\n\}\n", page, re.S).group(0)
-    cases = [
-        "http://127.0.0.1:3000/project/p/traces/abc",
-        "https://x.example/t",
-        "javascript:alert(1)",
-        "data:text/html,x",
-        "not a url",
-        None,
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [
+        "Recall",
+        "In: the question.\nOut: three past incidents.",
+        "0",
     ]
-    script = func + f"console.log(JSON.stringify({json.dumps(cases)}.map(traceHref)));"
-    env = {k: v for k, v in os.environ.items() if k != "NODE_OPTIONS"}
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=20, env=env)
-    assert out.returncode == 0, out.stderr
-    assert json.loads(out.stdout) == [cases[0], cases[1], None, None, None, None]

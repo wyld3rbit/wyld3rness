@@ -7,8 +7,8 @@ What these tests cover
 
 Why fakes
     A scripted `ask` and a fake clock. No Ollama, no real time. The event
-    order IS the contract the console animation depends on, so it is
-    asserted exactly, not loosely.
+    order IS the contract tracing depends on (a node span opens on
+    node_entered and closes on node_exited), so it is asserted exactly.
 """
 
 import json
@@ -52,8 +52,8 @@ def test_make_emit_stamps_elapsed_time_from_the_injected_clock():
     got: list[Event] = []
     ticks = iter([10.0, 12.5])
     emit = make_emit(got.append, lambda: next(ticks))
-    emit("run_started", question="q")
-    assert got == [Event("run_started", 2.5, {"question": "q"})]
+    emit("route", target="large")
+    assert got == [Event("route", 2.5, {"target": "large"})]
 
 
 def test_confident_small_answer_event_order():

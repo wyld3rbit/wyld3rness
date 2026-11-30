@@ -3,7 +3,7 @@
 Why a module of its own: the call and its settings are infrastructure, the triage
 record and its rules are domain. `findyfixy.triage.record` knows nothing about Ollama, so it
 can be tested and reused without it. Everything that builds an answering model
-(the router, the stress variants, the investigator) takes its settings from here,
+(the router, the investigator) takes its settings from here,
 so a change to temperature or timeout is made once.
 
 Nothing runs at import time except importing the client library.
@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from findyfixy.triage.record import Reply, Triage
 
 # How the answering model is called, defined once for every place that builds it
-# (`ollama_ask`, the stress variant, the investigator).
+# (`ollama_ask`, the investigator).
 #
 # Temperature 0 is greedy decoding: the most likely token every time. The same
 # alert then gets the same triage, which an on-call tool needs for trust and
@@ -49,7 +49,7 @@ def answer_options() -> dict[str, Any]:
     }
 
 
-def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage) -> str:
+def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage, max_output_tokens: int | None = None) -> str:
     """The real `ask`: call one Ollama model and return its raw reply text.
 
     `format=<JSON Schema>` turns on constrained decoding: Ollama masks tokens
@@ -65,10 +65,16 @@ def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage) -> str
     The call is greedy (temperature 0) and has a read timeout; see
     `answer_options`.
 
+    `max_output_tokens` caps the reply (Ollama's `num_predict`), for a caller
+    that budgets the call's worst case (findyfixy/oncall/decide.py); None leaves
+    the reply uncapped, as the eval gate's calls are.
+
     Fails when: Ollama is not running (connection error), the model is not
     pulled (404), or the server stalls past the timeout. Nothing here retries.
     """
-    llm = ChatOllama(model=model, format=schema.model_json_schema(), **answer_options())
+    llm = ChatOllama(
+        model=model, format=schema.model_json_schema(), num_predict=max_output_tokens, **answer_options()
+    )  # num_predict None is ChatOllama's default: no cap
     return reply_from(llm.invoke(prompt))
 
 

@@ -1,1 +1,1 @@
-"""The live console: the page server, its eval run, scripted fakes and hot reload."""
+"""The console: the incident room, a static map of Parts 1 to 6, and hot reload."""

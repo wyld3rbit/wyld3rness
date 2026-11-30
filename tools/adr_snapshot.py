@@ -1,11 +1,16 @@
-"""Draw the architecture as it stood at the close of each phase, from the live page.
+"""Draw the architecture as it stood at the close of each phase, from the page of Parts 1 to 6.
 
 Why: an ADR must show the system as it was when the decision was made. The
-page code/examples/findyfixy/src/findyfixy/console/static/architecture.html shows only the latest state, and GitHub shows
+page code/examples/findyfixy/src/findyfixy/console/static/architecture.html shows one state, and GitHub shows
 an .html file as source. This script reads the page's own SVG, keeps the nodes
 that existed at a phase, marks the ones built later as planned, and writes a
 standalone SVG that GitHub renders inside a Markdown file. One source, so the
 picture cannot drift from the page.
+
+Frozen at phase 6. The page is now a static map of Parts 1 to 6 (the console's
+/parts-1-6) and stays at phase 6: it is no longer the live visualizer. Later
+architecture pictures are drawn from the spec files in docs/adr/fig by
+tools/diagram.py, which still takes each box's icon from this page.
 
 Frozen phases. Phases 1 to 4 were drawn from a one-lane page. On Day 5 the page
 became two lanes (the harness on top, the app it tests below), and every node

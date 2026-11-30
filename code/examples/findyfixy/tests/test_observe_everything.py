@@ -3,10 +3,10 @@
 What these tests cover
     `CommandTrace` is a no-op without tracing and one trace with steps inside
     with it; a failed command or step is an error trace, re-raised. Every
-    trace's top span carries `user.id` (and only the top span). A hunt's runs
-    share one session. The console's HTTP requests are traces with method,
-    path and status, except the dev poll. A tool path run and an MCP tool
-    call record what they cost and did.
+    trace's top span carries `user.id` (and only the top span). The console's
+    HTTP requests are traces with method, path and status, except the dev poll
+    and the room's stream. A tool path run and an MCP tool call record what
+    they cost and did.
 
 What a staff+ reader should notice
     The user lands on top spans through a span processor in the provider,
@@ -24,8 +24,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 import pytest
 
-from findyfixy.events import Event
-from findyfixy.observability.adapter import EventSpans
 from wyld3rness.trace.command import CommandTrace
 from wyld3rness.trace.tracing import TraceConfig, Tracing
 
@@ -110,40 +108,24 @@ def test_trace_user_comes_from_the_setting_with_local_as_the_default(tmp_path, m
     assert read_tracing(stack_env=env).user_id == "oncall-7"
 
 
-def test_a_hunts_runs_share_one_session_and_a_later_run_has_none(traced) -> None:
-    """hunt_started to hunt_finished: every run in between carries the same session.id."""
-    tracing, exporter = traced
-    adapter = EventSpans(tracing.tracer())
-    events = [
-        ("hunt_started", {"max": 2}),
-        ("run_started", {"question": "a"}),
-        ("run_finished", {"triage": {}}),
-        ("run_started", {"question": "b"}),
-        ("run_finished", {"triage": {}}),
-        ("hunt_finished", {}),
-        ("run_started", {"question": "c"}),
-        ("run_finished", {"triage": {}}),
-    ]
-    for kind, data in events:
-        adapter(Event(kind, 0.0, data))
-    tracing.flush()
-    roots = [s for s in exporter.get_finished_spans() if s.parent is None]
-    by_input = {s.attributes["langfuse.observation.input"]: s.attributes.get("session.id") for s in roots}
-    assert by_input["a"] == by_input["b"] and by_input["a"].startswith("hunt ")
-    assert by_input["c"] is None
-    assert adapter.errors == 0
-
-
-def test_console_requests_are_traces_except_the_dev_poll(traced) -> None:
-    """GET /config is a trace with method, path and status; /favicon.ico is not."""
-    from findyfixy.console.server import RunHub, serve
+def test_console_requests_are_traces_except_the_dev_poll(traced, tmp_path) -> None:
+    """GET /parts-1-6 is a trace with method, path and status; /favicon.ico is not."""
+    from findyfixy.console.oncall import Room
+    from findyfixy.console.server import serve
 
     tracing, exporter = traced
-    hub = RunHub(live_models=None, sleep=lambda s: None, fake_delay=0, tracing=tracing)
-    server = serve(hub, port=0)
+    room = Room(
+        edge="http://edge",
+        log_path=tmp_path / "log.sqlite",
+        compose_file=tmp_path / "c.yml",
+        workspace=tmp_path,
+        fetch=lambda url: "",
+        follow_logs=lambda since: [],
+    )
+    server = serve(room, tracing, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
-    for path in ("/config", "/favicon.ico"):
+    for path in ("/parts-1-6", "/favicon.ico"):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", path, headers={"Host": f"127.0.0.1:{port}"})
         conn.getresponse().read()
@@ -152,8 +134,8 @@ def test_console_requests_are_traces_except_the_dev_poll(traced) -> None:
     server.server_close()
     by = spans(tracing, exporter)
     assert "GET /favicon.ico" not in by
-    request = by["GET /config"]
-    assert request.attributes["http.request.method"] == "GET" and request.attributes["url.path"] == "/config"
+    request = by["GET /parts-1-6"]
+    assert request.attributes["http.request.method"] == "GET" and request.attributes["url.path"] == "/parts-1-6"
     assert request.attributes["http.response.status_code"] == 200
 
 
@@ -226,26 +208,11 @@ def test_command_trace_reads_dot_env_before_deciding(monkeypatch) -> None:
     assert calls == ["load_env"]
 
 
-def test_the_event_stream_is_not_traced_as_a_request() -> None:
-    """A viewer's stream would hold a request span open for minutes; the runs it streams are traced."""
+def test_the_rooms_stream_is_not_traced_as_a_request() -> None:
+    """The room's stream never ends: as a request span it would stay open for as long as a tab does."""
     from findyfixy.console.server import QUIET_ROUTES, UNTRACED_ROUTES
 
-    assert "/events" in UNTRACED_ROUTES and set(QUIET_ROUTES) <= set(UNTRACED_ROUTES)
-
-
-def test_a_traced_console_run_announces_its_trace_link_right_after_it_starts(traced) -> None:
-    """run_traced follows run_started with the run's own trace id and its backend link."""
-    from findyfixy.observability.adapter import traced_sink
-
-    tracing, exporter = traced
-    seen: list[Event] = []
-    sink = traced_sink(EventSpans(tracing.tracer()), seen.append, lambda tid: f"http://lf/traces/{tid}")
-    for kind, data in [("run_started", {"question": "a"}), ("run_finished", {"triage": {}})]:
-        sink(Event(kind, 0.0, data))
-    root = next(s for s in spans(tracing, exporter).values() if s.parent is None)
-    trace_id = format(root.context.trace_id, "032x")
-    assert [e.kind for e in seen] == ["run_started", "run_traced", "run_finished"]
-    assert seen[1].data == {"trace_id": trace_id, "url": f"http://lf/traces/{trace_id}"}
+    assert "/oncall/events" in UNTRACED_ROUTES and set(QUIET_ROUTES) <= set(UNTRACED_ROUTES)
 
 
 def test_a_trace_url_needs_the_backend_project() -> None:

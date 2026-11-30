@@ -14,8 +14,10 @@
 
 What a case is
     The question is the incident as a responder has it when the fix goes in
-    (findyfixy/recorded.py `render_case`). The reference is the true cause and
-    fix in words, shown in a report beside the answer. The expected labels are
+    (findyfixy/recorded.py `render_case`), built by the live path on the
+    recorded snapshot (findyfixy/gather.py `replayed_case`), so the gate grades
+    the code a live incident runs. The reference is the true cause and fix in
+    words, shown in a report beside the answer. The expected labels are
     the cause and the fix label, graded by exact match: the harness's eval
     runs no judge for these cases (`Session.metrics` is empty).
 
@@ -42,12 +44,16 @@ Limits
     a new system would not. Every storm starts on fresh containers, so the
     only deploy in an incident's log is the bad one, and a rule "a live deploy
     means roll it back" cannot be wrong here. Both make the baselines a
-    ceiling, not a typical runbook.
+    ceiling, not a typical runbook. It has no catch-all rule: a storm no rule
+    recognises gets no answer, graded as a miss, where the first build's last
+    rule called anything else a retry storm (and was right on every golden
+    case by that luck). The loop's experiment blinds it to some kinds
+    (`runbook(..., blind=...)`) to stand for the runbook a real team has.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 import json
 from pathlib import Path
 import random
@@ -57,8 +63,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from findyfixy.gather import replayed_case
 from findyfixy.paths import DATA
-from findyfixy.recorded import RECORDED_PATH, labels, read_recorded, render_case
+from findyfixy.recorded import RECORDED_PATH, labels, read_recorded
 from findyfixy.triage.diagnosis import CAUSES, PlainAction, TargetedAction, fix_action, fix_label
 from wyld3rness.eval.case import Case
 
@@ -111,7 +118,7 @@ def build_golden(
                 if queue and len(picked) < per_cause:
                     picked.append(queue.pop())
         for r in sorted(picked, key=lambda r: r["id"]):
-            question = render_case(r)
+            question = replayed_case(r)  # the live path, on the recorded snapshot (findyfixy/gather.py)
             if len(question) > MAX_QUESTION_CHARS:
                 raise ValueError(f"{r['id']}: the case is {len(question)} characters, over {MAX_QUESTION_CHARS}")
             cases.append(
@@ -159,12 +166,22 @@ def nearest_neighbour(recalled: Sequence[Mapping[str, Any]]) -> dict[str, str] |
     return labels(recalled[0]) if recalled else None
 
 
-def runbook(row: Mapping[str, Any]) -> dict[str, str]:
-    """Rules on one incident's signals, in the order an operator checks them. Pure.
+def runbook(row: Mapping[str, Any], blind: Collection[str] = ()) -> dict[str, str] | None:
+    """Rules on one incident's signals, in the order an operator checks them; None when no rule matches. Pure.
 
-    Each rule reads one signal a person would put on a dashboard. The last
-    rule is the default: a gateway that retries at once, with nothing else
-    wrong, is a retry storm.
+    Each rule reads one signal a person would put on a dashboard and names one
+    cause and its fix. There is no catch-all: a storm the rules do not
+    recognise gets no fix (None) instead of a wrong one, so a caller can hand
+    it over or pass it on.
+
+    `blind` names causes the runbook has no rule for, as a real runbook misses
+    failures nobody has seen yet. Their rules are removed, nothing else: the
+    remaining rules still run in order on the same signals. So a blinded
+    kind's storm gets None when no other rule reads its signals, and another
+    kind's fix when another rule genuinely does (blind to `compound`, a hot
+    shard on a gateway that retries at once still shows the retry storm's
+    signal, backoff off, and gets the retry storm's fix). Falling through to a
+    rule that does not match would be a catch-all again, so it never happens.
     """
     metrics = row["signals"]["metrics"]
     gateway, ledger = metrics.get("gateway", {}), metrics.get("ledger", {})
@@ -187,24 +204,23 @@ def runbook(row: Mapping[str, Any]) -> dict[str, str]:
     runaway = top is not None and keys[top] > 10 * max(statistics.median(others) if others else 0.0, 1.0)
     notify_ms = gateway.get("gateway_notify_ms_sum", 0.0) / max(gateway.get("gateway_notify_ms_count", 0.0), 1.0)
     backoff = gateway.get("gateway_backoff_enabled", 1.0) == 1.0
+    cap: list[TargetedAction | PlainAction] = [fix_action("rate_cap", top)] if top is not None else []
 
-    def answer(cause: str, *fix: TargetedAction | PlainAction) -> dict[str, str]:
-        return {"cause": cause, "fix": fix_label(list(fix))}
-
-    if live:
-        return answer("config_push", fix_action("rollback", live[-1]["id"]))
-    if full:
-        return answer("disk_full", *(fix_action("raise_quota", s) for s in full))
-    if attempts.get("refused"):
-        return answer("expired_credential", fix_action("rotate_credential"))
-    if attempts.get("nopool"):
-        return answer("pool_exhaustion", fix_action("raise_pool"))
-    if notify_ms > NOTIFY_SLOW_MS:
-        return answer("slow_dependency", fix_action("notify_async"))
-    if runaway and top is not None:
-        cap = fix_action("rate_cap", top)
-        return answer("hot_shard", cap) if backoff else answer("compound", cap, fix_action("backoff_on"))
-    return answer("retry_storm", fix_action("backoff_on"))
+    # (cause, its signal, its fix), in the order an operator checks them. The fix is built only when the rule matches.
+    rules: list[tuple[str, bool, Callable[[], list[TargetedAction | PlainAction]]]] = [
+        ("config_push", bool(live), lambda: [fix_action("rollback", live[-1]["id"])]),
+        ("disk_full", bool(full), lambda: [fix_action("raise_quota", s) for s in full]),
+        ("expired_credential", bool(attempts.get("refused")), lambda: [fix_action("rotate_credential")]),
+        ("pool_exhaustion", bool(attempts.get("nopool")), lambda: [fix_action("raise_pool")]),
+        ("slow_dependency", notify_ms > NOTIFY_SLOW_MS, lambda: [fix_action("notify_async")]),
+        ("hot_shard", runaway and backoff, lambda: cap),
+        ("compound", runaway and not backoff, lambda: [*cap, fix_action("backoff_on")]),
+        ("retry_storm", not backoff, lambda: [fix_action("backoff_on")]),
+    ]
+    for cause, matches, fix in rules:
+        if matches and cause not in blind:
+            return {"cause": cause, "fix": fix_label(fix())}
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:

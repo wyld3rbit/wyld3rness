@@ -1,10 +1,11 @@
 """FindyFixy's run events as OpenTelemetry spans: the adapter between findyfixy/events.py and harness/trace.
 
 What it does
-    `EventSpans` is an event sink. Give it every `Event` of a run, in order,
-    and it builds that run's trace through `wyld3rness.trace.spans.SpanTree`:
+    `EventSpans` is an event sink. Open a run on it (`start_run`), give it
+    every `Event` of that run, in order, and end it (`finish_run`); it builds
+    the run's trace through `wyld3rness.trace.spans.SpanTree`:
 
-        run_started              root span "findyfixy run" (the question is the trace input)
+        start_run                root span "findyfixy run" (the question is the trace input)
         node_entered/exited      one span per graph node: recall (a retriever),
                                  investigate, small, large
         model_request/reply      a generation span: model, served-by model,
@@ -12,28 +13,21 @@ What it does
         tool_call/result         a tool span inside investigate. Several calls from one
                                  reply are siblings, and results close them in call
                                  order. A call never run (the turn cap) ends as an error
-        validation, retry,       events on the span in progress
-        fault_injected
+        validation, retry        events on the span in progress
         route                    an event, and the route target on the root span
-        run_finished/failed      the triage (or the error) as the trace output; ends the trace
+        finish_run               the triage (or the error) as the trace output; ends the trace
 
-    A hunt (many runs on one emitter) sends `run_started` once per run, so each
-    run gets its own trace, and all of them share one `session.id` (from
-    `hunt_started` to `hunt_finished`), which Langfuse shows as one session.
-    The `hunt_*` events have no span of their own.
-
-    An eval case has no `run_started` event: the graph alone runs, inside the
-    harness's case span. `RunTracer` covers that: the code that runs a case
-    opens the run directly (`with run_tracer.run(question) as spans`), the
-    session's shared emitter forwards events to the run open on the calling
-    thread, and the run's spans nest under the case span through
-    OpenTelemetry's current context.
+    The graph emits no start or end event: the code that runs it opens the
+    run. `RunTracer` does that for `make triage` and for eval cases: it opens
+    the run directly (`with run_tracer.run(question) as spans`), a shared
+    emitter forwards events to the run open on the calling thread, and the
+    run's spans nest under whatever span is current there (an eval case's span,
+    through OpenTelemetry's current context).
 
 Why an adapter and not spans in the graph
     The graph already reports every step through `emit` (findyfixy/events.py), and
-    the console, the tests and the event log read the same stream. Tracing is
-    one more reader. The graph does not change, and a run with tracing off is
-    the same code path as before.
+    the tests read the same stream. Tracing is one more reader. The graph does
+    not change, and a run with tracing off is the same code path as before.
 
 Failure modes
     - The sink runs on the run's own thread, so it must never block: it only
@@ -49,11 +43,10 @@ Failure modes
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
-import uuid
 
 from findyfixy.events import Emit, Event
 from wyld3rness.trace.spans import (
@@ -82,7 +75,7 @@ class EventSpans:
     """An event sink that turns one emitter's events into traces. One per emitter."""
 
     def __init__(self, tracer: Tracer) -> None:
-        """Hold the tracer. No span exists until `run_started`."""
+        """Hold the tracer. No span exists until `start_run`."""
         self._tracer = tracer
         self._tree: SpanTree | None = None
         # Tool calls opened and not yet answered, oldest first. Tool results
@@ -90,13 +83,7 @@ class EventSpans:
         # pending call is the one a result answers.
         self._pending_tools: list[str] = []
         self._tool_seq = 0
-        self._session: str | None = None  # set during a hunt
         self.errors = 0  # mapping bugs swallowed; tests assert it stays 0
-
-    @property
-    def trace_id(self) -> str | None:
-        """The trace id of the run in progress, or None between runs."""
-        return self._tree.trace_id if self._tree is not None else None
 
     def __call__(self, event: Event) -> None:
         """Map one event. Never raises: see "Failure modes" above."""
@@ -112,28 +99,8 @@ class EventSpans:
     def _handle(self, event: Event) -> None:
         """The mapping table in the module docstring, one branch per event kind."""
         d: dict[str, Any] = event.data
-        if event.kind == "hunt_started":
-            self._session = f"hunt {uuid.uuid4().hex[:12]}"
-            return
-        if event.kind == "hunt_finished":
-            self._session = None
-            return
-        if event.kind == "run_started":
-            self.start_run(
-                d.get("question"),
-                {
-                    "findyfixy.run": d.get("run"),
-                    "findyfixy.mode": d.get("mode"),
-                    "findyfixy.small_model": d.get("small_model"),
-                    "findyfixy.large_model": d.get("large_model"),
-                    "findyfixy.threshold": d.get("threshold"),
-                    "findyfixy.tools": d.get("tools"),
-                    "findyfixy.recall": d.get("recall"),
-                },
-            )
-            return
         tree = self._tree
-        if tree is None:  # an event outside a run (a hunt's own events)
+        if tree is None:  # an event outside a run: nothing to attach it to
             return
         kind = event.kind
         if kind == "node_entered":
@@ -200,24 +167,18 @@ class EventSpans:
                     output=d.get("result"),
                     error="tool returned an error" if d.get("error") else None,
                 )
-        elif kind in ("validation", "retry", "fault_injected", "route"):
+        elif kind in ("validation", "retry", "route"):
             tree.event(kind, {k: attribute_value(v) for k, v in d.items()})
             if kind == "route":
                 tree.set({"findyfixy.route": d.get("target")})
-        elif kind == "run_finished":
-            self.finish_run(output=d.get("triage"), model_used=d.get("model_used"))
-        elif kind == "run_failed":
-            self.finish_run(error=f"{d.get('error_type')}: {d.get('error')}")
 
     def start_run(self, question: Any, attributes: Mapping[str, Any] | None = None) -> None:
-        """Open a run's top span: what `run_started` does, for callers that emit no such event."""
-        if self._session is not None:
-            attributes = {**(attributes or {}), "session.id": self._session}
+        """Open a run's top span. The question is the trace's input."""
         self._tree = SpanTree(self._tracer, TRACE_NAME, input=question, attributes=attributes)
         self._pending_tools = []
 
     def finish_run(self, *, output: Any = None, error: str | None = None, model_used: str | None = None) -> None:
-        """End the open run, if any: what `run_finished` and `run_failed` do."""
+        """End the open run, if any, with the triage as its output or the error that stopped it."""
         tree, self._tree = self._tree, None
         if tree is None:
             return
@@ -275,26 +236,3 @@ class RunTracer:
                 spans(Event(kind, 0.0, data))  # spans use real time; `t` is not read
 
         return traced
-
-
-def traced_sink(
-    spans: EventSpans, sink: Callable[[Event], None], link: Callable[[str], str | None]
-) -> Callable[[Event], None]:
-    """One sink for a traced console run: tracing first, then the viewer, plus each run's trace link.
-
-    Tracing sees each event first, so a trace is complete before any viewer
-    hears its run end. After `run_started` opens a trace, the viewer also gets
-    `run_traced` with the trace id and `link(trace_id)`, the backend page that
-    shows it (None when the backend project is not known), so the event log
-    can link each run to its trace. A run whose trace failed to open gets no
-    `run_traced`.
-    """
-
-    def both(event: Event) -> None:
-        """Pass `event` to tracing and the viewer; announce a newly opened trace."""
-        spans(event)
-        sink(event)
-        if event.kind == "run_started" and (trace_id := spans.trace_id) is not None:
-            sink(Event("run_traced", event.t, {"trace_id": trace_id, "url": link(trace_id)}))
-
-    return both

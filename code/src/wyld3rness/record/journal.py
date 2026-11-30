@@ -51,7 +51,7 @@ class UnfinishedStep(RuntimeError):
     """A step started and never ended, and the caller did not declare it safe to run again."""
 
 
-def _plain(value: Mapping[str, Any], what: str) -> dict[str, Any]:
+def recorded_form(value: Mapping[str, Any], what: str) -> dict[str, Any]:
     """`value` as JSON gives it back: what the log stores and a resumed run reads. Raises TypeError."""
     try:
         plain: dict[str, Any] = json.loads(json.dumps(dict(value), allow_nan=False))
@@ -111,14 +111,15 @@ class Journal:
 
     def _append(self, kind: type[AnyEvent], **fields: Any) -> None:
         event = kind(incident=self.incident, seq=self._state.next_seq, at=self._clock(), **fields)
+        state = fold(self.incident, [*self._events, event])  # checked before it is stored: never a log that cannot fold
         self._store.append(event)  # SeqConflict if another writer appended first
         self._events.append(event)
-        self._state = fold(self.incident, self._events)
+        self._state = state
         self._on_event(event)
 
     def open(self, trigger: Mapping[str, Any]) -> State:
         """Open the incident with what started it. A resumed run that finds it open with the same trigger is a no-op."""
-        trigger = _plain(trigger, "the trigger")
+        trigger = recorded_form(trigger, "the trigger")
         if self._state.opened:
             if self._state.trigger != trigger:
                 raise LogInvalid(f"{self.incident} is already open, with another trigger")
@@ -152,15 +153,35 @@ class Journal:
                 "it may have acted, so it is not run again unless the agent declares that harmless"
             )
         self._append(
-            Started, step=step, input=_plain(input, f"{step}'s input"), attempt=state.attempts.get(step, 0) + 1
+            Started, step=step, input=recorded_form(input, f"{step}'s input"), attempt=state.attempts.get(step, 0) + 1
         )
         try:
-            output = _plain(fn(), f"{step}'s output")
+            output = recorded_form(fn(), f"{step}'s output")
         except Exception as err:
             self._append(Failed, step=step, error=f"{type(err).__name__}: {err}")
             raise
         self._append(Finished, step=step, output=output)
         return output
+
+    def started_input(self, step: str) -> dict[str, Any]:
+        """The input of `step`'s latest `started` event: what it was about to act on. KeyError if none."""
+        for event in reversed(self._events):
+            if isinstance(event, Started) and event.step == step:
+                return dict(event.input)
+        raise KeyError(step)
+
+    def abandon(self, step: str, reason: str) -> State:
+        """Record an unfinished step as failed with `reason`, without running it again.
+
+        For a step that may have acted and is not safe to redo: the caller has
+        decided what to do instead (an agent's safe state), and the log must
+        say the step ended, so the incident can close. Raises LogInvalid if
+        the step is not unfinished.
+        """
+        if step not in self._state.unfinished:
+            raise LogInvalid(f"{self.incident}: {step} is not unfinished, so it cannot be abandoned")
+        self._append(Failed, step=step, error=f"abandoned: {reason}")
+        return self._state
 
     def close(self, outcome: str) -> State:
         """Close the incident. A resumed run that finds it closed with the same outcome is a no-op."""

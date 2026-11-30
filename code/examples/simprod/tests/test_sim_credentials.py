@@ -118,3 +118,10 @@ def test_every_service_with_actions_is_deployed_with_its_guard() -> None:
         assert block, service
         assert "BAO_ADDR: http://openbao:8200" in block.group(1), service
         assert "/run/bao/verify.token:ro" in block.group(1), service
+
+
+def test_the_token_header_is_the_one_the_harness_sends() -> None:
+    from simprod import credentials
+    from wyld3rness.loop.credential import HEADER
+
+    assert credentials.HEADER == HEADER

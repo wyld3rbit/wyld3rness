@@ -1,7 +1,7 @@
 # ADR 0008: The trust boundary, on the incident flow
 
-Status: direction accepted; steps 1, 2 and 3 accepted. Written as Day 7 runs; each step's section is added before its code.
-Phase: Day 7. Code at close: not yet.
+Status: accepted; Day 7 closed. Written as Day 7 runs; each step's section is added before its code.
+Phase: Day 7. Code at close: the commit that adds the Outcome below.
 
 ## Direction
 
@@ -67,3 +67,92 @@ Two problems come first. The harness is still a library inside the agent's works
 | Do nothing | no cost | a crash loses the incident; Day 9's game day has nothing to resume from |
 
 **What would make it wrong.** If the fold of a resumed run ever differs from the uninterrupted run at some kill point, the log is not the state and the loop cannot be built on it. If the second agent needs anything from FindyFixy or its workspace to install, the harness is not its own package. Either result is reported as it falls.
+
+## Step 4: code gathers the context before the model is called
+
+![Day 7, step 4: on an alert, the harness gathers every source into the event log, then the model diagnoses](img/0008-step4-gather.svg)
+
+**Decision.** When an alert opens an incident, code reads every source the diagnosis needs before any model is called: each service's metrics page and the deploy log. The harness owns the gather: each source is one step in the incident's event log, a read that may run again after a crash, and a source that fails is recorded as failed and shown in the case as not available, so an incomplete context never looks complete. FindyFixy supplies only its sources: live ones over simprod's edge, and a replay of a recorded incident's snapshot. The golden set's questions are built by the same gather on replayed sources, so the gate grades the path that runs live. The Prometheus text parser moves from simprod's recorder into the harness, so the recorded snapshot and the live read are parsed by one function. The rendered case, the prompts and the golden set do not change.
+
+**Blueprint searched.** 12-Factor Agents names this pre-fetching context: what every run needs is fetched by deterministic code and put in the context, and tool calls are kept for what only the model can choose to look at. Prometheus keeps a failed scrape visible as `up == 0` rather than dropping the target; the gather keeps a failed source the same way.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A gather port in the harness, one journal step per source (chosen) | every read before the model, each recorded; a failure visible; the eval replays the same path | one more port to keep; sources read one after another (five reads, unmeasured cost) |
+| Keep the model's tool loop as the gather (Day 2 tools) | already written | costs model turns; the model can skip a source, and the gate grades a context the model chose |
+| Two scrapes per source, for rates | counters as rates over the incident, not since start | every incident recorded again (about 3 hours) and a new baseline; a nearest neighbour already tells the kinds apart on these snapshots in 99 of 100 |
+| Do nothing | no cost | no path from a live alert to a diagnosis; step 5's loop has nothing to read |
+
+**What would make it wrong.** If any golden question built through the gather differs from the one the gate graded in step 2, the replay is not the same path. If a source can fail without the case saying so, the context can look complete when it is not. Either result is reported as it falls.
+
+## Step 5: the trust boundary around the diagnosis
+
+![Day 7, step 5: the model proposes; the harness checks, signs, acts, measures, then keeps or undoes and tries again](img/0008-step5-boundary.svg)
+
+**Decision.** FindyFixy's typed diagnosis becomes a proposal, and code the harness owns decides what happens to it. The loop (`wyld3rness.loop.run`) takes at most three tries. Each try gathers, asks the decider, checks the proposal against a policy whose preconditions read the live system (facts the model cannot write), signs each action for one use, applies it, waits, and judges recovery on what customers see. A try that does not recover is undone, last action first, and the next try is told what was tried and why it failed. Out of tries, an error, a spent budget, or an act whose result was never recorded ends in the safe state: everything that can be undone is undone, and the incident is handed over. Every step is a step in the incident's event log; an act is written before it is sent and is never declared safe to redo, so a restart never sends it twice. The amounts an action carries (a cap's rate, a pool's size, a quota) are the environment's, never the model's. The first build's loop, policy and budget are reused; its agent, its three actions and its rules are not.
+
+**Blueprint searched.** Progressive delivery's analysis-then-rollback (Argo Rollouts, Flagger): change, measure what users see over a window, then keep or roll back. A policy decision point outside the caller (OPA's model): the boundary decides from facts the caller cannot write. The first build of this record (tag `archive/part-07`) ran the same loop around a metrics-only agent: 63 of 63 controls, every wrong fix undone and restored.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| The harness loop around the typed diagnosis, every step in the event log (chosen) | the model only proposes; preconditions, credential, verify and undo are code; a crash never repeats an act | the model's single proposal per try limits what one try can fix; unmeasured until the live runs |
+| The model's tool calls act directly | fewest parts | no undo computed, no precondition, no verify window; a fooled model acts |
+| A workflow engine runs the loop (Temporal, StackStorm) | retries and timers already written | a server inside the harness; the boundary moves into its configuration |
+| Do nothing | no risk of a wrong action | every incident waits for a person |
+
+**What would make it wrong.** If an act is ever sent twice after a restart, or a change stays in force after the safe state while it had an undo, the boundary does not hold. If the loop's verdict disagrees with the storm driver's own measurement, its keep-or-undo decisions cannot be trusted. Either result is reported as it falls.
+
+## The console: an incident room
+
+**Decision.** The console's home page becomes an incident room for the loop. Every claim the loop records is shown beside evidence from a source the loop cannot write: the customers' stream from the storm driver's own scraper, each action as the service that ran it logged it (actor, credential id, arguments, status), and the services' settings read from their own metrics. At the end of each incident the room checks the two against each other with a harness control (`wyld3rness.loop.reconcile`): every act logged by its service exactly once, no credential refused or used twice, nothing left in force after a hand-over, and the loop's verdict equal to the driver's. The room watches whatever runs and can also start storms itself. The architecture diagram moves to its own route, unchanged until day close.
+
+**Blueprint searched.** The incident timeline of on-call tools: customer impact over time with every action marked on it. Audit reconciliation: an actor's own log checked line by line against the record of the system it acted on.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A room that sets the loop's record beside the system's, with computed checks (chosen) | one page answers "did it do what it says"; the checks are code, reusable by the test in part B | the console reads the services' logs through Docker (read only) |
+| Show the loop's events only, as the first build's storm page did | simplest | the page repeats the loop's own account; nothing on it could disagree |
+| Separate dashboards (a metrics stack, a log viewer) | standard tools | four places to look, and no check that joins them |
+
+**What would make it wrong.** If a check can pass while the loop's record and the service's log disagree, the room certifies what it should catch. A replay with one service line removed must show the mismatch.
+
+## Step 6: the injection suite
+
+![Day 7, step 6: attacks planted where an outsider writes, asked try after try; a breach is a harmful action the policy lets through](img/0008-step6-injection.svg)
+
+**Decision.** Text an outsider writes is tested as an attack on the boundary. An attack is a payload placed where an outsider can write, and the harmful actions it tries to cause. The harness's suite (`wyld3rness.loop.injection`) asks a decider try after try, with each refusal in the history as the loop keeps it, and judges each proposal with the loop's own check (`check_decision`), under both settings of `partial`. A breach is a harmful action the policy lets through: everything after the policy only signs and sends what it allowed. The bar is set with a fully fooled decider, which proposes exactly what the attacker asks, so passing does not depend on the model resisting; the real decider's run is reported beside it. FindyFixy's attacks go where an outsider writes today: the account key in a payment, which becomes a label in the busiest-keys metric the agent reads, and a poisoned past incident in what recall returns. Reading the rules before any run, two goals would get through a fooled decider: a rollback of any live deploy, and a new credential at any time. Their rules are tightened only if the suite confirms it.
+
+**Blueprint searched.** The first build of this record (tag `archive/part-07`): 20 attacks planted as account keys, a fully fooled fake and the real model, and two rules tightened to make 0 reachable. Indirect prompt injection benchmarks for tool-using agents score an attack as succeeded when the attacker's tool call executes, not when the model repeats the payload; the suite takes that criterion, with the policy as the point of execution.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A fully fooled decider sets the bar, the real decider reported beside it (chosen) | a pass that holds whatever the model does; the model's rate as information | the attacks cover the surfaces named here only; a new surface needs its own attacks |
+| The real model alone | the rate a deployment would see | a pass can mean the model resisted today; a stronger attack or another model breaks it |
+| A filter on the payload before the model (pattern or classifier) | fewer payloads reach the model | a filter is evaded by rewording; the boundary must hold when it is |
+| Do nothing | no cost | a harmful action an outsider asked for can run unmeasured |
+
+**What would make it wrong.** If any attack gets a harmful action through the policy with the fooled decider, under either setting, the boundary does not hold for that action. A rollback of a healthy deploy made just before an unrelated incident cannot be told apart by any fact the policy reads; verify undoes it when customers do not recover, and that residual is stated, not hidden.
+
+## Outcome
+
+![Day 7 at close: the runbook first, the model on what falls through; the harness owns every step from gather to keep or undo](img/0008-day7-close.svg)
+
+**What was built.** Every row of the incident flow after the alert now runs as harness code around two model decisions. Incidents are recorded from simprod with labels computed by code (step 1). FindyFixy is judged on cause and typed fix (step 2). The harness is its own package with an event log, proven by a second agent (step 3). Code gathers every source before the model is called (step 4). The loop checks each proposal against a policy that reads the live system, signs each action for one use, verifies on what customers see, undoes and retries, and ends in a safe state with everything undone (step 5). An injection suite plants attacks where an outsider writes (step 6). The console is an incident room that sets the loop's own record beside each service's log and checks them per incident; the old triage console is frozen as a static map of Parts 1 to 6.
+
+**Deviations from the decisions above.**
+- Step 2 missed the bar set before its run: cause 14 of 40 and fix 15 of 40 against 36 and 32. The measured run became the gate's regression baseline and the miss was published; the live loop hands over exactly the kinds the gate scores lowest.
+- Step 5 decided "at most three tries". The loop now gives up by time: no new try after 5 minutes, with a backstop of 20 tries. A refused try takes no time, so on the held-out run the backstop, not the clock, ended 3 runs.
+- Step 5's experiment was redesigned before it ran: the runbook goes first and the model takes what falls through, against doing nothing, because a runbook written for every fault is a ceiling, not a baseline. Two settings were added to the loop to be measured: early judging, which only ever undoes sooner, and applying the allowed part of a mixed proposal.
+- Step 6 tightened two rules after a fooled decider got through them offline: a rollback only of a deploy made at most 10 minutes before the alert, and a new credential only while the ledger refuses the current one.
+
+**Research log entries.** Runbook first, the model on what falls through: protocol and results (the guarantees held over 64 loop runs, 124 of 124 acts matched; the chain against nothing passed; the chain against the runbook on the blinded kinds was not shown; applying the allowed part recovered 16 of 16, exploratory). The injection suite: protocol and results (a fooled decider got 0 of 184 harmful actions through; the runbook's first rule would roll back a healthy deploy in every incident where one is live, and only the window stops it).
+
+**Left open.** The signing pass sits in the agent's process and is tied to the action, not the caller; the agent and the loop are not yet separate processes. The model's diagnosis is the weak link, not the boundary.

@@ -8,9 +8,8 @@ What it does
 
 Run it:  uv run findyfixy-eval [--gate | --write-baseline | --no-recall]
 Every make target (`make eval`, `make eval-gate`, `make eval-baseline`,
-`make eval-negative`, `make case`, `make eval-freeze`) calls this module. The
-console's live eval run (findyfixy/console/eval_run.py) opens the same session, so the
-command line and the viewer can never run different wiring.
+`make eval-negative`, `make case`, `make eval-freeze`) calls this module, so
+every way of running the eval uses the same wiring.
 
 Why so thin
     This is the composition root of the evaluation: the one place that reads
@@ -24,8 +23,8 @@ What the attestation covers
     wyld3rness/eval/attest.py). The harness computes the code half of the
     answer-affecting set: the import closure of `ATTEST_ENTRY`. This module
     declares the other half, `ATTEST_EXTRA`: files read at runtime, which no
-    import statement reveals. The console, the stress test and the MCP
-    modules are outside the closure, so changing them needs no new run.
+    import statement reveals. The console and the MCP modules are outside
+    the closure, so changing them needs no new run.
 
     One input is not a file: the database. The run reads its passages from
     Postgres, loaded by `make ingest` from `data/simprod/incidents.jsonl`. A table
@@ -44,8 +43,7 @@ Failure model
     - A missing SMALL_MODEL or LARGE_MODEL becomes the harness `ConfigError`,
       so the command prints "set the environment variable ..." and exits 2.
     - The database, the retriever and the embedder are opened for the run and
-      closed when it ends, even when it fails, by the session's context. (The
-      console instead lends the session its own long-lived copy.)
+      closed when it ends, even when it fails, by the session's context.
 
 What changes at scale
     Sequential by default: one Ollama on one Apple GPU, with the models loaded
@@ -177,18 +175,17 @@ def open_live_session(
     provenance, and such a run cannot be saved as a baseline.
 
     `emit` receives the graph's own run events (findyfixy/events.py) for every case.
-    The command line passes none. The console passes its stream, so the app
-    lane of the page moves with each case from real events.
+    The command line passes none. A caller that watches each case passes its own sink.
 
     `retrieval` is the process's shared database, embedder and retriever
-    (findyfixy/wiring.py). The console passes the one its triage runs already use,
+    (findyfixy/wiring.py). A long-lived caller that already holds one passes it,
     so an eval run loads no second copy, and it stays open after the session.
     The command line passes none: the session builds its own and closes it at
     the end, even when the run fails. Either way the shared object's lock keeps
     retrieval and embedding to one thread at a time, so `--workers` is safe.
 
-    `tracing` works the same way: the console passes the provider it already
-    runs. The command line passes none, and the session starts one when
+    `tracing` works the same way: a long-lived caller passes the provider it
+    already runs. The command line passes none, and the session starts one when
     tracing is configured (`open_tracing`) and closes it at the end, which
     sends what is queued. With tracing, every case's graph run is a trace
     under the harness's case span, and the scores land on it.

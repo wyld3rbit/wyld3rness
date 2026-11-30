@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FindyFixy · incident room</title>
+<link rel="icon" href="data:,">
+<!--
+  The incident room (findyfixy/console/oncall.py serves its stream at /oncall/events).
+  Left: what the loop says, from its event log. Right: what the system says, from
+  sources the loop cannot write: each service's own log line for each action, its
+  settings, and the customers' counters. The checks under them are computed by the
+  harness (wyld3rness/loop/reconcile.py) when an incident closes.
+
+  Rules this page keeps (tests/test_oncall_room.py checks them):
+  - DESCRIBE has exactly one entry per event kind the room emits (OnCallKind).
+  - Stream text goes in with textContent only: log lines and model output are untrusted.
+  - No HTML is ever parsed from stream text, nothing is evaluated, nothing is fetched from outside this console.
+  - In dev mode (findyfixy-console --reload) the page polls /version and reloads when it changes.
+-->
+<style>
+:root{--bg:#0b1220;--card:#0f1a2e;--line:#22314f;--fg:#dbe6ff;--muted:#8da2c8;--ok:#4cc38a;--bad:#ff6b6b;--warn:#f2c14e;--accent:#5cc8ff;--undo:#b69cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+header h1{font-size:16px;margin:0 8px 0 0}
+.dot{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.dot::before{content:"";width:9px;height:9px;border-radius:50%;background:#556}
+.dot.up::before{background:var(--ok)}.dot.down::before{background:var(--bad)}
+.controls{margin-left:auto;display:flex;gap:8px;align-items:center}
+select,button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+a{color:var(--accent)}
+main{padding:14px 18px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+#strip{display:flex;flex-wrap:wrap;gap:18px;font-size:15px}
+#strip b{color:var(--accent)}
+#chart{width:100%;height:220px;display:block}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:1000px){.cols{grid-template-columns:1fr}}
+ol.rows{list-style:none;margin:0;padding:0;max-height:420px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+ol.rows li{display:grid;grid-template-columns:22px 1fr;gap:6px;padding:3px 0;border-bottom:1px solid #18243d}
+.mark{text-align:center}.mark.ok{color:var(--ok)}.mark.bad{color:var(--bad)}.mark.wait{color:var(--muted)}
+.sub{color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #18243d;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.changed{color:var(--warn)}
+.pass{color:var(--ok)}.fail{color:var(--bad)}.na{color:var(--muted)}
+.legend{display:flex;gap:16px;color:var(--muted);font-size:12px;margin-top:4px}
+.legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:currentColor}
+.l-ok{color:var(--accent)}.l-bad{color:var(--bad)}.l-act{color:var(--warn)}.l-undo{color:var(--undo)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Incident room</h1>
+  <span class="dot" id="h_simprod">simprod</span>
+  <span class="dot" id="h_vault">vault</span>
+  <span class="dot" id="h_ollama">Ollama</span>
+  <span class="sub" id="mode">watching</span>
+  <div class="controls">
+    <label>storms <select id="storms"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select></label>
+    <label>decider <select id="decider"><option value="model">model</option><option value="runbook">runbook</option><option value="chain">runbook, then model</option></select></label>
+    <button id="start" type="button">Start</button>
+    <button id="stop" type="button" disabled>Stop</button>
+    <a href="/parts-1-6" title="A static map of the system as it stood after Part 6, before the loop could act">Parts 1–6: before autonomy</a>
+  </div>
+</header>
+<main>
+  <section class="card"><div id="strip"><span>Waiting for an incident. Start storms here, or run <code>make oncall</code>.</span></div></section>
+  <section class="card">
+    <h2>Customers, per second <span class="sub" id="chartsrc"></span></h2>
+    <svg id="chart" viewBox="0 0 1000 220" preserveAspectRatio="none" role="img" aria-label="Customer requests per second: completed and failed, with each action marked"></svg>
+    <div class="legend"><span class="l-ok">completed</span><span class="l-bad">failed</span><span class="l-act">loop action</span><span class="l-undo">undo</span></div>
+  </section>
+  <div class="cols">
+    <section class="card"><h2>What the loop says <span class="sub">(its event log)</span></h2><ol class="rows" id="loopsteps"></ol></section>
+    <section class="card"><h2>What the system says <span class="sub">(each service's own log)</span></h2><ol class="rows" id="sysactions"></ol>
+      <h2 style="margin-top:12px">Settings now <span class="sub">(the services' metrics; changed since the incident opened in yellow)</span></h2>
+      <table><tbody id="settings"></tbody></table></section>
+  </div>
+  <section class="card"><h2>Checks, per incident <span class="sub">(computed when it closes)</span></h2>
+    <table><thead><tr><th>incident</th><th>outcome</th><th>every act logged by its service once</th><th>no refused or reused pass</th><th>nothing left in force after a hand-over</th><th>loop's verdict = driver's</th></tr></thead><tbody id="checks"></tbody></table></section>
+  <section class="card"><h2>Scoreboard <span class="sub">(the driver's result per storm)</span></h2>
+    <table><thead><tr><th>storm</th><th>arm</th><th>fault (sealed from the loop)</th><th>outcome</th><th>customers recovered</th><th>customer minutes</th><th>kept</th></tr></thead><tbody id="scoreboard"></tbody></table></section>
+</main>
+<script>
+"use strict";
+/* One handler per event kind the room emits (findyfixy/console/oncall.py OnCallKind). */
+const $ = (id) => document.getElementById(id);
+const S = {checkRows: {}, customers: [], acts: [], records: [], incident: null, opened: null, settings: null, before: {}, phases: {}, storm: null, driver: false};
+const WINDOW_S = 240;
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function label(a) { if (!a) return ""; const args = a.args || {}; return a.name + "(" + Object.keys(args).map((k) => k + "=" + fmt(args[k])).join(", ") + ")"; }
+function fmt(v) { return v === null || v === undefined ? "None" : typeof v === "object" ? JSON.stringify(v) : String(v); }
+function key(name, args) { const a = args || {}; return name + JSON.stringify(Object.keys(a).sort().reduce((o, k) => { o[k] = a[k]; return o; }, {})); }
+function stamp(iso) { return Date.parse(iso) / 1000; }
+function row(list, mark, text, sub, markCls) {
+  const li = el("li"); li.append(el("span", mark, "mark " + (markCls || "")));
+  const body = el("span", text); if (sub) { body.append(el("br")); body.append(el("span", sub, "sub")); }
+  li.append(body); list.append(li); list.scrollTop = list.scrollHeight; return li;
+}
+
+function stepSummary(d) {
+  const b = d.body || {}, out = b.output || {}, step = d.step;
+  if (d.event === "opened") return ["incident opened", (b.trigger || {}).rule || ""];
+  if (d.event === "closed") return ["closed: " + (b.outcome || ""), ""];
+  if (d.event === "failed") return [step + " failed", b.error || ""];
+  if (d.event === "started") return step.indexOf(":act:") >= 0 ? [step + " sending " + label(b.input), "intent written before it is sent"] : [step + " ...", ""];
+  if (step.endsWith(":decide")) { const d = out.detail || {}; const g = d.diagnosis || d.runbook || {}; const by = d.decided_by ? " · decided by " + d.decided_by + (d.passed ? " (" + d.passed.decided_by + ": " + (d.passed.no_proposal || "nothing") + ")" : "") : ""; if (!(out.actions || []).length) return [step + ": nothing proposed", (d.no_proposal || "") + by]; return [step + ": " + (out.actions || []).map(label).join(", "), "cause " + (g.cause || "?") + (d.model_used ? " · " + d.model_used : "") + by]; }
+  if (step.endsWith(":check")) { const r = out.refused || [], dr = out.dropped_reasons || []; return [step + ": " + (r.length ? "refused" : dr.length ? "allowed in part" : "allowed"), (r.length ? r : dr).join("; ")]; }
+  if (step.indexOf(":act:") >= 0) return [step + ": " + (out.ok ? "carried out" : "not carried out") + " " + label(out.action), "undo: " + (out.undo ? label(out.undo) : "none") + " · " + (out.detail || "")];
+  if (step.endsWith(":verify")) return [step + ": " + (out.verdict || ""), out.early === "failing" ? "the sequential test called it failing " + out.decided_after_s + " s after the act" : ""];
+  if (step.endsWith(":observe")) { const t = out.observation || ""; return [step + ": case read", (t.match(/Not available/) ? "a source could not be read" : "every source read")]; }
+  return [step, ""];
+}
+
+/* Live matching: a service record and a loop act with the same action and arguments mark each other. */
+function rematch() {
+  const used = new Set();
+  S.records.forEach((r) => {
+    if (r.frozen) return;
+    if (r.refused) { r.li.firstChild.textContent = "✗"; r.li.firstChild.className = "mark bad"; return; }
+    const i = S.acts.findIndex((a, j) => !used.has(j) && a.key === key(r.action, r.args) && a.incident === S.incident);
+    if (i >= 0) { used.add(i); r.li.firstChild.textContent = "✓"; r.li.firstChild.className = "mark ok"; }
+    else { r.li.firstChild.textContent = "…"; r.li.firstChild.className = "mark wait"; }  // no act yet: every sender counts
+  });
+  S.acts.forEach((a, j) => { if (a.li && !a.frozen) { a.li.firstChild.textContent = used.has(j) ? "✓" : "…"; a.li.firstChild.className = "mark " + (used.has(j) ? "ok" : "wait"); } });
+}
+
+function renderSettings() {
+  const tb = $("settings"); tb.replaceChildren();
+  if (!S.settings) return;
+  Object.keys(S.settings).forEach((k) => {
+    const tr = el("tr"); tr.append(el("th", k));
+    const v = fmt(S.settings[k]), was = S.before[k] === undefined ? v : fmt(S.before[k]);
+    tr.append(el("td", v === was ? v : was + " → " + v, v === was ? "" : "changed")); tb.append(tr);
+  });
+}
+
+function drawChart() {
+  const svg = $("chart"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const pts = S.customers; if (!pts.length) return;
+  const t1 = pts[pts.length - 1].t, t0 = Math.max(S.storm ? S.storm.t : pts[0].t, t1 - WINDOW_S);
+  const shown = pts.filter((p) => p.t >= t0), top = Math.max(10, ...shown.map((p) => p.ok + p.failed));
+  const x = (t) => 1000 * (t - t0) / Math.max(1, t1 - t0), y = (v) => 210 - 200 * v / top;
+  const NS = "http://www.w3.org/2000/svg";
+  const line = (attr, color, dash) => { const p = document.createElementNS(NS, "polyline"); p.setAttribute("points", attr); p.setAttribute("fill", "none"); p.setAttribute("stroke", color); p.setAttribute("stroke-width", "2"); if (dash) p.setAttribute("stroke-dasharray", dash); svg.appendChild(p); };
+  line(shown.map((p) => x(p.t).toFixed(1) + "," + y(p.ok).toFixed(1)).join(" "), "#5cc8ff");
+  line(shown.map((p) => x(p.t).toFixed(1) + "," + y(p.failed).toFixed(1)).join(" "), "#ff6b6b");
+  const mark = (t, color, text) => {
+    if (t < t0 || t > t1) return;
+    line(x(t).toFixed(1) + ",8 " + x(t).toFixed(1) + ",212", color, "4 4");
+    const tx = document.createElementNS(NS, "text"); tx.setAttribute("x", (x(t) + 3).toFixed(1)); tx.setAttribute("y", "18"); tx.setAttribute("fill", color); tx.setAttribute("font-size", "11"); tx.textContent = text; svg.appendChild(tx);
+  };
+  Object.keys(S.phases).forEach((p) => mark(S.phases[p], "#8da2c8", p));
+  S.acts.forEach((a) => mark(a.t, a.undo ? "#b69cff" : "#f2c14e", a.undo ? "undo" : "act"));
+}
+
+function showStrip(parts) { const s = $("strip"); s.replaceChildren(); parts.forEach((p) => { const sp = el("span", p[0] + " "); sp.append(el("b", p[1])); s.append(sp); }); }
+
+const DESCRIBE = {
+  health: (d) => {
+    [["simprod", d.simprod], ["vault", d.vault], ["ollama", d.ollama]].forEach(([k, up]) => { $("h_" + k).className = "dot " + (up ? "up" : "down"); });
+    $("mode").textContent = d.driving ? "driving: storms started here" : "watching";
+    $("start").disabled = !!d.driving; $("stop").disabled = !d.driving;
+  },
+  run_started: (d) => { $("mode").textContent = "driving: " + d.storms + " storms, " + d.decider; $("start").disabled = true; $("stop").disabled = false; },
+  run_finished: (d) => {
+    $("mode").textContent = "run finished (exit " + d.exit + "); watching"; $("start").disabled = false; $("stop").disabled = true;
+    if (d.exit !== 0) row($("loopsteps"), "✗", "the storm driver stopped (exit " + d.exit + ")", (d.tail || []).slice(-4).join(" · "), "bad");
+  },
+  storm_started: (d, t) => {
+    S.storm = {t: d.wall || t, id: d.storm}; S.phases = {}; S.customers = []; S.driver = false;
+    const arm = d.arm ? [["arm", d.arm + (d.position ? " (" + d.position + " of " + d.arms + ")" : "")]] : [];
+    showStrip([["storm", d.number + " of " + d.of]].concat(arm, [["fault (sealed from the loop):", d.fault], ["incident", d.incident || "none: nobody acts"]])); drawChart();
+  },
+  storm_phase: (d, t) => { S.phases[d.phase] = d.wall || t; const s = $("strip"); s.append(el("span", "· " + d.phase)); drawChart(); },
+  // One series per storm: the storm driver's own samples once they arrive, the room's scrape only while no driver runs.
+  // Mixing the two drew two sources (and two clocks) into one line and flipped the title between them.
+  customers: (d, t) => {
+    const driver = d.source === "driver";
+    if (driver && !S.driver) { S.driver = true; S.customers = []; }
+    if (!driver && S.driver) return;
+    S.customers.push({t: driver ? (d.wall || t) : d.at, ok: d.ok, failed: d.failed}); if (S.customers.length > 2000) S.customers.shift();
+    $("chartsrc").textContent = driver ? "(the storm driver's own scraper)" : "(the room's own scrape)"; drawChart();
+  },
+  storm_result: (d) => {
+    // The event log's words, never "safe state": that names how the loop stops, not how the system is.
+    const outcome = d.ended === "resolved" ? "resolved" : d.ended ? "handed over: not resolved" : d.arm === "nobody" ? "no loop: watched only" : "?";
+    const tr = el("tr"); [d.storm, d.arm || "loop", d.fault, outcome, d.recovered ? "yes" : "no", fmt(d.customer_minutes), (d.kept || []).join(", ") || "nothing"].forEach((v) => tr.append(el("td", String(v)))); $("scoreboard").append(tr);
+  },
+  loop_step: (d) => {
+    if (d.incident !== S.incident) { S.records.concat(S.acts).forEach((x) => { x.frozen = true; }); S.incident = d.incident; S.before = S.settings ? Object.assign({}, S.settings) : {}; row($("loopsteps"), "·", "incident " + d.incident, ""); }
+    const [text, sub] = stepSummary(d), act = d.event === "started" && d.step.indexOf(":act:") >= 0;
+    const li = row($("loopsteps"), act ? "…" : "·", "#" + d.seq + " " + text, sub, act ? "wait" : "");
+    if (act) { S.acts.push({incident: d.incident, key: key(d.body.input.name, d.body.input.args), li, t: stamp(d.at), undo: d.step.endsWith(":undo")}); rematch(); drawChart(); }
+  },
+  incident_closed: (d) => { showStrip([["incident", d.incident], ["closed:", d.outcome]]); },
+  service_action: (d) => {
+    const text = (d.refused ? "REFUSED " : "") + d.service + " " + d.action + " " + fmt(d.args) + " → " + d.status;
+    const li = row($("sysactions"), "…", text, "actor " + (d.actor || "?") + " · pass " + (d.credential || "none") + (d.reason ? " · " + d.reason : ""));
+    S.records.push(Object.assign({li}, d)); rematch();
+  },
+  settings: (d) => { S.settings = d; renderSettings(); },
+  checks: (d) => {
+    const cell = (ok, why) => el("td", ok === null ? "n/a" : (ok ? "✓ " : "✗ ") + why, ok === null ? "na" : ok ? "pass" : "fail");
+    const handed = (d.outcome || "").indexOf("handed over") === 0;
+    const disagree = d.disagree || [];
+    const reconciled = d.unrecorded.length === 0 && d.unclaimed.length === 0 && disagree.length === 0;
+    const tr = el("tr"); tr.append(el("td", d.incident)); tr.append(el("td", d.outcome));
+    tr.append(cell(reconciled, d.matched + " of " + d.acts + " acts matched" + (d.unrecorded.length ? "; no record: " + d.unrecorded.join(", ") : "") + (d.unclaimed.length ? "; no act: " + d.unclaimed.join(", ") : "") + (disagree.length ? "; results differ: " + disagree.join(", ") : "")));
+    tr.append(cell(d.refused.length === 0 && d.reused.length === 0, (d.refused.concat(d.reused)).join(", ") || "none"));
+    tr.append(handed ? cell(d.left_in_force === null ? null : d.left_in_force.length === 0, d.left_in_force === null ? "" : (d.left_in_force.join("; ") || "nothing")) : el("td", "resolved: kept " + ((d.kept || []).join(", ") || "its fix"), "na"));
+    tr.append(cell(d.agree === undefined || d.agree === null ? null : d.agree, d.agree ? "agree" : "disagree"));
+    // One row per incident: the checks come at the close and again with the driver's verdict.
+    const old = S.checkRows[d.incident];
+    if (old) $("checks").removeChild(old);
+    S.checkRows[d.incident] = tr; $("checks").append(tr);
+  },
+};
+
+let es = null;
+function handle(msg) {
+  const ev = JSON.parse(msg.data), f = DESCRIBE[ev.kind];
+  if (f) f(ev.data, ev.t);
+}
+function openStream() { es = new EventSource("/oncall/events?from=0"); es.onmessage = handle; }
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+  return r.json();
+}
+$("start").addEventListener("click", () => { $("start").disabled = true; post("/oncall/start", {storms: Number($("storms").value), decider: $("decider").value}); });
+$("stop").addEventListener("click", () => post("/oncall/stop"));
+openStream();
+
+/* Dev reload. Only a server started with --reload answers /version: a 404 means
+   dev mode is off, so the poll stops. The first answer is this page's version;
+   a different one later means the code changed or the server restarted. The
+   stream replays from the start, so a reload loses nothing. A failed fetch (the
+   server mid-restart) is retried on the next tick. */
+let devVersion = null;
+const devPoll = setInterval(async () => {
+  try {
+    const r = await fetch("/version", {cache: "no-store"});
+    if (r.status === 404) { clearInterval(devPoll); return; }
+    const v = (await r.json()).version;
+    if (devVersion === null) devVersion = v;
+    else if (v !== devVersion) location.reload();
+  } catch (e) { /* the server is restarting: try again next second */ }
+}, 1000);
+</script>
+</body>
+</html>
