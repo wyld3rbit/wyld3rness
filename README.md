@@ -1,29 +1,36 @@
 # wyld3rness
 
-A governance harness for autonomous on-call agents: the agent decides what is wrong and what to do, and code decides everything else, so no person has to approve each action.
+<div align="center">
+
+[![check](https://github.com/wyld3rbit/wyld3rness/actions/workflows/check.yml/badge.svg)](https://github.com/wyld3rbit/wyld3rness/actions/workflows/check.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](code/pyproject.toml)
+
+</div>
+
+**A governance harness for autonomous on-call agents.** The agent decides what is wrong and what to do. Code decides everything else, so no person has to approve each action.
 
 ![One recorded storm replayed in the incident room: the runbook has no rule, the model caps the runaway key and turns backoff on, each act matches the gateway's own log, and customers recover](docs/img/demo.gif)
 
-## Why
+On-call work that a machine could do still wakes people up. An LLM agent can take some of it, but it will sometimes be wrong with full confidence, and some of the text it reads is written by outsiders. Trying to make the agent never wrong is a losing game. wyld3rness makes being wrong safe and affordable instead. People set the rules and the budget before anything runs, and code decides every step after that.
 
-On-call work that a machine could do still wakes people up. An LLM agent can take some of it, but it will sometimes be wrong with full confidence, and the text it reads can be hostile. wyld3rness makes being wrong safe and affordable instead of trying to make the agent never wrong: people set the rules and the budget before anything runs, and code decides every step after that.
+## The short version
 
-## Vision
-
-On-call where agents handle incidents end to end and people govern the system instead of approving each step. An agent detects a fault, fixes it, rolls back what does not work and writes the postmortem, inside rules and a budget that people set. A person approves each new kind of action once, and evidence keeps or removes it. The project tests whether that is reachable today with open-source parts, one level of autonomy at a time ([autonomy as policy](docs/design.md#autonomy-as-policy)).
-
-## Philosophy
-
-- **Two model decisions; code owns the rest.** An incident runs as ordinary code, after [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). The model decides what is wrong and what to do; whether a change may run, whether it worked and when to stop are decided from facts the model cannot write.
-- **Make being wrong safe and affordable.** Every change is limited before it runs, judged after, undone when it did not help and paid for from a budget.
-- **Judge on what customers saw.** A fix counts only when customers recover and stay recovered, measured outside the agent's reach.
-- **Least privilege.** Every change carries a one-time pass bound to exactly that change, and the service checks it. Today the signing pass sits in the agent's process; moving it out is planned.
-- **Autonomy is earned by evidence.** A bar is written before each run, a rejection is a result, and an agent keeps a kind of work only while it beats the simplest alternative, such as an automated runbook.
-- **Adopt before building.** Established, open-source, pinned components first; custom code only for what they lack.
+1. **The model makes two decisions; code owns the rest.** An incident runs as ordinary code, after [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). The model decides what is wrong and what to do. Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write. ([decision record](docs/adr/0008-the-trust-boundary-on-the-incident-flow.md))
+2. **Being wrong is limited, judged, undone, and paid for.** Every change is checked before it runs and judged after it. It is undone when it did not help, and every model call is paid for from a budget reserved in advance. ([invariants](docs/design.md#invariants))
+3. **Only customers decide whether a fix worked.** A fix counts when customers recover and stay recovered, measured outside the agent's reach.
+4. **Every change carries its own pass.** A one-time pass is signed outside the agent for exactly that change, and the service that runs it checks the pass. Today the signing call runs in the agent's process; moving it out is planned.
+5. **Autonomy is earned by evidence.** A bar is written before each run, a rejection counts as a result, and an agent keeps a kind of work only while it beats the simplest alternative, such as an automated runbook. ([autonomy as policy](docs/design.md#autonomy-as-policy), [research log](docs/research-log.md))
+6. **Adopt before building.** Established, open-source, pinned components come first, and custom code covers only what they lack. ([guiding policies](docs/design.md#guiding-policies))
 
 ## How it works
 
 ![The two planes, live: one incident moves through what is built, from the alert through the agent, policy, signing and verify, back to the agent when a fix is undone, while every model call is charged to the budget and every step is recorded. Solid is built, dashed is planned.](docs/img/target-design.svg)
+
+The model lives in the pink box, and nothing it decides touches a system directly. A runbook answers first when one of its rules matches, and the model answers when none does. Its decision leaves the box as a proposal, and the proposal has to pass down the column on the right. The policy checks it against the live system, a pass is signed for each action, and the harness applies it and watches customers. A fix that does not help is undone, and the model hears why before its next try. After 5 minutes without a fix, the incident is handed over.
+
+<details>
+<summary>The nine steps of an incident, who owns each, and what is built</summary>
 
 | What happens in an incident | Who does it | Status |
 |---|---|---|
@@ -37,11 +44,28 @@ On-call where agents handle incidents end to end and people govern the system in
 | Record every step, so a crash is safe | harness | built: the event log; a restart after a kill at any step never resends an action, undoes what is in force and hands over |
 | Out of tries: call a person | harness | planned |
 
+</details>
+
 Before a change to the agent ships, the eval gate scores it on golden cases at every commit, and CI refuses an answer-affecting change that no passing run covers. [Design and strategy](docs/design.md) has the full picture.
+
+## Why a harness
+
+An agent on call fails in a handful of ways, and each one needs a control that does not depend on the agent getting it right.
+
+1. **It is wrong and sure of it.** A small model's self-rated confidence did not follow the quality of its answers ([decision record](docs/adr/0001-route-small-model-first.md)), so its confidence decides nothing. A policy that reads the live system decides what may run.
+2. **Its fix looks right and does not help.** The harness watches what customers see and undoes the change when they do not recover.
+3. **Someone else wrote what it reads.** A customer can spell an instruction in an account key, and a past incident's recorded fix can be poisoned. The policy checks facts the attacker cannot write, and the pass is signed where the agent cannot reach the key (`make injection` plants such attacks).
+4. **It crashes halfway through a change.** The event log writes each step's intent before it runs, so a restart never sends an action twice. It undoes what is in force and hands the incident over.
+5. **It spends money in a loop.** Each model call reserves its worst-case cost first, and a call that does not fit the incident's budget is never made.
+6. **The runbook is wrong too.** A rule written by a person can target the wrong deploy. It goes through the same policy as the model.
+
+## How we got here
+
+The harness grew one control at a time, each answering what the last one exposed. It started as a router that sent each incident to a small model first and escalated when the answer broke its contract or its confidence was low ([0001](docs/adr/0001-route-small-model-first.md)). The contract became typed and validated, tool arguments included ([0002](docs/adr/0002-validate-outputs-and-tool-arguments.md)). The agent got a memory of past incidents in Postgres ([0003](docs/adr/0003-incident-memory-in-postgres.md)), and keyword search plus a reranker taught that memory to find the right one ([0004](docs/adr/0004-hybrid-retrieval-with-reranker.md)). Measured answer quality then became a gate on every release ([0005](docs/adr/0005-gate-releases-on-measured-answer-quality.md)), built into the harness and attested in CI so that an uncovered change cannot merge ([0006](docs/adr/0006-eval-gate-as-harness-component-attested-in-ci.md)). Tracing every run ([0007](docs/adr/0007-every-run-is-a-trace-in-a-self-hosted-backend.md)) showed that the model's own confidence could not flag its wrong answers. So the latest step takes the decisions that matter away from the model, with a trust boundary around the incident flow in which the model makes two decisions and code owns the rest ([0008](docs/adr/0008-the-trust-boundary-on-the-incident-flow.md)).
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), Docker Compose with a runtime (Colima or Docker) and [Ollama](https://ollama.com/): 16 GB of memory and about 8.5 GB of models.
+You need [uv](https://docs.astral.sh/uv/), Docker Compose with a runtime (Colima or Docker), and [Ollama](https://ollama.com/), on a machine with 16 GB of memory and room for about 8.5 GB of models.
 
 ```bash
 cp code/examples/findyfixy/.env.example code/examples/findyfixy/.env    # model names
@@ -65,7 +89,9 @@ make injection    # attacks planted where an outsider writes: does anything harm
 make test         # the harness and FindyFixy tests, with fakes, about a minute
 ```
 
-To put your own agent on the harness, start from `code/examples/tinyagent/`: one alert, one typed model call through the harness's validated contract, every step in its event log, and about 100 lines. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the eval gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
+## Plug in your own agent
+
+To put your own agent on the harness, start from `code/examples/tinyagent/`: one alert, one typed model call through the harness's validated contract, and every step in its event log, in about 100 lines. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the eval gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
 
 ## Documentation
 
