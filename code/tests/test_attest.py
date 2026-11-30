@@ -568,3 +568,21 @@ def test_the_attestation_says_which_scores_an_earlier_run_judged(root: Path) -> 
     assert attest.verify(root / "evals" / "attestation.json", current(root)) == []
     plain = json.loads(attest_now(root, {**passing(), "reuse": {"from": None, "reused": 0, "judged": 2}}).read_text())
     assert "reuse" not in plain
+
+
+def test_module_file_matches_letter_case_exactly(tmp_path):
+    """`from pkg import Journal` must not resolve to pkg/journal.py on a case-insensitive disk.
+
+    The class name `Journal` once entered the attested closure as a phantom
+    `Journal.py` on macOS, and every Linux CI verification failed with "removed".
+    """
+    from wyld3rness.eval.attest import module_file
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "journal.py").write_text("")
+    assert module_file(tmp_path, "pkg.journal") == pkg / "journal.py"
+    assert module_file(tmp_path, "pkg.Journal") is None
+    assert module_file(tmp_path, "PKG.journal") is None
+    assert module_file(tmp_path, "pkg") == pkg / "__init__.py"

@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-11-29T06:49:42+00:00",
+  "created_utc": "2026-11-30T04:42:18+00:00",
   "files": {
     "examples/findyfixy/data/deploys.json": "c1c9fa59e3c07706a618dc5d65a461b34a08c71b50491cfb537713e135e9b2f8",
     "examples/findyfixy/data/golden.jsonl": "2d005967149bbc1fc3e9572ba042a5edbac13e471f3b4ffc9cbbb4a7d1d22a1f",
@@ -42,7 +42,7 @@
     "src/wyld3rness/__init__.py": "f7c2656007a5873e1d5bbde4cac124ea8c27278f6eb55d9d9c10ab57e90bc70a",
     "src/wyld3rness/contract.py": "41931b87b057b6a11b055a9b69c3081e8e4c81e4c3f618ed122b0d884644a0f4",
     "src/wyld3rness/eval/__init__.py": "6f6378ed1a7cd259565df12ae3151a0254f5698703589d01858e4a8696fe694b",
-    "src/wyld3rness/eval/attest.py": "5bedaa4786d7870665021dc82c0d54473c32cbf21af00ef5a35d2852742f3ce5",
+    "src/wyld3rness/eval/attest.py": "5d74afaf5133572802aa41ceec7a618ad5c5a37230e4571fac77961d07cac9c7",
     "src/wyld3rness/eval/case.py": "bc88eff221e5e4f37f4821139fa6911f2a10ea5e1010f5ce2f7a910d675db4ef",
     "src/wyld3rness/eval/cli.py": "4c69c9a006149645852130ce8b9d80bfe777d0ffc61b4623198a762427ece070",
     "src/wyld3rness/eval/events.py": "e052e8cdf7b01e2551216c6bc07d9058c157e58db67efaa7f3024cbf3ee5939c",
@@ -55,7 +55,6 @@
     "src/wyld3rness/eval/stats.py": "6f1ad5a565224e53784a2c0c4ed83fa9c41a70e91cc3060c91f83bd403a1495c",
     "src/wyld3rness/eval/sut.py": "df0270344f7fe50deade2742886ae6d1fb85d7440ef7f4bdac8c2627e92fca98",
     "src/wyld3rness/gather.py": "32dc8c3b75f68297cad0623a2ca680057881aea8e591dd291a70f3eb90e06701",
-    "src/wyld3rness/record/Journal.py": "1163ef3aadc67e579ccdcec8553ae280bd4c5379a3be2bdb3c2eb89748e3bed2",
     "src/wyld3rness/record/__init__.py": "b85e5aa340bc0f1ac316a53b0de2aa0958a8c5811a6a6f2c9b00f5ac4da0434e",
     "src/wyld3rness/record/events.py": "887850f939c95d73ce4702871a325523938d67d22fd650ac0d0ba63fd028708a",
     "src/wyld3rness/record/journal.py": "1163ef3aadc67e579ccdcec8553ae280bd4c5379a3be2bdb3c2eb89748e3bed2",
@@ -67,7 +66,7 @@
     "src/wyld3rness/trace/tracing.py": "835850ae71fe44a5bda840ee0c50bf7928fc88d222abd499238c9f1b61421cd4",
     "uv.lock": "38dcf2deb0e80171562c8681fec44eff97c15d30689db9484338dc33e22bd2b6"
   },
-  "fingerprint": "aa743d7ee72ef68ffeee40c856c707b6594257ba46d66ba6baa19a1bf2d66bfe",
+  "fingerprint": "8e0093ce47e776c9d340a520ebe951e990a2bd1058d4aa2fa471cfedccfb21d3",
   "inputs": {
     "entry_modules": [
       "findyfixy.evals.answers"
@@ -85,16 +84,16 @@
     ]
   },
   "report": {
-    "name": "eval-20261129T064942Z.json",
-    "sha256": "09e2c48ef24f9aa3e5ac792722d5f2072b9f1ec7ef3589708bc1a18d10dbe545"
+    "name": "eval-20261130T044218Z.json",
+    "sha256": "ac595b2b531e7ba3fb201f4016d006424d6b2f6f924b16012ddaf69e7b5a2b82"
   },
   "run": {
-    "git_sha": "tree-f90d7f022653",
+    "git_sha": "tree-c4a3d9ea041d",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
     "small_model": "qwen3:4b-instruct",
-    "timestamp_utc": "2026-11-29T06:43:03+00:00"
+    "timestamp_utc": "2026-11-30T04:36:58+00:00"
   },
   "verdict": "pass",
   "version": 2
