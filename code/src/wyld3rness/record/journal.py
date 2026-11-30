@@ -6,6 +6,7 @@
         finished before? ──► its recorded output, fn not called
         started, never ended? ──► UnfinishedStep, unless the caller says the step may run again
         otherwise ──► started ─► fn() ─► finished (or failed, and the error is raised)
+    journal.charge(model, ...)                a settled model call, written as it settles (the budget's on_charge)
     journal.close("resolved")
 
 Why resume is the default path, not a special one
@@ -43,8 +44,19 @@ from datetime import UTC, datetime
 import json
 from typing import Any
 
-from wyld3rness.record.events import Closed, Failed, Finished, LogInvalid, Opened, Started, State, fold
-from wyld3rness.record.store import AnyEvent, EventStore
+from wyld3rness.record.events import (
+    AnyEvent,
+    Charged,
+    Closed,
+    Failed,
+    Finished,
+    LogInvalid,
+    Opened,
+    Started,
+    State,
+    fold,
+)
+from wyld3rness.record.store import EventStore
 
 
 class UnfinishedStep(RuntimeError):
@@ -182,6 +194,26 @@ class Journal:
             raise LogInvalid(f"{self.incident}: {step} is not unfinished, so it cannot be abandoned")
         self._append(Failed, step=step, error=f"abandoned: {reason}")
         return self._state
+
+    def charge(
+        self,
+        model: str,
+        reserved_usd: float,
+        cost_usd: float,
+        limit_usd: float,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+    ) -> None:
+        """Record one settled model call. Allowed at any point between open and close, inside a step or not."""
+        self._append(
+            Charged,
+            model=model,
+            reserved_usd=reserved_usd,
+            cost_usd=cost_usd,
+            limit_usd=limit_usd,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
 
     def close(self, outcome: str) -> State:
         """Close the incident. A resumed run that finds it closed with the same outcome is a no-op."""

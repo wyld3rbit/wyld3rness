@@ -461,6 +461,7 @@ class Room:
         before = self._opened.get(incident)
         left = changes(before, after) if before is not None and after is not None else None
         driver = self._results.get(incident, {})
+        charges = [e for e in events if e.get("kind") == "charged"]
         return {
             "incident": incident,
             "outcome": outcome,
@@ -474,6 +475,10 @@ class Room:
             "left_in_force": left,
             "kept": driver.get("kept"),
             "agree": driver.get("agree"),
+            # What the incident's model calls cost against its limit, from its own event log (None: no model call).
+            "model_calls": len(charges),
+            "spent_usd": round(sum(float(e["cost_usd"]) for e in charges), 8) if charges else None,
+            "limit_usd": float(charges[-1]["limit_usd"]) if charges else None,
         }
 
     def _check(self, incident: str) -> None:

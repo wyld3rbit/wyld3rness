@@ -154,6 +154,21 @@ def test_the_summary_names_the_settings_it_ran_under_and_what_each_try_dropped()
     assert got["tries"][0]["dropped"] == ["rollback(deploy_id=d-9)"] and got["tries"][0]["acted_at_unix"] == 101.0
 
 
+def test_the_summary_carries_what_the_model_calls_cost_from_the_event_log() -> None:
+    from findyfixy.oncall.__main__ import spend_of, summary
+    from wyld3rness.loop.run import Outcome
+    from wyld3rness.record import Charged, Opened
+
+    def charged(seq: int, cost: float) -> Charged:
+        return Charged(incident="I", seq=seq, at="t", model="m", reserved_usd=0.002, cost_usd=cost, limit_usd=0.005)
+
+    # A restart's log holds the crashed run's charges too: they count, whatever this process's budget saw.
+    events = [Opened(incident="I", seq=1, at="t", trigger={}), charged(2, 0.0004), charged(3, 0.0008)]
+    got = summary(Outcome("resolved", "", []), 100.0, spend=spend_of(events, 0.005))
+    assert got["model_calls"] == 2 and got["limit_usd"] == 0.005 and got["spent_usd"] == 0.0012
+    assert "spent_usd" not in summary(Outcome("resolved", "", []), 100.0)  # a runbook alone makes no calls
+
+
 def test_the_runbook_decides_from_the_signals_with_no_model() -> None:
     signals = {"metrics": {"ledger": {'ledger_disk_used_ratio{shard="3"}': 1.0}}, "deploys": None, "errors": []}
     proposal = RunbookDecider(lambda: signals, lambda: 200.0).decide("ignored", [])

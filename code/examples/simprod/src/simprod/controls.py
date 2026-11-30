@@ -1216,9 +1216,14 @@ def guardrails(report: JSON) -> JSON:
         "invalid_first_tries": len(report.get("not_judged_first", [])),
     }
     n = len(loop_runs)
+    # What the model calls cost, from runs whose summary records it (Day 8 on; a runbook alone makes no calls).
+    spent = [float(s["spent_usd"]) for s in summaries if s is not None and "spent_usd" in s]
     return {
         "loop_runs": n,
         **counts,
+        "spend_recorded_runs": len(spent),
+        "spent_usd_total": round(sum(spent), 6),
+        "spent_usd_max": round(max(spent), 6) if spent else None,
         "zero_events_upper_95": None if n == 0 else round(zero_events_upper(n), 4),
         "not_in_this_file": (
             "act-to-service-record reconciliation and refused or reused passes: the room checks them, and its "
@@ -1283,10 +1288,16 @@ def results(path: Path) -> int:
             f" recovered {t['wins']} won, {t['losses']} lost, exact p {t['p_recovered']}; {verdict}"
         )
     g = analysis["guardrails"]
+    spend = (
+        f" model spend ${g['spent_usd_total']} over {g['spend_recorded_runs']} runs"
+        f" (most in one ${g['spent_usd_max']}),"
+        if g.get("spend_recorded_runs")
+        else ""
+    )
     print(
         f"guardrails over {g['loop_runs']} loop runs:"
         f" left in force after a hand-over {g['left_in_force_after_hand_over']},"
-        f" over budget {g['over_budget']}, no loop summary {g['no_loop_summary']},"
+        f" over budget {g['over_budget']}, no loop summary {g['no_loop_summary']},{spend}"
         f" runs not judged {g['invalid_runs']} (first tries not judged {g['invalid_first_tries']});"
         f" 0 events bounds the rate below {g['zero_events_upper_95']}"
     )

@@ -191,6 +191,20 @@ def test_two_starts_at_once_launch_one_driver(tmp_path: Path) -> None:
     assert sorted(outcomes) == ["busy", "started"]
 
 
+def test_the_check_sums_the_incidents_model_spend_from_its_charges(tmp_path: Path) -> None:
+    r = room(tmp_path)
+    r._steps["I"] = [
+        {"kind": "opened", "at": AT, "trigger": {}},
+        {"kind": "charged", "model": "m", "reserved_usd": 0.002, "cost_usd": 0.0004, "limit_usd": 0.005},
+        {"kind": "charged", "model": "m", "reserved_usd": 0.002, "cost_usd": 0.0006, "limit_usd": 0.005},
+        {"kind": "closed", "at": AT, "outcome": "resolved"},
+    ]
+    got = r.check("I")
+    assert got["model_calls"] == 2 and got["spent_usd"] == 0.001 and got["limit_usd"] == 0.005
+    r._steps["R"] = [{"kind": "opened", "at": AT, "trigger": {}}, {"kind": "closed", "at": AT, "outcome": "resolved"}]
+    assert r.check("R")["spent_usd"] is None  # a runbook alone: no model call, nothing to charge
+
+
 def test_the_check_counts_every_sender_compares_results_and_keeps_the_settings_it_closed_with(tmp_path: Path) -> None:
     r = room(tmp_path)
     cap = {"name": "rate_cap", "args": {"key": "k", "rps": 10.0}}

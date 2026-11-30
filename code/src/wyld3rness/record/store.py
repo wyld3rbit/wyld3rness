@@ -47,9 +47,7 @@ from pathlib import Path
 import sqlite3
 from typing import Protocol
 
-from wyld3rness.record.events import EVENT, Closed, Failed, Finished, Opened, Started
-
-AnyEvent = Opened | Started | Finished | Failed | Closed
+from wyld3rness.record.events import EVENT, AnyEvent
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (

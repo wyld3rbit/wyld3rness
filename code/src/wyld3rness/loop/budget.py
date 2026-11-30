@@ -5,6 +5,7 @@
         ├─ spent + held + worst case ≤ limit ─► a Reservation; the call may run
         └─ over the limit, or no price for the model ─► BudgetExceeded: the loop ends in the safe state
     settle(reservation, input tokens, output tokens) ─► the real cost replaces the reservation
+                                                         └─► on_charge(charge): the agent records it (its event log)
 
 Why the bytes bound the tokens: byte-level tokenizers (Qwen's among them) never
 make more tokens than a text has bytes, so the bound is an upper bound by
@@ -26,7 +27,7 @@ would take it over with the same rule.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from wyld3rness.trace.prices import ModelPrice
@@ -64,6 +65,7 @@ class Budget:
     limit_usd: float
     prices: Sequence[ModelPrice]
     template_tokens: int = TEMPLATE_TOKENS
+    on_charge: Callable[[Charge], None] = lambda charge: None  # called once per settled call, after it is counted
     held_usd: float = 0.0
     charges: list[Charge] = field(default_factory=list)
 
@@ -106,4 +108,5 @@ class Budget:
         self.held_usd -= reservation.usd
         charge = Charge(reservation.model, reservation.usd, cost, input_tokens, output_tokens)
         self.charges.append(charge)
+        self.on_charge(charge)
         return charge

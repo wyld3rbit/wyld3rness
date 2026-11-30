@@ -4,6 +4,8 @@
                      │
                      └─► failed(step)          a step that raised; the caller decides what follows
 
+    charged                                    a settled model call, at any point between opened and closed
+
 What an event is
     One thing that happened in one incident, numbered in order from 1
     (`seq`). Every kind has its own pydantic model, and the union is
@@ -17,6 +19,13 @@ Why intent and result are two events
     which steps ended, and that a step with only `started` may or may not
     have acted. `fold` reports it as unfinished; whether it may run again is
     the agent's decision, never the log's (journal.py, `redo_unfinished`).
+
+Why a charge is an event of its own
+    A model call costs money when it settles, whichever step made it and
+    whether or not that step ends. Recorded inside a step's output, the cost
+    of a call made by a step that then failed or crashed would be lost. So
+    each settled call is written as it settles, and `fold` sums them, so the
+    log alone says what the incident spent against its limit.
 
 Why the state is a fold
     The log is the only record. `fold(events)` computes the state from it and
@@ -35,7 +44,9 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 # The event schema's version. Raise it when a kind's fields change, and teach
-# `fold` to read the old number.
+# `fold` to read the old number. A new kind (`charged`) changes no kind's
+# fields, so the number stays: a reader older than the kind refuses the log
+# loudly, as an unknown kind, rather than misreading it.
 EVENT_VERSION = 1
 
 
@@ -82,6 +93,18 @@ class Failed(_Event):
     error: str
 
 
+class Charged(_Event):
+    """One settled model call: what was reserved, what it cost, against the incident's limit (US dollars)."""
+
+    kind: Literal["charged"] = "charged"
+    model: str = Field(min_length=1)
+    reserved_usd: float = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+    limit_usd: float = Field(ge=0)
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+
+
 class Closed(_Event):
     """The incident ended with `outcome` (for example resolved, safe state, handed over)."""
 
@@ -89,8 +112,9 @@ class Closed(_Event):
     outcome: str = Field(min_length=1)
 
 
-Event = Annotated[Opened | Started | Finished | Failed | Closed, Field(discriminator="kind")]
-EVENT: TypeAdapter[Opened | Started | Finished | Failed | Closed] = TypeAdapter(Event)
+AnyEvent = Opened | Started | Finished | Failed | Charged | Closed
+Event = Annotated[AnyEvent, Field(discriminator="kind")]
+EVENT: TypeAdapter[AnyEvent] = TypeAdapter(Event)
 
 
 class LogInvalid(ValueError):
@@ -104,6 +128,7 @@ class State:
     `done` holds each finished step's output, `failed` each failed step's
     last error, and `unfinished` the steps started and not yet ended, in the
     order they started. `attempts` counts each step's `started` events.
+    `spent_usd` sums the `charged` events.
     """
 
     incident: str
@@ -113,6 +138,7 @@ class State:
     failed: dict[str, str] = field(default_factory=dict)
     unfinished: tuple[str, ...] = ()
     attempts: dict[str, int] = field(default_factory=dict)
+    spent_usd: float = 0.0
     outcome: str | None = None
 
     @property
@@ -121,13 +147,14 @@ class State:
         return self.trigger is not None
 
 
-def fold(incident: str, events: Sequence[Opened | Started | Finished | Failed | Closed]) -> State:
+def fold(incident: str, events: Sequence[AnyEvent]) -> State:
     """The state these events leave `incident` in. Pure. Raises `LogInvalid` on a log out of order."""
     trigger: dict[str, Any] | None = None
     done: dict[str, dict[str, Any]] = {}
     failed: dict[str, str] = {}
     open_steps: list[str] = []
     attempts: dict[str, int] = {}
+    spent = 0.0
     outcome: str | None = None
     for expected, event in enumerate(events, start=1):
         where = f"{incident} event {event.seq}"
@@ -160,6 +187,8 @@ def fold(incident: str, events: Sequence[Opened | Started | Finished | Failed | 
                     done[event.step] = dict(event.output)
                 else:
                     failed[event.step] = event.error
+            case Charged():
+                spent += event.cost_usd
             case Closed():
                 if open_steps:
                     raise LogInvalid(f"{where}: closed with unfinished steps {open_steps}")
@@ -172,5 +201,6 @@ def fold(incident: str, events: Sequence[Opened | Started | Finished | Failed | 
         failed=failed,
         unfinished=tuple(open_steps),
         attempts=attempts,
+        spent_usd=spent,
         outcome=outcome,
     )
