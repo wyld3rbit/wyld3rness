@@ -19,7 +19,7 @@
   - In dev mode (findyfixy-console --reload) the page polls /version and reloads when it changes.
 -->
 <style>
-:root{--bg:#0b1220;--card:#0f1a2e;--line:#22314f;--fg:#dbe6ff;--muted:#8da2c8;--ok:#4cc38a;--bad:#ff6b6b;--warn:#f2c14e;--accent:#5cc8ff;--rust:#e07a5f}
+:root{--bg:#0b1220;--card:#0f1a2e;--line:#22314f;--fg:#dbe6ff;--muted:#8da2c8;--ok:#4cc38a;--bad:#ff6b6b;--warn:#f2c14e;--accent:#5cc8ff;--undo:#b69cff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
@@ -50,7 +50,7 @@ td.changed{color:var(--warn)}
 .pass{color:var(--ok)}.fail{color:var(--bad)}.na{color:var(--muted)}
 .legend{display:flex;gap:16px;color:var(--muted);font-size:12px;margin-top:4px}
 .legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:currentColor}
-.l-ok{color:var(--accent)}.l-bad{color:var(--bad)}.l-act{color:var(--warn)}.l-undo{color:var(--rust)}
+.l-ok{color:var(--accent)}.l-bad{color:var(--bad)}.l-act{color:var(--warn)}.l-undo{color:var(--undo)}
 </style>
 </head>
 <body>
@@ -157,7 +157,7 @@ function drawChart() {
     const tx = document.createElementNS(NS, "text"); tx.setAttribute("x", (x(t) + 3).toFixed(1)); tx.setAttribute("y", "18"); tx.setAttribute("fill", color); tx.setAttribute("font-size", "11"); tx.textContent = text; svg.appendChild(tx);
   };
   Object.keys(S.phases).forEach((p) => mark(S.phases[p], "#8da2c8", p));
-  S.acts.forEach((a) => mark(a.t, a.undo ? "#e07a5f" : "#f2c14e", a.undo ? "undo" : "act"));
+  S.acts.forEach((a) => mark(a.t, a.undo ? "#b69cff" : "#f2c14e", a.undo ? "undo" : "act"));
 }
 
 function showStrip(parts) { const s = $("strip"); s.replaceChildren(); parts.forEach((p) => { const sp = el("span", p[0] + " "); sp.append(el("b", p[1])); s.append(sp); }); }

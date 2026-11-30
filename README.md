@@ -10,26 +10,27 @@
 
 **A governance harness for autonomous on-call agents.** The model decides what is wrong and what to do. Code decides everything else, so no person has to approve each action.
 
-![One recorded retry storm replayed in the incident room, from the fault. The runbook has no rule, and the model proposes backoff plus a rate cap on acct-0977, a customer who was not busy; the decision is highlighted. The policy's check, highlighted next, refuses the cap, and a large label reads "cap refused: acct-0977 is not among the 5 busiest keys"; backoff goes through. Failures then drop to zero, and the gateway's own log, showing only backoff, and the empty caps setting are highlighted.](docs/img/demo.gif)
+![One recorded retry storm replayed in the incident room, from the fault. The runbook has no rule, and the model proposes backoff plus a rate cap on acct-0977, the top key in its case at under 1 request a second; the decision is highlighted under a large label, "model asks: backoff + a cap on acct-0977". The policy's check, highlighted next, refuses the cap, because its live read finds no key sending 10 a second, and a large label reads "cap refused: no key sends 10/s or more now"; backoff goes through. Failures then drop to zero, and the gateway's own log, showing only backoff, and the empty caps setting are highlighted under a label, "only backoff sent; caps {}".](docs/img/demo.gif)
 
-*A saved retry storm. The model asked for backoff and a cap on a customer who was not busy (not among the 5 busiest keys). The policy refused the cap, backoff ran alone, and customers recovered. This run applied the allowed part of a refused decision, a setting still under test.*
+*A saved retry storm. The model asked for backoff and a cap on acct-0977, the top key in its case at under 1 request a second. The policy's live read refused the cap, because no key was sending 10 a second, so backoff ran alone and customers recovered. This run applied the allowed part of a refused decision, a setting still under test.*
 
 On-call work that a machine could do still wakes people up. An LLM agent can take some of it, but it will sometimes be wrong with full confidence, and some of the text it reads is written by outsiders. The harness limits what a wrong answer can change and what it can cost. People set the rules and the budget before anything runs, and code decides every step after that except the cause and the fix.
 
 ## The short version
 
-1. **The model makes two decisions; code owns the rest.** An incident runs as ordinary code, modeled on [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). The model decides what is wrong and what to do. Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write. ([decision record](docs/adr/0008-the-trust-boundary-on-the-incident-flow.md))
-2. **Every change is checked before it runs and undone if customers do not recover.** Undos, which restore a value from before the change, are signed but not policy-checked. Each model call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made. ([invariants](docs/design.md#invariants))
-3. **Customer signals decide whether a fix worked.** A fix counts when customers recover and stay recovered, as measured from signals the agent cannot write.
-4. **Every change carries its own pass.** A one-time pass is signed for exactly that change with a key the agent never holds, and the service that runs it checks the pass. The signing call itself still runs in the agent's process; moving it out is planned.
-5. **Autonomy is earned by evidence.** A bar is written before each run, and a run that misses its bar is reported as a result and never rerun to pass. The plan is for an agent to keep a kind of work only while it beats the simplest alternative, such as an automated runbook. ([autonomy as policy](docs/design.md#autonomy-as-policy), [research log](docs/research-log.md))
-6. **Adopt before building.** Pinned open-source components come first, and custom code covers only what they lack. ([guiding policies](docs/design.md#guiding-policies))
+1. **The model makes two decisions; code owns the rest.** An incident runs as ordinary code, modeled on [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write. ([decision record](docs/adr/0008-the-trust-boundary-on-the-incident-flow.md))
+2. **Every change is checked before it runs and undone if customers do not recover.** Undos, which restore a value from before the change, are signed but not policy-checked. ([invariants](docs/design.md#invariants))
+3. **Every model call is paid for in advance.** Each call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made.
+4. **Customer signals decide whether a fix worked.** A fix counts when customers recover and stay recovered, as measured from signals the agent cannot write.
+5. **Every change carries its own pass.** A one-time pass is signed for exactly that change with a key the agent never holds, and the service that runs it checks the pass. The signing call itself still runs in the agent's process; moving it out is planned.
+6. **Autonomy is earned by evidence.** A bar is written before each run, and a run that misses its bar is reported as a result and never rerun to pass. The plan is for an agent to keep a kind of work only while it beats the simplest alternative, such as an automated runbook. ([autonomy as policy](docs/design.md#autonomy-as-policy), [research log](docs/research-log.md))
+7. **Adopt before building.** Pinned open-source components come first, and custom code covers only what they lack. ([guiding policies](docs/design.md#guiding-policies))
 
 ## How it works
 
 ![The two planes, live: one incident moves through what is built, from the alert through the agent and down the trust boundary of policy, signing, and verify, back to the agent when a fix is undone, and out to a person after 5 minutes, with paging planned. Every model call is charged to the budget, and the agent and the harness both record every step. Solid is built, dashed is planned.](docs/img/target-design.svg)
 
-The model runs inside the agent, the data plane, and nothing it decides touches a system directly. A runbook answers first when one of its rules matches, and the model answers when none does or the rule's fix fails. Either answer leaves the agent as a proposal, and the proposal has to pass through the trust boundary. The policy checks it against rules that read the live system for every action that can do harm, a pass is signed for each action, and the harness applies each action and watches customers. A fix that does not help is undone, and the model hears why before its next try. After 5 minutes without a fix, the loop stops and leaves the incident for a person; paging that person is planned.
+The model runs inside the agent, the data plane, and nothing it decides touches a system directly; the harness around it, with the trust boundary at its center, is the control plane. A runbook answers first when one of its rules matches, and the model answers when none does or the rule's fix fails. Either answer leaves the agent as a proposal, and the proposal has to pass through the trust boundary. The policy checks it against rules that read the live system for every action that can do harm, a pass is signed for each action, and the harness applies each action and watches customers. A fix that does not help is undone, and the model hears why before its next try. After 5 minutes without a fix, the loop stops and leaves the incident for a person; paging that person is planned. The incidents the harness is tested on come from simprod, a simulated production of three services under generated customer traffic.
 
 <details>
 <summary>The nine steps of an incident, who owns each, and what is built</summary>
@@ -42,13 +43,13 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign, and apply the fix | harness | built: a policy that reads the live system, a one-time pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it, except one case stated before the run, a rollback of a deploy made seconds before the alert (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
-| If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then the safe state |
+| If it failed, tell the model why and try again | code | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then it hands the incident to a person |
 | Record every step, so a crash is safe | harness | built: the event log; a restart after a kill at any step never resends an action, and it undoes what is in force and hands over, unless the log already shows the fix resolved |
 | Out of tries: call a person | harness | planned |
 
 </details>
 
-The evaluation gate scores every commit on golden cases, test incidents with reference answers, and continuous integration (CI) refuses an answer-affecting change that no passing run covers. [Design and strategy](docs/design.md) describes every control and policy.
+Before any of this ships, the evaluation gate scores every commit on golden cases, which are test incidents with reference answers. Continuous integration (CI) refuses an answer-affecting change that no passing run covers. [Design and strategy](docs/design.md) describes every control and policy.
 
 ## Why a harness
 
@@ -93,7 +94,7 @@ make test         # the harness and FindyFixy tests, with fakes, about a minute
 
 ## Plug in your own agent
 
-To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent that handles one alert with one typed model call through the harness's validated contract and writes every step to its event log. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the evaluation gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. To let your agent act, implement the `Environment` port in `code/src/wyld3rness/loop/env.py`, whose `apply` carries out one typed action with its pass and returns that action's undo, and give the loop a `Policy` (`code/src/wyld3rness/loop/policy.py`) that names the kinds of action allowed, each with a precondition that reads the live system; FindyFixy's are in `code/examples/findyfixy/src/findyfixy/oncall/`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
+To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent that handles one alert with one typed model call through the harness's validated contract and writes every step to its event log. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the evaluation gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. To let your agent act, implement the `Environment` port in `code/src/wyld3rness/loop/env.py`. Its `apply` carries out one typed action with its pass and returns that action's undo. Then give the loop a `Policy` (`code/src/wyld3rness/loop/policy.py`) that names the kinds of action allowed, each with a precondition that reads the live system; FindyFixy's are in `code/examples/findyfixy/src/findyfixy/oncall/`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
 
 ## Documentation
 
@@ -114,9 +115,9 @@ See [CONTRIBUTING](CONTRIBUTING.md). The project is licensed under Apache-2.0; s
 <details>
 <summary>Disclaimer</summary>
 
-This software and its documentation are provided "AS IS", without warranty of any kind, express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, accuracy, and non-infringement. It is a research prototype and is not intended for production use or for decisions about real systems, incidents, safety, or finances. Model outputs can be wrong, and the measurements here describe one setup on synthetic data.
+This software and its documentation are provided "AS IS," without warranty of any kind, express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, accuracy, and non-infringement. It is a research prototype and is not intended for production use or for decisions about real systems, incidents, safety, or finances. Model outputs can be wrong, and the measurements here describe one setup on synthetic data.
 
-To the maximum extent permitted by law, the author and contributors are not liable for any claim, damages or other liability, whether in contract, tort or otherwise, arising from or in connection with the software, its use or its documentation, including direct, indirect, incidental, special, consequential, or other loss. You use it at your own risk and are responsible for reviewing, testing, and securing anything you run. This section does not replace the warranty disclaimer and limitation of liability in sections 7 and 8 of `LICENSE`, which govern.
+To the maximum extent permitted by law, the author and contributors are not liable for any claim, damages, or other liability, whether in contract, tort, or otherwise, arising from or in connection with the software, its use or its documentation, including direct, indirect, incidental, special, consequential, or other loss. You use it at your own risk and are responsible for reviewing, testing, and securing anything you run. This section does not replace the warranty disclaimer and limitation of liability in sections 7 and 8 of `LICENSE`, which govern.
 
 </details>
 
