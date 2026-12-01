@@ -128,7 +128,8 @@ class State:
     `done` holds each finished step's output, `failed` each failed step's
     last error, and `unfinished` the steps started and not yet ended, in the
     order they started. `attempts` counts each step's `started` events.
-    `spent_usd` sums the `charged` events.
+    `spent_usd` sums the `charged` events, `model_calls` counts them, and
+    `limit_usd` is the limit the latest one was charged against (None before any).
     """
 
     incident: str
@@ -139,6 +140,8 @@ class State:
     unfinished: tuple[str, ...] = ()
     attempts: dict[str, int] = field(default_factory=dict)
     spent_usd: float = 0.0
+    model_calls: int = 0
+    limit_usd: float | None = None
     outcome: str | None = None
 
     @property
@@ -154,7 +157,7 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
     failed: dict[str, str] = {}
     open_steps: list[str] = []
     attempts: dict[str, int] = {}
-    spent = 0.0
+    spent, calls, limit = 0.0, 0, None
     outcome: str | None = None
     for expected, event in enumerate(events, start=1):
         where = f"{incident} event {event.seq}"
@@ -188,7 +191,7 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
                 else:
                     failed[event.step] = event.error
             case Charged():
-                spent += event.cost_usd
+                spent, calls, limit = spent + event.cost_usd, calls + 1, event.limit_usd
             case Closed():
                 if open_steps:
                     raise LogInvalid(f"{where}: closed with unfinished steps {open_steps}")
@@ -202,5 +205,7 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
         unfinished=tuple(open_steps),
         attempts=attempts,
         spent_usd=spent,
+        model_calls=calls,
+        limit_usd=limit,
         outcome=outcome,
     )

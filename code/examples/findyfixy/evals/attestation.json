@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-11-30T23:57:09+00:00",
+  "created_utc": "2026-12-01T00:08:59+00:00",
   "files": {
     "examples/findyfixy/data/deploys.json": "c1c9fa59e3c07706a618dc5d65a461b34a08c71b50491cfb537713e135e9b2f8",
     "examples/findyfixy/data/golden.jsonl": "2d005967149bbc1fc3e9572ba042a5edbac13e471f3b4ffc9cbbb4a7d1d22a1f",
@@ -56,7 +56,7 @@
     "src/wyld3rness/eval/sut.py": "df0270344f7fe50deade2742886ae6d1fb85d7440ef7f4bdac8c2627e92fca98",
     "src/wyld3rness/gather.py": "32dc8c3b75f68297cad0623a2ca680057881aea8e591dd291a70f3eb90e06701",
     "src/wyld3rness/record/__init__.py": "fb683cc060b9b1a467e95044d2d21f3160729d93398adea05b2ca30892a45a62",
-    "src/wyld3rness/record/events.py": "9f91a9939266ac3215ee2a77f4aac932ca3bb125e9cd9c94e642e55351c2df0c",
+    "src/wyld3rness/record/events.py": "983fab3862f9ecf9ff94e0c5d33826af91a09981a59fd2783d126648c9c7d08e",
     "src/wyld3rness/record/journal.py": "0356cfa3259a26d27cce1bd9e77b3b29a5927699d78e999061b8055b05c50973",
     "src/wyld3rness/record/store.py": "9fc50779b1f7fe965c8d389adcd8232cb28c34f131d46bc1d9f8e9745a8c7241",
     "src/wyld3rness/trace/__init__.py": "4459f1bed198c5dd7b0e1ae42cdace4fd61ad3210aec125c2982767c3e2fddc7",
@@ -66,7 +66,7 @@
     "src/wyld3rness/trace/tracing.py": "835850ae71fe44a5bda840ee0c50bf7928fc88d222abd499238c9f1b61421cd4",
     "uv.lock": "38dcf2deb0e80171562c8681fec44eff97c15d30689db9484338dc33e22bd2b6"
   },
-  "fingerprint": "67a253c57de9e9cfcf6e7f362ab2549b42fcea582fb764dc8ef70bb98308b981",
+  "fingerprint": "b06c16bce2b05acbec2dac1cabd7d2f778ca1fb562e333d6094c557237970883",
   "inputs": {
     "entry_modules": [
       "findyfixy.evals.answers"
@@ -84,16 +84,16 @@
     ]
   },
   "report": {
-    "name": "eval-20261130T235709Z.json",
-    "sha256": "36bb330cfaef65408fd8fa46470bad52603092b183433071fcf74cfd6a585105"
+    "name": "eval-20261201T000859Z.json",
+    "sha256": "aefde3c3059e39980498f6a31b05303b7c20c4b1085ee3379c82074ea3b44bac"
   },
   "run": {
-    "git_sha": "tree-3693ba1bd020",
+    "git_sha": "tree-ac49b84b9eb2",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
     "small_model": "qwen3:4b-instruct",
-    "timestamp_utc": "2026-11-30T23:52:06+00:00"
+    "timestamp_utc": "2026-12-01T00:04:21+00:00"
   },
   "verdict": "pass",
   "version": 2
