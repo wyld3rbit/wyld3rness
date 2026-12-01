@@ -53,7 +53,6 @@ from wyld3rness.trace.spans import (
     GEN_AI_INPUT_TOKENS,
     GEN_AI_OPERATION,
     GEN_AI_OUTPUT_TOKENS,
-    GEN_AI_PROVIDER,
     GEN_AI_REQUEST_MODEL,
     GEN_AI_RESPONSE_MODEL,
     GEN_AI_TOOL_NAME,
@@ -132,7 +131,6 @@ class EventSpans:
                 input=d.get("prompt"),
                 attributes={
                     GEN_AI_OPERATION: "chat",
-                    GEN_AI_PROVIDER: "ollama",
                     GEN_AI_REQUEST_MODEL: d.get("model"),
                     "findyfixy.attempt": d.get("attempt"),
                 },

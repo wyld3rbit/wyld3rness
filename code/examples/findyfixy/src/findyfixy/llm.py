@@ -31,8 +31,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from findyfixy.paths import GATEWAY_KEYS
-from findyfixy.triage.record import Reply, Triage
-from wyld3rness.model import Gateway
+from findyfixy.triage.record import Triage
+from wyld3rness.model import Gateway, Reply
 
 # Each caller's key file, spelled out so every path the evaluation reads is a literal a test can check
 # (tests/test_eval_attestation.py): the keys are secrets, read at run time and never attested.

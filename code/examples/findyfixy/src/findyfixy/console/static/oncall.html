@@ -59,6 +59,7 @@ td.changed{color:var(--warn)}
   <span class="dot" id="h_simprod">simprod</span>
   <span class="dot" id="h_vault">vault</span>
   <span class="dot" id="h_ollama">Ollama</span>
+  <span class="dot" id="h_gateway">gateway</span>
   <span class="sub" id="mode">watching</span>
   <div class="controls">
     <label>storms <select id="storms"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select></label>
@@ -166,7 +167,7 @@ function showStrip(parts) { const s = $("strip"); s.replaceChildren(); parts.for
 
 const DESCRIBE = {
   health: (d) => {
-    [["simprod", d.simprod], ["vault", d.vault], ["ollama", d.ollama]].forEach(([k, up]) => { $("h_" + k).className = "dot " + (up ? "up" : "down"); });
+    [["simprod", d.simprod], ["vault", d.vault], ["ollama", d.ollama], ["gateway", d.gateway]].forEach(([k, up]) => { $("h_" + k).className = "dot " + (up ? "up" : "down"); });
     $("mode").textContent = d.driving ? "driving: storms started here" : "watching";
     $("start").disabled = !!d.driving; $("stop").disabled = !d.driving;
   },

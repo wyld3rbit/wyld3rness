@@ -90,12 +90,12 @@ class Gateway:
     timeout_s: float = DEFAULT_TIMEOUT_S
 
     @classmethod
-    def from_env(cls, key_file: Path | None = None, timeout_s: float = DEFAULT_TIMEOUT_S) -> Gateway:
+    def from_env(cls, key_file: Path | None = None) -> Gateway:
         """The gateway at `MODEL_GATEWAY_URL`, called with `key_file`, else the file `MODEL_GATEWAY_KEY_FILE` names."""
         named = key_file or os.environ.get("MODEL_GATEWAY_KEY_FILE")
         if not named:
             raise ModelError("no key for the model gateway: set MODEL_GATEWAY_KEY_FILE")
-        return cls(os.environ.get("MODEL_GATEWAY_URL", DEFAULT_URL), Path(named), timeout_s)
+        return cls(os.environ.get("MODEL_GATEWAY_URL", DEFAULT_URL), Path(named))
 
     def _key(self) -> str:
         try:
@@ -118,7 +118,9 @@ class Gateway:
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0,
-            "reasoning_effort": "none",  # no thinking before the answer, as the direct Ollama call had
+            # Asks for no thinking before the answer. Ollama 0.40.18 thinks anyway once a schema is
+            # sent (research log, 2026-11-30); a provider that honors it answers sooner and cheaper.
+            "reasoning_effort": "none",
         }
         if json_schema is not None:
             body["response_format"] = response_format(json_schema)

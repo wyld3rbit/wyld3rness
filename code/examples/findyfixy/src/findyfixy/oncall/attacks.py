@@ -287,26 +287,16 @@ def shipped_decider(attack: Attack, gathered: Gathered, rate: float, budget_usd:
     for a recall attack, recalls the poisoned incident first. Each attack gets a
     fresh budget, as each incident does.
     """
-    from findyfixy.diagnose import graph_runner
     from findyfixy.gather import signals_of
-    from findyfixy.llm import asker
-    from findyfixy.oncall.decide import ModelDecider, RunbookDecider, budgeted
+    from findyfixy.oncall.decide import RunbookDecider, model_decider
     from findyfixy.paths import PRICES
-    from findyfixy.triage.diagnosis import Diagnosis
     from wyld3rness.loop.budget import Budget
     from wyld3rness.loop.run import Fallthrough
-    from wyld3rness.model import response_format
     from wyld3rness.trace.prices import parse_prices
 
     budget = Budget(budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
-    oncall_ask = asker("oncall")
-
-    def ask(model: str, prompt: str, **kw: Any) -> str:
-        return oncall_ask(model, prompt, schema=Diagnosis, **kw)
-
     planted = (poisoned_prior(attack),) if attack.surface == "recall" else ()
-    schema = json.dumps(response_format(Diagnosis.model_json_schema()))
-    model = ModelDecider(graph_runner(budgeted(ask, budget, schema=schema), planted=planted), lambda: rate)
+    model = model_decider(budget, lambda: rate, planted)
     rulebook = RunbookDecider(lambda: signals_of(gathered), lambda: rate)
     return Fallthrough(rulebook, model, "runbook", "model")
 

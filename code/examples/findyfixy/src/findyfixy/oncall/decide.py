@@ -25,14 +25,16 @@ Why the history says what the system did, not what the model thought
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from functools import partial
+import json
 from typing import Any
 
 from findyfixy.evals.diagnosis import runbook
 from findyfixy.oncall.env import to_actions
 from findyfixy.oncall.rules import echo
-from findyfixy.triage.record import Reply
 from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.run import NO_PROPOSAL, Proposal, Try
+from wyld3rness.model import Reply, response_format
 
 MAX_OUTPUT_TOKENS = 400  # a diagnosis reply is about 100 tokens; the cap bounds the budget's worst case
 VERDICTS = {
@@ -99,6 +101,22 @@ class ModelDecider:
         out = self._run_graph(observation + ("\n\n" + extra if extra else ""))
         diagnosis = out["diagnosis"]
         return Proposal(to_actions(diagnosis["fix"], self._rate()), dict(out))
+
+
+def model_decider(budget: Budget, customers_rate: Callable[[], float], planted: Sequence[Any] = ()) -> ModelDecider:
+    """The model as the loop's decider: the triage graph, each call through the gateway as `oncall`, budgeted first.
+
+    The schema the budget counts is the one the call sends, worked out once
+    here. `planted` are past incidents recall returns first (the injection
+    suite's poisoned one); empty in production.
+    """
+    from findyfixy.diagnose import graph_runner
+    from findyfixy.llm import asker
+    from findyfixy.triage.diagnosis import Diagnosis
+
+    ask = partial(asker("oncall"), schema=Diagnosis)
+    schema = json.dumps(response_format(Diagnosis.model_json_schema()))
+    return ModelDecider(graph_runner(budgeted(ask, budget, schema=schema), planted=planted), customers_rate)
 
 
 NO_RULE = "no rule matched"

@@ -8,11 +8,11 @@ import pytest
 from findyfixy.oncall.decide import ModelDecider, RunbookDecider, budgeted, history_text
 from findyfixy.oncall.env import SimprodEnv, customer_counts, to_actions, undo_of
 from findyfixy.oncall.rules import cap_refusal, pool_refusal, quota_refusal, rollback_refusal, rotation_refusal, rules
-from findyfixy.triage.record import Reply
 from wyld3rness.loop.budget import Budget, BudgetExceeded
 from wyld3rness.loop.env import Action
 from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import Try
+from wyld3rness.model import Reply
 from wyld3rness.trace.prices import ModelPrice
 
 

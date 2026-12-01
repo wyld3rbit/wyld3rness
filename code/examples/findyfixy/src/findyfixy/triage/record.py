@@ -48,7 +48,6 @@ from findyfixy.events import Emit, no_emit
 from wyld3rness.contract import Contract as Contract
 from wyld3rness.contract import ContractError
 from wyld3rness.contract import ask_validated as contract_ask
-from wyld3rness.model import Reply as Reply  # re-exported: the reply type lives beside the one call that makes it
 
 # The closed set of severities. One definition, used by the triage record, the
 # recalled incidents and the passages loaded from the database. Because it is a

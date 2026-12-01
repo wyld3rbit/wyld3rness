@@ -30,7 +30,7 @@ RUN := uv run --all-packages
 # key (examples/findyfixy/.gateway/, git-ignored), then the services, and wait
 # until they are ready. Safe to run twice: existing keys are kept.
 # `--remove-orphans` stops containers of this project that the compose file no
-# longer names (the first Day 7 build's agent, agent edge and loop). `--wait`
+# longer names, so a service removed from it never keeps running. `--wait`
 # blocks until the database healthcheck passes, so the next command never meets
 # a database that is still starting.
 up:

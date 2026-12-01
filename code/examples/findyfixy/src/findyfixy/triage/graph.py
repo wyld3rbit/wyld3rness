@@ -27,7 +27,7 @@ Why the graph is built by a function that takes `ask`
     `asker(...)`. Tests pass a fake that returns a chosen confidence.
     This is dependency injection. It buys three things:
       - Routing can be tested in milliseconds with no model and no network.
-      - Day 8 can swap in a gateway client without touching the graph.
+      - The model client was swapped for the gateway without touching the graph.
       - Importing this module does nothing. No client is built, no graph is
         compiled, no environment is read until `main()` or a test asks.
     The alternative, patching a module-level function in tests, couples tests

@@ -122,20 +122,6 @@ def test_the_harness_does_not_work_out_paths_from_its_own_location() -> None:
     assert offenders == [], f"pass the path in instead: {offenders}"
 
 
-# The harness's pure core. judge.py and provenance.py are left out on purpose:
-# they hold the one lazy Ollama import each (the real judge call, the digest).
-PURE_MODULES = ("case", "sut", "stats", "report", "metrics", "runner", "attest")
-VENDOR_CLIENTS = ("langchain", "ollama")
-
-
-def test_pure_modules_import_no_vendor_client() -> None:
-    """The core (stats, report and the rest) can be tested with plain values."""
-    for name in PURE_MODULES:
-        path = HARNESS / "eval" / f"{name}.py"
-        for module in _imported_modules(path):
-            assert not module.split(".")[0].startswith(VENDOR_CLIENTS), f"{path.name} imports {module}"
-
-
 # The only harness module that may reach a model: it calls the gateway over HTTP. The provenance
 # check reads model digests through the Ollama client and makes no model call.
 MODEL_CLIENTS = ("ollama", "openai", "anthropic", "langchain_ollama", "langchain_openai", "langchain_anthropic")

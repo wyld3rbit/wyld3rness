@@ -5,7 +5,7 @@
     the services' own log (docker)       service_action
     gateway and ledger metrics, deploys  settings (when they change)
     customers' counters                  customers (the driver's when it runs, else the room's own)
-    simprod, vault, Ollama               health
+    simprod, vault, Ollama, the gateway  health
     the storm driver, when started here  run_*, storm_started, storm_phase, storm_result (with the arm,
                                          in an experiment; nobody's arm has no incident and no checks)
     at each incident's close             checks: reconciled acts, refused passes, left in force, agree
@@ -45,6 +45,8 @@ import sys
 import threading
 import time
 from typing import Any, Literal
+import urllib.error
+import urllib.request
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -77,6 +79,17 @@ STOP_GRACE_S = 30.0  # time for the driver's clean-up after an interrupt, before
 HEAD_BYTES = 256  # the first bytes of the driver's events file, compared to tell a new run's file from a longer old one
 DRIVER_ACTIONS = {path: name for name, path in PATHS.items()}  # /gateway/actions/rate-cap -> rate_cap
 _SETTING_PREFIXES = ("gateway_backoff_enabled", "gateway_notify_async", "gateway_pool_size", "gateway_rate_caps")
+
+
+def gateway_up(url: str = "http://127.0.0.1:4000") -> bool:
+    """Whether the model gateway answers at all: any HTTP reply, even a refusal, means it is up."""
+    try:
+        urllib.request.urlopen(url, timeout=2)
+    except urllib.error.HTTPError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 class StartRequest(BaseModel):
@@ -289,6 +302,7 @@ class Room:
                 simprod=up(f"{self.edge}/gateway/healthz"),
                 vault=up("http://127.0.0.1:8200/v1/sys/health"),
                 ollama=up("http://127.0.0.1:11434/api/tags"),
+                gateway=gateway_up(),
                 driving=self.driving,
             )
 

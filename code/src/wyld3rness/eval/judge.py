@@ -4,19 +4,17 @@ What it does
     1. Defines `Judge`: `ask(prompt, schema) -> schema instance`.
     2. Provides `make_judge`, a judge whose calls go through the model gateway
        (wyld3rness/model.py) with the caller's own key.
-    3. Validates the raw reply with Pydantic in OUR code, retries once with the
-       validation error in the prompt, then raises `JudgeError`.
+    3. Validates the raw reply through the harness's contract, which retries
+       once with the validation error in the prompt, then raises `JudgeError`.
 
-Why it copies the validate-retry pattern of FindyFixy's triage (`ask_validated`)
-    Constrained decoding guarantees shape, not meaning. The chat function
-    returns raw text, so a bad reply fails here with a readable Pydantic
-    message instead of inside a client library. That message is what the
-    retry prompt carries. The retry template is local, not imported from
-    triage: the triage one is worded for triage records, and bending it would
-    couple two modules that change for different reasons.
+Why it uses the harness's validated contract
+    Constrained decoding guarantees shape, not meaning. The reply is validated
+    in OUR code by `wyld3rness.contract.ask_validated`, which retries once with
+    the readable Pydantic error in the prompt, the same contract every agent's
+    answers go through.
 
 Why a `ChatFn` is injected
-    The real call (`gateway_chat`) is the only code that touches the network.
+    The real call (`Gateway.complete`) is the only code that touches the network.
     Tests pass a fake, so no model or server is needed.
 
 Failure modes (read before trusting a score)
@@ -36,8 +34,9 @@ Failure modes (read before trusting a score)
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
+from wyld3rness.contract import ContractError, ask_validated
 from wyld3rness.model import Gateway
 
 if TYPE_CHECKING:
@@ -48,18 +47,6 @@ T = TypeVar("T", bound=BaseModel)
 # (model, prompt, json_schema) -> raw reply text. The schema is a plain dict so
 # the seam carries no Pydantic types and a fake can ignore it.
 ChatFn = Callable[[str, str, dict[str, Any]], str]
-
-# Keep the echoed bad reply short. A runaway reply must not balloon the retry
-# prompt, which costs input tokens.
-_MAX_ECHO_CHARS = 500
-
-RETRY_PROMPT = (
-    "{prompt}\n\n"
-    "Your previous reply was rejected.\n"
-    "Previous reply: {reply}\n"
-    "Validation error: {error}\n"
-    "Reply again with one corrected JSON object."
-)
 
 
 class JudgeError(Exception):
@@ -79,20 +66,6 @@ class Judge(Protocol):
     def ask(self, prompt: str, schema: type[T]) -> T:
         """Return an instance of `schema`, or raise `JudgeError`."""
         ...
-
-
-def gateway_chat(gateway: Gateway) -> ChatFn:
-    """The real chat function: one call through the gateway, temperature 0, the schema as structured output.
-
-    The reply is a `wyld3rness.model.Reply`, carrying the tokens and the
-    serving model for tracing. A refusal or a fault raises, and the judge maps
-    it to `JudgeError`.
-    """
-
-    def chat(model: str, prompt: str, json_schema: dict[str, Any]) -> str:
-        return gateway.complete(model, prompt, json_schema)
-
-    return chat
 
 
 def traced_chat(chat: ChatFn, tracer: "Tracer") -> ChatFn:
@@ -128,23 +101,22 @@ class _ModelJudge:
         self._retries = retries
 
     def ask(self, prompt: str, schema: type[T]) -> T:
-        """Call, validate, retry with the error text, then raise `JudgeError`."""
+        """Call and validate through the contract (one retry with the error text), then raise `JudgeError`."""
         json_schema = schema.model_json_schema()
-        current = prompt
-        last_error: Exception | None = None
-        for _ in range(self._retries + 1):
-            try:
-                reply = self._chat(self._model, current, json_schema)
-            except Exception as err:  # timeout, connection, 404: one outcome
-                raise JudgeError(f"{self._model} call failed: {err!r}") from err
-            try:
-                return schema.model_validate_json(reply)
-            except ValidationError as err:
-                last_error = err
-                current = RETRY_PROMPT.format(prompt=prompt, reply=reply[:_MAX_ECHO_CHARS], error=err)
-        raise JudgeError(
-            f"{self._model} gave no valid {schema.__name__} after {self._retries + 1} attempt(s): {last_error}"
-        )
+        try:
+            return ask_validated(
+                lambda model, p: self._chat(model, p, json_schema),
+                self._model,
+                prompt,
+                schema,
+                max_retries=self._retries,
+            )
+        except ContractError as err:
+            raise JudgeError(
+                f"{self._model} gave no valid {schema.__name__} after {self._retries + 1} attempt(s): {err.__cause__}"
+            ) from err
+        except Exception as err:  # timeout, connection, a refusal: one outcome, never retried
+            raise JudgeError(f"{self._model} call failed: {err!r}") from err
 
 
 def make_judge(
@@ -155,11 +127,11 @@ def make_judge(
     retries: int = 1,
     tracer: "Tracer | None" = None,
 ) -> Judge:
-    """Return a judge for `model`. `chat` defaults to the gateway's call (`gateway`, else `Gateway.from_env()`).
+    """Return a judge for `model`. `chat` defaults to `Gateway.complete` (on `gateway`, else `Gateway.from_env()`).
 
     A timeout is not retried: a model that hung once will likely hang again,
     and a retry would double the wait. With `tracer`, each call is a
     generation span (`traced_chat`).
     """
-    base = chat or gateway_chat(gateway or Gateway.from_env())
+    base = chat or (gateway or Gateway.from_env()).complete
     return _ModelJudge(model, traced_chat(base, tracer) if tracer is not None else base, retries)

@@ -28,19 +28,18 @@ import sys
 import time
 from typing import Any
 
-from findyfixy.diagnose import DEFAULT_EDGE, DEFAULT_LOG, RULE, graph_runner
+from findyfixy.diagnose import DEFAULT_EDGE, DEFAULT_LOG, RULE
 from findyfixy.gather import live_sources, signals_of
-from findyfixy.oncall.decide import ModelDecider, RunbookDecider, budgeted
+from findyfixy.oncall.decide import RunbookDecider, model_decider
 from findyfixy.oncall.env import CustomerScraper, SimprodEnv
 from findyfixy.oncall.rules import rules
 from findyfixy.paths import PRICES
-from findyfixy.triage.diagnosis import CAUSES, Diagnosis
+from findyfixy.triage.diagnosis import CAUSES
 from wyld3rness.gather import gather
 from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.credential import TransitSigner
 from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import DEADLINE_S, DECIDED_BY, Decider, Fallthrough, LoopConfig, Outcome, run_incident
-from wyld3rness.model import response_format
 from wyld3rness.record import Journal, SQLiteStore
 from wyld3rness.record import spend as incident_spend
 from wyld3rness.trace.prices import parse_prices
@@ -160,17 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     budget: Budget | None = None
     if args.decider in ("model", "chain"):
         budget = Budget(args.budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
-        from findyfixy.llm import asker
-
-        oncall_ask = asker("oncall")
-
-        def ask(model: str, prompt: str, **kw: Any) -> str:
-            return oncall_ask(model, prompt, schema=Diagnosis, **kw)
-
-        model = ModelDecider(
-            graph_runner(budgeted(ask, budget, schema=json.dumps(response_format(Diagnosis.model_json_schema())))),
-            env.customers_rate,
-        )
+        model = model_decider(budget, env.customers_rate)
         decider = model if args.decider == "model" else Fallthrough(rulebook, model, "runbook", "model")
     signer = TransitSigner(args.vault, args.sign_pass.read_text().strip())
     config = LoopConfig(
