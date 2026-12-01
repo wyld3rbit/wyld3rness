@@ -21,7 +21,7 @@ named causes, fixed for the whole run and never told which storm is which.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import json
 from pathlib import Path
 import sys
@@ -40,7 +40,7 @@ from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.credential import TransitSigner
 from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import DEADLINE_S, DECIDED_BY, Decider, Fallthrough, LoopConfig, Outcome, run_incident
-from wyld3rness.record import Journal, SQLiteStore
+from wyld3rness.record import Journal, SQLiteStore, State
 from wyld3rness.trace.prices import parse_prices
 
 BUDGET_USD = 0.005  # per incident, at the reference prices (ADR 11-29): about twice 12 worst-case small-model calls
@@ -49,6 +49,8 @@ BUDGET_USD = 0.005  # per incident, at the reference prices (ADR 11-29): about t
 def _print_event(event: Any) -> None:
     step = getattr(event, "step", "")
     detail = getattr(event, "error", "") or getattr(event, "outcome", "")
+    if event.kind == "charged":
+        detail = f"{event.model} ${event.cost_usd:.6f} of ${event.limit_usd}"
     print(f"  {event.seq:>3} {event.kind:<8} {step} {detail}".rstrip(), flush=True)
 
 
@@ -58,6 +60,7 @@ def summary(
     config: LoopConfig | None = None,
     decider: str | None = None,
     blind: Sequence[str] = (),
+    spend: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The outcome as one JSON object; times on the wall clock, so the driver can put them on its own. Pure.
 
@@ -65,11 +68,14 @@ def summary(
     (`partial`, `early`), so a result file says which rules produced it; with
     `decider`, which decider ran, the causes its runbook was blind to, and for
     each try which decider answered it (`decided_by`: in a chain, the runbook
-    or the model; otherwise the decider itself).
+    or the model; otherwise the decider itself). With `spend`, what the
+    incident's model calls cost against its limit (`spend_of`; a runbook alone makes none).
     """
     settings: dict[str, Any] = {} if config is None else {"partial": config.partial, "early": config.early}
     if decider is not None:
         settings.update(decider=decider, runbook_blind=list(blind))
+    if spend is not None:
+        settings.update(spend)
     return {
         **settings,
         "ended": out.ended,
@@ -90,6 +96,17 @@ def summary(
         ],
         "safe_undos": [u.action.label() for u in out.safe_undos],
     }
+
+
+def spend_of(state: State) -> dict[str, Any] | None:
+    """What the incident's model calls cost, from its event log's fold. Pure. None when no call was charged.
+
+    From the log and not from this process's budget, so a run restarted after
+    a crash still counts what the crashed run spent, as the room does.
+    """
+    if state.limit_usd is None:
+        return None
+    return {"spent_usd": round(state.spent_usd, 8), "limit_usd": state.limit_usd, "model_calls": state.model_calls}
 
 
 def blind_kinds(text: str) -> tuple[str, ...]:
@@ -149,6 +166,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         lambda: signals_of(gather(live_sources(args.edge))), env.customers_rate, args.runbook_blind
     )
     decider: Decider = rulebook
+    budget: Budget | None = None
     if args.decider in ("model", "chain"):
         budget = Budget(args.budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
         from findyfixy.llm import ollama_ask
@@ -165,11 +183,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.log.parent.mkdir(parents=True, exist_ok=True)
     try:
         with SQLiteStore(args.log) as store, Journal(store, args.incident, on_event=_print_event) as journal:
+            if budget is not None:
+                limit = budget.limit_usd
+                budget.on_charge = lambda c: journal.charge(
+                    c.model, c.reserved_usd, c.cost_usd, limit, c.input_tokens, c.output_tokens
+                )
             policy = Policy(rules(args.edge, alert_unix=start_unix))
             out = run_incident(env, decider, config, policy, signer, journal, alert)
+            spend = spend_of(journal.state)
     finally:
         scraper.stop()
-    print(json.dumps(summary(out, start_unix, config, args.decider, args.runbook_blind)), flush=True)
+    print(json.dumps(summary(out, start_unix, config, args.decider, args.runbook_blind, spend)), flush=True)
     return 0 if out.resolved else 1
 
 
