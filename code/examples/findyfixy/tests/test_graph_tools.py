@@ -295,36 +295,27 @@ def test_without_an_investigator_the_graph_is_the_old_router():
     assert "evidence" not in out
 
 
-# ---- ollama_ask reports the model Ollama says answered ----------------------
+# ---- asker: each caller's model call goes through the gateway with its own key ---
 
 
-def test_ollama_ask_keeps_the_model_name_ollama_reports(monkeypatch):
+def test_each_caller_asks_through_the_gateway_with_its_own_key_and_the_schema(monkeypatch, tmp_path):
     import findyfixy.llm as g
 
-    class FakeChat:
-        def __init__(self, model, format, **kwargs):
-            self.model = model
+    sent = []
 
-        def invoke(self, prompt):
-            return AIMessage(content=reply(0.9), response_metadata={"model": "reported-name"})
+    class FakeGateway:
+        def __init__(self, url, key_file, timeout_s=0):
+            self.key_file = key_file
 
-    monkeypatch.setattr(g, "ChatOllama", FakeChat)
-    out = g.ollama_ask("asked-name", "prompt")
-    assert out == reply(0.9) and out.served_by == "reported-name"
+        def complete(self, model, prompt, json_schema=None, max_output_tokens=None):
+            sent.append((self.key_file.name, model, json_schema, max_output_tokens))
+            return "{}"
 
-
-def test_ollama_ask_without_metadata_gives_unknown_not_the_asked_name(monkeypatch):
-    import findyfixy.llm as g
-
-    class FakeChat:
-        def __init__(self, model, format, **kwargs):
-            pass
-
-        def invoke(self, prompt):
-            return AIMessage(content=reply(0.9))  # no response_metadata
-
-    monkeypatch.setattr(g, "ChatOllama", FakeChat)
-    assert g.ollama_ask("asked-name", "prompt").served_by is None
+    monkeypatch.setattr(g.Gateway, "from_env", classmethod(lambda cls, default: FakeGateway("u", default)))
+    g.asker("oncall")("m", "prompt", max_output_tokens=400)
+    assert sent == [("oncall.key", "m", g.Triage.model_json_schema(), 400)]
+    with pytest.raises(ValueError, match="unknown caller"):
+        g.asker("someone")
 
 
 def test_the_tool_step_reports_which_model_the_server_says_answered(tool):
@@ -336,25 +327,3 @@ def test_the_tool_step_reports_which_model_the_server_says_answered(tool):
     graph.invoke({"question": "q"})
     exited = next(e for e in events if e.kind == "node_exited")
     assert exited.data["served_by"] == ["tool-model"]  # once, not once per turn
-
-
-def test_ollama_ask_is_greedy_and_has_a_read_timeout(monkeypatch):
-    """Same alert, same triage; and a stalled server cannot hang the graph."""
-    import findyfixy.llm as g
-    from findyfixy.llm import ANSWER_TEMPERATURE, ANSWER_TIMEOUT_S
-
-    built = {}
-
-    class FakeChat:
-        def __init__(self, model, **kwargs):
-            built.update(kwargs)
-
-        def invoke(self, prompt):
-            return AIMessage(content=reply(0.9))
-
-    monkeypatch.setattr(g, "ChatOllama", FakeChat)
-    g.ollama_ask("m", "prompt")
-    assert built["temperature"] == ANSWER_TEMPERATURE == 0
-    assert built["reasoning"] is False
-    assert built["client_kwargs"] == {"timeout": ANSWER_TIMEOUT_S}
-    assert built["format"]  # the schema is still passed

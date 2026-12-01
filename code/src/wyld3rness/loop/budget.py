@@ -1,9 +1,11 @@
 """The budget: each model call made through it reserves its worst case first; a call that does not fit is never made.
 
     reserve(model, prompt, output cap)
-        worst case = (UTF-8 bytes of the prompt + template tokens) x input price + output cap x output price
+        worst case = (UTF-8 bytes of the prompt and the output schema + template tokens) x input price
+                     + output cap x output price
         ├─ spent + held + worst case ≤ limit ─► a Reservation; the call may run
-        └─ over the limit, or no price for the model ─► BudgetExceeded: the loop ends in the safe state
+        └─ over the limit, no price for the model, or a tokenizer not known to be byte-level
+                                       ─► BudgetExceeded: the loop ends in the safe state
     settle(reservation, input tokens, output tokens) ─► the real cost replaces the reservation
                                                          └─► on_charge(charge): the agent records it (its event log)
 
@@ -13,8 +15,11 @@ construction, with nothing to install and nothing to keep in step with the
 model server. It overestimates, by about three times on the decider's prompts
 (the first build's research log, entry 014, tag `archive/part-07`). The chat template adds a few tokens of its own, and
 `template_tokens` allows twice what entry 014 measured. A
-tokenizer that is not byte-level breaks the bound; this one is the reason a
-model needs a price entry before it can be called at all. The limit holds only
+tokenizer that is not byte-level breaks the bound, so the price table says
+which ones are (`byte_level`), and any other model is refused. A hosted API
+bills the output schema as input tokens, so its bytes are counted too; Ollama
+enforces the schema without sending it, so for a local model that part only
+overestimates. The limit holds only
 while both bounds hold: `settle` charges the tokens the reply reports, with no
 cap, so a model server that ignores the output cap can spend past it.
 
@@ -65,7 +70,10 @@ class Budget:
     limit_usd: float
     prices: Sequence[ModelPrice]
     template_tokens: int = TEMPLATE_TOKENS
-    on_charge: Callable[[Charge], None] = lambda charge: None  # called once per settled call, after it is counted
+    # Called once per settled call, after it is counted, so a write that fails can never leave a call
+    # unbudgeted. If the agent's record of it fails (its event log cannot be written), the call's
+    # caller fails too: an agent that cannot record its steps must not act on a reply.
+    on_charge: Callable[[Charge], None] = lambda charge: None
     held_usd: float = 0.0
     charges: list[Charge] = field(default_factory=list)
 
@@ -81,15 +89,19 @@ class Budget:
                 return p
         raise BudgetExceeded(f"no reference price for {model}: an unpriced call is refused")
 
-    def worst_case(self, model: str, prompt: str, max_output_tokens: int) -> float:
-        """The most this call can cost. Pure, given the price table."""
+    def worst_case(self, model: str, prompt: str, max_output_tokens: int, schema: str = "") -> float:
+        """The most this call can cost, with `schema` the output schema as sent (JSON). Pure, given the price table."""
         p = self._price(model)
-        input_bound = len(prompt.encode()) + self.template_tokens
+        if not p.byte_level:
+            raise BudgetExceeded(
+                f"{model}: its tokenizer is not known to be byte-level, so no worst case can be reserved"
+            )
+        input_bound = len(prompt.encode()) + len(schema.encode()) + self.template_tokens
         return input_bound * p.input_per_token + max_output_tokens * p.output_per_token
 
-    def reserve(self, model: str, prompt: str, max_output_tokens: int) -> Reservation:
+    def reserve(self, model: str, prompt: str, max_output_tokens: int, schema: str = "") -> Reservation:
         """Hold the call's worst case, or raise `BudgetExceeded` if it does not fit what is left."""
-        cost = self.worst_case(model, prompt, max_output_tokens)
+        cost = self.worst_case(model, prompt, max_output_tokens, schema)
         left = self.limit_usd - self.spent_usd - self.held_usd
         if cost > left:
             raise BudgetExceeded(

@@ -24,7 +24,7 @@ Why a charge is an event of its own
     A model call costs money when it settles, whichever step made it and
     whether or not that step ends. Recorded inside a step's output, the cost
     of a call made by a step that then failed or crashed would be lost. So
-    each settled call is written as it settles, and `fold` sums them, so the
+    each settled call is written as it settles, and `spend` sums them, so the
     log alone says what the incident spent against its limit.
 
 Why the state is a fold
@@ -37,7 +37,7 @@ Why the state is a fold
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -128,8 +128,6 @@ class State:
     `done` holds each finished step's output, `failed` each failed step's
     last error, and `unfinished` the steps started and not yet ended, in the
     order they started. `attempts` counts each step's `started` events.
-    `spent_usd` sums the `charged` events, `model_calls` counts them, and
-    `limit_usd` is the limit the latest one was charged against (None before any).
     """
 
     incident: str
@@ -139,9 +137,6 @@ class State:
     failed: dict[str, str] = field(default_factory=dict)
     unfinished: tuple[str, ...] = ()
     attempts: dict[str, int] = field(default_factory=dict)
-    spent_usd: float = 0.0
-    model_calls: int = 0
-    limit_usd: float | None = None
     outcome: str | None = None
 
     @property
@@ -157,7 +152,6 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
     failed: dict[str, str] = {}
     open_steps: list[str] = []
     attempts: dict[str, int] = {}
-    spent, calls, limit = 0.0, 0, None
     outcome: str | None = None
     for expected, event in enumerate(events, start=1):
         where = f"{incident} event {event.seq}"
@@ -191,7 +185,7 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
                 else:
                     failed[event.step] = event.error
             case Charged():
-                spent, calls, limit = spent + event.cost_usd, calls + 1, event.limit_usd
+                pass  # money, not order: `spend` reads these
             case Closed():
                 if open_steps:
                     raise LogInvalid(f"{where}: closed with unfinished steps {open_steps}")
@@ -204,8 +198,18 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
         failed=failed,
         unfinished=tuple(open_steps),
         attempts=attempts,
-        spent_usd=spent,
-        model_calls=calls,
-        limit_usd=limit,
         outcome=outcome,
     )
+
+
+def spend(events: Iterable[AnyEvent]) -> dict[str, Any] | None:
+    """What an incident's model calls cost against its limit, from its events. Pure. None when none was charged.
+
+    The limit is the one the latest call was charged against. The one place
+    spend is worked out: the agent's summary and the incident room both call it.
+    """
+    charges = [e for e in events if isinstance(e, Charged)]
+    if not charges:
+        return None
+    spent, limit = round(sum(c.cost_usd for c in charges), 8), charges[-1].limit_usd
+    return {"spent_usd": spent, "limit_usd": limit, "model_calls": len(charges), "within_limit": spent <= limit}

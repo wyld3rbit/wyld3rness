@@ -62,7 +62,13 @@ OUTPUTS = {ATTESTATION_PATH.relative_to(WORKSPACE).as_posix()}
 # Read on the eval path but deliberately not attested. `.env` is git-ignored
 # (CI's checkout has none to hash) and holds secrets; what it sets that shapes
 # answers, the model names, is recorded in every report's provenance instead.
-NOT_ATTESTED = {"examples/findyfixy/.env"}
+# The gateway keys are secrets too, written by `make up`, and shape no answer.
+NOT_ATTESTED = {
+    "examples/findyfixy/.env",
+    "examples/findyfixy/.gateway/oncall.key",
+    "examples/findyfixy/.gateway/eval.key",
+    "examples/findyfixy/.gateway/tools.key",
+}
 
 
 def closure() -> list[str]:

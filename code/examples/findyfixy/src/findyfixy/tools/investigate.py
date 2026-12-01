@@ -35,7 +35,7 @@ Why the turn budget is in the graph state
 Why the model is injected
     `build_investigator` takes a model with its tools already bound (anything
     with `invoke(messages) -> AIMessage`). Tests pass a scripted fake.
-    Production passes `ChatOllama(...).bind_tools([tool])`. No client is built
+    Production passes `chat_model("tools", ...).bind_tools([tool])` (findyfixy/llm.py). No client is built
     here and nothing runs at import.
 
 The model never executes anything
@@ -95,7 +95,7 @@ def investigation_prompt(question: str) -> str:
 class ToolModel(Protocol):
     """A chat model with its tools already bound: messages in, one message out.
 
-    `ChatOllama(...).bind_tools([tool])` fits. So does a scripted fake in
+    `chat_model(...).bind_tools([tool])` fits. So does a scripted fake in
     tests.
     """
 
@@ -187,7 +187,7 @@ def content_text(content: str | Sequence[object]) -> str:
 
     A direct tool returns a string. An MCP tool returns a list of content
     blocks, `[{"type": "text", "text": ...}]`. The model is shown only their
-    text (ChatOllama drops the block metadata), so the evidence must be the
+    text (the chat client drops the block metadata), so the evidence must be the
     text too. Without this, the Triage prompt would carry the Python repr of
     the list: noise, extra tokens, and a prompt that differs between transports.
     Non-text blocks are shown as their repr, so nothing is silently dropped.

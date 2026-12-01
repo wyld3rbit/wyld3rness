@@ -1,0 +1,86 @@
+# The model gateway (agentgateway, standalone): the one door to every model FindyFixy calls.
+#
+#   caller ──Bearer <its own key>──► :3000 (published on 127.0.0.1:4000) ──► Ollama on the host (/v1)
+#
+# Each caller has its own key (llm.policies.apiKey): `oncall` (the on-call loop, diagnose, the
+# injection suite), `eval` (the evaluation gate and its judge) and `tools` (the triage command and the
+# Day 2 tool paths). A call with no key or a wrong key gets 401; a model outside the key's list gets
+# 403. Every key may use every local model, because `.env` may name any of them for any caller; a
+# hosted model is added to a key's list only for the caller that should spend on it. The keys come from the environment (`.gateway/gateway.env`, written by `make up`, git-ignored),
+# never from this file. Each key's token rate is capped as a backstop to the harness's per-incident
+# budget, which reserves every call's worst case before it is made (wyld3rness/loop/budget.py).
+#
+# Backends are static: a caller names a model, never an address. No CONNECT, no dynamic backends, no
+# MCP: the v1.7.0 advisories fixed in v1.8.0 cover those features only.
+#
+# Adding a model: one entry under llm.models (a hosted provider takes its key from an environment
+# variable named in params.apiKey), the model in the callers' allowedModels, and a price row in
+# config/prices.toml. Changing a key's list or cap: edit here and run `make up`.
+#
+# The gateway expands every dollar-sign variable in this file, comments included, so a comment never
+# writes one out.
+
+frontendPolicies:
+  tracing:
+    # Every call becomes an OpenTelemetry span in the local Langfuse, which prices it from the same
+    # price table the budget uses (make obs-prices).
+    host: host.docker.internal:3000
+    protocol: http
+    path: /api/public/otel/v1/traces
+    randomSampling: true
+    policies:
+      requestHeaderModifier:
+        set:
+          Authorization: "Basic ${LANGFUSE_AUTH_HEADER}"
+
+gateways:
+  default:
+    port: 3000
+
+llm:
+  policies:
+    apiKey:
+      mode: strict
+      keys:
+      - key: "$GATEWAY_KEY_ONCALL"
+        metadata:
+          user: oncall
+        allowedModels: [qwen3:4b-instruct, qwen3:8b, qwen2.5:7b, qwen2.5:1.5b]
+      - key: "$GATEWAY_KEY_EVAL"
+        metadata:
+          user: eval
+        allowedModels: [qwen3:4b-instruct, qwen3:8b, qwen2.5:7b, qwen2.5:1.5b]
+      - key: "$GATEWAY_KEY_TOOLS"
+        metadata:
+          user: tools
+        allowedModels: [qwen3:4b-instruct, qwen3:8b, qwen2.5:7b, qwen2.5:1.5b]
+    localRateLimit:
+    # Per key, in memory: at most 1,000,000 tokens an hour. One evaluation run is about 60,000
+    # (40 cases of about 1,500 tokens, measured through this gateway), so the cap stops only a
+    # runaway caller, never a second run in the same hour.
+    - maxTokens: 1000000
+      tokensPerFill: 1000000
+      fillInterval: 1h
+      type: tokens
+      key: apiKey.user
+  models:
+  - name: qwen3:4b-instruct
+    provider: ollama
+    params:
+      model: qwen3:4b-instruct
+      baseUrl: http://host.docker.internal:11434/v1
+  - name: qwen3:8b
+    provider: ollama
+    params:
+      model: qwen3:8b
+      baseUrl: http://host.docker.internal:11434/v1
+  - name: qwen2.5:7b
+    provider: ollama
+    params:
+      model: qwen2.5:7b
+      baseUrl: http://host.docker.internal:11434/v1
+  - name: qwen2.5:1.5b
+    provider: ollama
+    params:
+      model: qwen2.5:1.5b
+      baseUrl: http://host.docker.internal:11434/v1

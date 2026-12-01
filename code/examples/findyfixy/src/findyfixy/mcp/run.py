@@ -89,12 +89,12 @@ async def arun_once(
 
 async def run_mode(mode: str, runs: int, model_name: str, command: "CommandTrace") -> None:
     """Warm up, then run `runs` measured runs over the chosen MCP transport, each a step of `command`'s trace."""
-    from langchain_ollama import ChatOllama
+    from findyfixy.llm import chat_model
 
     t0 = time.perf_counter()
     async with OPENERS[mode]() as tools:
         startup = time.perf_counter() - t0
-        investigator = build_investigator(ChatOllama(model=model_name).bind_tools(tools), tools)
+        investigator = build_investigator(chat_model("tools", model_name).bind_tools(tools), tools)
         print(f"model: {model_name}   transport: MCP over stdio, {LABELS[mode]}")
         print(f"task: {TASK}")
         print(f"server startup (spawn, initialize, list tools): {startup:.2f}s, once")

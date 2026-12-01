@@ -18,6 +18,7 @@ from wyld3rness.record import (
     UnfinishedStep,
     WriterBusy,
     fold,
+    spend,
 )
 from wyld3rness.record.events import EVENT
 
@@ -202,15 +203,16 @@ def test_an_output_json_cannot_hold_fails_the_step_instead_of_leaving_it_unfinis
         assert j.state.unfinished == () and "cannot be recorded" in j.state.failed["a"]
 
 
-def test_a_charge_is_recorded_inside_a_step_or_between_steps_and_the_fold_sums_it(tmp_path: Path) -> None:
+def test_a_charge_is_recorded_inside_a_step_or_between_steps_and_spend_sums_it(tmp_path: Path) -> None:
     with SQLiteStore(tmp_path / "log.sqlite") as store, Journal(store, "C") as j:
         j.open({"rule": "x"})
         j.run_step("decide", {}, lambda: (j.charge("m", 0.002, 0.0005, 0.005, 600, 90), {"ok": True})[1])
         j.charge("m", 0.002, 0.0007, 0.005)  # unknown tokens, between steps
         j.close("resolved")
-        assert j.state.spent_usd == pytest.approx(0.0012)
+        assert spend(j.events) == {"spent_usd": 0.0012, "limit_usd": 0.005, "model_calls": 2, "within_limit": True}
     with SQLiteStore(tmp_path / "log.sqlite") as store, Journal(store, "C") as j:  # read back from the store
-        assert [type(e) for e in j.events].count(Charged) == 2 and j.state.spent_usd == pytest.approx(0.0012)
+        assert [type(e) for e in j.events].count(Charged) == 2 and spend(j.events)["spent_usd"] == 0.0012
+        assert spend(j.events[:1]) is None  # opened only: nothing charged
 
 
 def test_a_charge_before_the_incident_opened_is_refused() -> None:

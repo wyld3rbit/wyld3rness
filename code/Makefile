@@ -26,13 +26,17 @@ APP_ENV := $(APP_DIR)/.env
 # Every workspace member installed: the harness and the example app.
 RUN := uv run --all-packages
 
-# up: start the container runtime if it is off, then the services, and wait
-# until they are ready. Safe to run twice. `--wait` blocks until the database
-# healthcheck passes, so the next command never meets a database that is still
-# starting.
+# up: start the container runtime if it is off, make any missing model-gateway
+# key (examples/findyfixy/.gateway/, git-ignored), then the services, and wait
+# until they are ready. Safe to run twice: existing keys are kept.
+# `--remove-orphans` stops containers of this project that the compose file no
+# longer names, so a service removed from it never keeps running. `--wait`
+# blocks until the database healthcheck passes, so the next command never meets
+# a database that is still starting.
 up:
 	@colima status >/dev/null 2>&1 || colima start --memory $(COLIMA_MEMORY)
-	docker compose -f $(APP_COMPOSE) up -d --wait
+	$(RUN) findyfixy-gateway-keys
+	docker compose -f $(APP_COMPOSE) up -d --wait --remove-orphans
 
 # down: stop the services, then the VM, and check that the VM really stopped.
 # Colima has no idle timeout and closing the terminal does not stop it, so it
@@ -273,11 +277,12 @@ verify-attestation:
 # answers every case in an exported copy with its own environment, reuses the
 # attested run's score wherever the judge inputs are identical, judges the
 # rest, and adds the new attestation to the commit. A failed gate refuses the
-# commit. The links bring in what git ignores: the settings and the reports.
+# commit. The links bring in what git ignores: the settings, the model-gateway
+# keys and the reports.
 STAGED := $(RUN) python -m wyld3rness.eval.staged
 GATED := --workspace code --attestation examples/findyfixy/evals/attestation.json
 gate-at-commit:
-	$(STAGED) commit $(GATED) --link examples/findyfixy/.env --link infra/langfuse/.env \
+	$(STAGED) commit $(GATED) --link examples/findyfixy/.env --link infra/langfuse/.env --link examples/findyfixy/.gateway \
 	  --link examples/findyfixy/reports -- uv run --all-packages --frozen --no-sync findyfixy-eval --gate
 
 # gate-at-push: the attestation of every commit being pushed, read from the

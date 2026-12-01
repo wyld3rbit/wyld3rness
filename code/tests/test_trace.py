@@ -269,16 +269,17 @@ def test_each_judge_call_is_a_generation_under_the_current_metric(traced) -> Non
     """A retried judge question is two generations inside its metric span, with the reported tokens."""
     from pydantic import BaseModel
 
-    from wyld3rness.eval.judge import ChatText, make_ollama_judge
+    from wyld3rness.eval.judge import make_judge
+    from wyld3rness.model import Reply
 
     class Verdict(BaseModel):
         """A one-field answer."""
 
         supported: bool
 
-    replies = iter([ChatText("not json", 30, 2, "judge-m"), ChatText('{"supported": true}', 50, 6, "judge-m")])
+    replies = iter([Reply("not json", "judge-m", 30, 2), Reply('{"supported": true}', "judge-m", 50, 6)])
     tracing, exporter = traced
-    judge = make_ollama_judge("judge-m", chat=lambda m, p, s: next(replies), tracer=tracing.tracer())
+    judge = make_judge("judge-m", chat=lambda m, p, s: next(replies), tracer=tracing.tracer())
     tree = SpanTree(tracing.tracer(), "judge")
     tree.open("metric", "faithfulness", current=True)
     assert judge.ask("is it supported?", Verdict).supported is True
