@@ -20,7 +20,7 @@ On-call work that a machine could do still wakes people up. An LLM agent can tak
 
 1. **The model makes two decisions; code owns the rest.** An incident runs as ordinary code, modeled on [12-Factor Agents](https://github.com/humanlayer/12-factor-agents). Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write.
 2. **Every change is checked before it runs and undone if customers do not recover.** Undos, which restore a value from before the change, are signed but not policy-checked. ([invariants](docs/design.md#invariants))
-3. **Every model call is paid for in advance.** Each call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made. What each call cost is recorded in the incident's event log as it settles, and the incident room shows each incident's spend against its limit.
+3. **Every model call is paid for in advance.** Each call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made. What each call cost is recorded in the incident's event log as it settles, and the incident room shows each incident's spend against its limit. Every call goes through one gateway, which holds the provider keys; each caller has its own key, naming the models it may call.
 4. **Customer signals decide whether a fix worked.** A fix counts when customers recover and stay recovered, as measured from signals the agent cannot write.
 5. **Every change carries its own pass.** A one-time pass is signed for exactly that change with a key the agent never holds, and the service that runs it checks the pass. The signing call itself still runs in the agent's process; moving it out is planned.
 6. **Autonomy is earned by evidence.** A bar is written before each run, and a run that misses its bar is reported as a result and never rerun to pass. The plan is for an agent to keep a kind of work only while it beats the simplest alternative, such as an automated runbook. ([autonomy as policy](docs/design.md#autonomy-as-policy), [research log](docs/research-log.md))
@@ -73,7 +73,7 @@ You need [uv](https://docs.astral.sh/uv/), Docker Compose with a runtime (Colima
 ```bash
 cp code/examples/findyfixy/.env.example code/examples/findyfixy/.env    # model names
 make setup        # once: packages, models, database, incidents
-make up           # start the services
+make up           # start the services and the model gateway, making each caller's key once
 make console      # open http://127.0.0.1:8765
 make help         # everything else
 ```
@@ -94,7 +94,7 @@ make test         # the harness and FindyFixy tests, with fakes, about a minute
 
 ## Plug in your own agent
 
-To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent that handles one alert with one typed model call through the harness's validated contract and writes every step to its event log. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the evaluation gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. To let your agent act, implement the `Environment` port in `code/src/wyld3rness/loop/env.py`. Its `apply` carries out one typed action with its pass and returns that action's undo. Then give the loop a `Policy` (`code/src/wyld3rness/loop/policy.py`) that names the kinds of action allowed, each with a precondition that reads the live system; FindyFixy's are in `code/examples/findyfixy/src/findyfixy/oncall/`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
+Every model call goes through the gateway: give your agent its own key in the gateway's config and call models through `Gateway.complete` in `code/src/wyld3rness/model.py`. To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent that handles one alert with one typed model call through the harness's validated contract and writes every step to its event log. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the evaluation gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. To let your agent act, implement the `Environment` port in `code/src/wyld3rness/loop/env.py`. Its `apply` carries out one typed action with its pass and returns that action's undo. Then give the loop a `Policy` (`code/src/wyld3rness/loop/policy.py`) that names the kinds of action allowed, each with a precondition that reads the live system; FindyFixy's are in `code/examples/findyfixy/src/findyfixy/oncall/`. The harness never imports an agent, and a test fails if it does. [The harness guide](docs/harness.md) shows each part and where FindyFixy plugs in.
 
 ## Documentation
 

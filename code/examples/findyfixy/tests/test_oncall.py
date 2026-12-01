@@ -155,19 +155,18 @@ def test_the_summary_names_the_settings_it_ran_under_and_what_each_try_dropped()
 
 
 def test_the_summary_carries_what_the_model_calls_cost_from_the_event_log() -> None:
-    from findyfixy.oncall.__main__ import spend_of, summary
+    from findyfixy.oncall.__main__ import summary
     from wyld3rness.loop.run import Outcome
-    from wyld3rness.record import Charged, Opened, fold
+    from wyld3rness.record import Charged, Opened, spend
 
     def charged(seq: int, cost: float) -> Charged:
         return Charged(incident="I", seq=seq, at="t", model="m", reserved_usd=0.002, cost_usd=cost, limit_usd=0.005)
 
     # A restart's log holds the crashed run's charges too: they count, whatever this process's budget saw.
-    state = fold("I", [Opened(incident="I", seq=1, at="t", trigger={}), charged(2, 0.0004), charged(3, 0.0008)])
-    got = summary(Outcome("resolved", "", []), 100.0, spend=spend_of(state))
+    events = [Opened(incident="I", seq=1, at="t", trigger={}), charged(2, 0.0004), charged(3, 0.0008)]
+    got = summary(Outcome("resolved", "", []), 100.0, spend=spend(events))
     assert got["model_calls"] == 2 and got["limit_usd"] == 0.005 and got["spent_usd"] == 0.0012
-    assert spend_of(fold("I", [Opened(incident="I", seq=1, at="t", trigger={})])) is None  # a runbook: no call
-    assert "spent_usd" not in summary(Outcome("resolved", "", []), 100.0)
+    assert "spent_usd" not in summary(Outcome("resolved", "", []), 100.0)  # a runbook alone makes no calls
 
 
 def test_the_runbook_decides_from_the_signals_with_no_model() -> None:
@@ -217,7 +216,7 @@ def test_the_summary_names_the_decider_the_blind_kinds_and_who_answered_each_try
     assert [t["decided_by"] for t in got["tries"]] == ["runbook", "chain"] and got["tries"][1]["cause"] == "retry_storm"
 
 
-PRICE = ModelPrice("m", 0.00000005, 0.0000004, "ref")
+PRICE = ModelPrice("m", 0.00000005, 0.0000004, "ref", byte_level=True)
 
 
 def test_each_model_call_reserves_its_worst_case_first_and_settles_from_the_reply() -> None:

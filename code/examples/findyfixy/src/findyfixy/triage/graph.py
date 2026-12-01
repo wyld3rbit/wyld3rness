@@ -24,7 +24,7 @@ Why a graph, and not an if statement
 Why the graph is built by a function that takes `ask`
     `build_graph` does not know how a model is called. The caller passes in
     `ask`, a function (model name, prompt) -> raw reply text. Production passes
-    `ollama_ask`. Tests pass a fake that returns a chosen confidence.
+    `asker(...)`. Tests pass a fake that returns a chosen confidence.
     This is dependency injection. It buys three things:
       - Routing can be tested in milliseconds with no model and no network.
       - Day 8 can swap in a gateway client without touching the graph.
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from findyfixy.observability.adapter import EventSpans
-from findyfixy.llm import ollama_ask
+from findyfixy.llm import asker
 from findyfixy.settings import MissingEnvironment, load_env, read_models
 from findyfixy.tools.investigate import Investigator, analyse, content_text, format_evidence, investigation_prompt
 from findyfixy.triage.diagnosis import Diagnosis
@@ -391,7 +391,7 @@ def main() -> None:
         # Each question is one FindyFixy run inside the command's trace.
         runs = RunTracer(command.tracer) if command.tracer is not None else None
         graph = build_graph(
-            ollama_ask,
+            asker("tools"),
             small_model=models.small,
             large_model=models.large,
             emit=runs.wrap(no_emit) if runs is not None else no_emit,

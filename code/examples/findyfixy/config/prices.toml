@@ -9,6 +9,10 @@
 # (1.5B to 4B) take gpt-5-nano's price; large local models (7B to 8B) take
 # gpt-5-mini's. Changing a reference is a decision: say why in the CHANGELOG.
 #
+# `byte_level` says the model's tokenizer never makes more tokens than a text has bytes (Qwen's is
+# byte-level BPE), so the budget can bound a call's input by its bytes. A model whose tokenizer is not
+# known to be byte-level is refused by the budget until its row is true for a checked reason.
+#
 # `make obs-prices` registers this table with the trace backend, which then
 # prices every model call it receives from then on. Traces already stored
 # keep the cost they arrived with (none).
@@ -18,21 +22,25 @@ name = "qwen2.5:1.5b"
 input_per_token = 0.00000005
 output_per_token = 0.0000004
 reference = "gpt-5-nano"
+byte_level = true
 
 [[model]]
 name = "qwen3:4b-instruct"
 input_per_token = 0.00000005
 output_per_token = 0.0000004
 reference = "gpt-5-nano"
+byte_level = true
 
 [[model]]
 name = "qwen2.5:7b"
 input_per_token = 0.00000025
 output_per_token = 0.000002
 reference = "gpt-5-mini"
+byte_level = true
 
 [[model]]
 name = "qwen3:8b"
 input_per_token = 0.00000025
 output_per_token = 0.000002
 reference = "gpt-5-mini"
+byte_level = true

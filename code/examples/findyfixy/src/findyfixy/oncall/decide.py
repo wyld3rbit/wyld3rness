@@ -61,16 +61,17 @@ def history_text(history: Sequence[Try]) -> str:
 
 
 def budgeted(
-    ask: Callable[..., str], budget: Budget, max_output_tokens: int = MAX_OUTPUT_TOKENS
+    ask: Callable[..., str], budget: Budget, max_output_tokens: int = MAX_OUTPUT_TOKENS, schema: str = ""
 ) -> Callable[[str, str], str]:
     """`ask` with each call's worst case reserved first and settled from the reply's reported tokens.
 
     A call that does not fit raises `BudgetExceeded` before it runs; the loop
-    ends the incident in the safe state, named as the budget.
+    ends the incident in the safe state, named as the budget. `schema` is the
+    output schema `ask` sends (JSON), counted in the worst case.
     """
 
     def call(model: str, prompt: str) -> str:
-        held = budget.reserve(model, prompt, max_output_tokens)
+        held = budget.reserve(model, prompt, max_output_tokens, schema)
         try:
             reply = ask(model, prompt, max_output_tokens=max_output_tokens)
         except BaseException as err:

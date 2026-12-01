@@ -59,6 +59,7 @@ from functools import partial
 from pathlib import Path
 import sys
 from types import MappingProxyType
+from typing import Any
 
 from findyfixy.evals.adapter import FindyFixy, Invokable, diagnosis_reading
 from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden, to_case
@@ -72,6 +73,7 @@ from findyfixy.wiring import SharedRetrieval, stage_spans
 from wyld3rness.eval import cli
 from wyld3rness.eval.attest import Inputs, file_sha256
 from wyld3rness.eval.cli import AttestationSpec, ConfigError, Session, SessionFactory
+from wyld3rness.eval.judge import Judge, make_judge
 from wyld3rness.trace.scores import LangfuseScores
 from wyld3rness.trace.tracing import Tracing
 
@@ -190,7 +192,7 @@ def open_live_session(
     sends what is queued. With tracing, every case's graph run is a trace
     under the harness's case span, and the scores land on it.
     """
-    from findyfixy.llm import ollama_ask
+    from findyfixy.llm import asker
     from findyfixy.triage.diagnosis import DIAGNOSIS, Diagnosis
     from findyfixy.triage.graph import build_graph
 
@@ -200,6 +202,7 @@ def open_live_session(
     except MissingEnvironment as err:
         raise ConfigError(f"set the environment variable {err}") from err
     small, large = models.small, models.large
+    answer = asker("eval")
     goldens = load_golden(GOLDEN_PATH)
     owned = retrieval is None
     own_tracing = ExitStack()
@@ -220,7 +223,7 @@ def open_live_session(
         def make_graph(recall: Recall) -> Invokable:
             """The production graph with recall bound to one case, or none for the control."""
             return build_graph(
-                partial(ollama_ask, schema=Diagnosis),  # the grammar is the diagnosis's schema
+                partial(answer, schema=Diagnosis),  # the grammar is the diagnosis's schema
                 small_model=small,
                 large_model=large,
                 emit=emit,
@@ -258,6 +261,13 @@ def open_live_session(
             own_tracing.close()  # last, and even if a close above raised: queued spans still go out
 
 
+def eval_judge(model: str, **kwargs: Any) -> Judge:
+    """The harness's judge, calling through the gateway with the evaluation's own key."""
+    from findyfixy.llm import gateway
+
+    return make_judge(model, gateway=gateway("eval"), **kwargs)
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -277,7 +287,7 @@ def main(
     return cli.main(
         argv,
         prog=PROG,
-        run=cli.live_runner(open_session, golden_path=GOLDEN_PATH, repo_dir=ROOT),
+        run=cli.live_runner(open_session, golden_path=GOLDEN_PATH, repo_dir=ROOT, make_judge=eval_judge),
         reports_dir=reports_dir,
         baseline_path=baseline_path,
         display_root=ROOT,

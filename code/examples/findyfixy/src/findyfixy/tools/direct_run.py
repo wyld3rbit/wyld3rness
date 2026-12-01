@@ -194,8 +194,7 @@ def main(argv: list[str] | None = None) -> None:
     The only place that reads `.env` and builds a client. `SMALL_MODEL` must
     be set. A missing name stops the run loudly rather than falling back.
     """
-    from langchain_ollama import ChatOllama
-
+    from findyfixy.llm import chat_model
     from findyfixy.settings import load_env
 
     load_env()
@@ -203,7 +202,7 @@ def main(argv: list[str] | None = None) -> None:
     n = int(args[0]) if args else DEFAULT_RUNS
     tool = make_deploys_tool()
     model_name = os.environ["SMALL_MODEL"]
-    investigator = build_investigator(ChatOllama(model=model_name).bind_tools([tool]), tool)
+    investigator = build_investigator(chat_model("tools", model_name).bind_tools([tool]), tool)
 
     from findyfixy.observability.tracing import command_trace
 

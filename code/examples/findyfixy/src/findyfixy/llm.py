@@ -1,96 +1,84 @@
-"""The real model call: one place that talks to Ollama for the answering model.
+"""FindyFixy's model call: every request goes through the harness's gateway port, with this caller's own key.
 
-Why a module of its own: the call and its settings are infrastructure, the triage
-record and its rules are domain. `findyfixy.triage.record` knows nothing about Ollama, so it
-can be tested and reused without it. Everything that builds an answering model
-(the router, the investigator) takes its settings from here,
-so a change to temperature or timeout is made once.
+    asker("oncall") ──► ask(model, prompt, schema, cap) ──► wyld3rness.model.Gateway ──► the gateway ──► the model
 
-Nothing runs at import time except importing the client library.
+Why a caller name
+    Each part of FindyFixy that calls a model has its own gateway key, so the
+    gateway can say who may call which model and how much each may spend:
+
+    - `oncall`: the on-call loop, `make diagnose` and the injection suite;
+    - `eval`: the evaluation gate, both the answering model and the judge;
+    - `tools`: the triage command and the Day 2 tool paths.
+
+    The key sits in `GATEWAY_KEYS/<caller>.key` (git-ignored, written by
+    `make up`), or wherever `MODEL_GATEWAY_KEY_FILE` points. This module never
+    reads a provider key: the gateway holds those.
+
+Why temperature 0 and the schema
+    Greedy decoding gives the same alert the same answer in practice, which an
+    on-call tool needs for trust and audit and a quality gate needs to be
+    reproducible (without it, the same eval scored 9, 11 and 16 of 30 on
+    severity). The schema becomes structured output: the gateway passes it to
+    Ollama as constrained decoding, so the reply is JSON of the right shape;
+    its values are still checked later, in `ask_validated`.
+
+Nothing runs at import time.
 """
 
+from collections.abc import Callable
 from typing import Any
 
-from langchain_ollama import ChatOllama
 from pydantic import BaseModel
 
+from findyfixy.paths import GATEWAY_KEYS
 from findyfixy.triage.record import Reply, Triage
+from wyld3rness.model import Gateway
 
-# How the answering model is called, defined once for every place that builds it
-# (`ollama_ask`, the investigator).
-#
-# Temperature 0 is greedy decoding: the most likely token every time. The same
-# alert then gets the same triage, which an on-call tool needs for trust and
-# audit, and which makes a quality gate reproducible. Without it Ollama samples
-# at its own default, and the same eval scored 9, 11 and 16 of 30 on severity.
-# Floating-point differences between runs or machines can still change a token,
-# so this is "repeatable in practice", not a guarantee.
-#
-# Thinking is off. Some models (Qwen3 8B) reason at length before they answer,
-# which took 17.6 s against 6.9 s with it off on the same alert, and a triage
-# tool should not make an on-call engineer wait for it. Models without a
-# thinking mode accept the setting and ignore it. Revisit it as an experiment
-# if accuracy matters more than latency.
-#
-# The timeout stops a hung model server from hanging the graph. It applies to
-# each read from the server, not to the whole call, so a long answer that keeps
-# streaming is not cut off, but a stalled one is. 120 s covers a cold load of
-# the 7B model. A timeout raises, and the run fails loudly.
-ANSWER_TEMPERATURE = 0
-ANSWER_TIMEOUT_S = 120.0
+# Each caller's key file, spelled out so every path the evaluation reads is a literal a test can check
+# (tests/test_eval_attestation.py): the keys are secrets, read at run time and never attested.
+KEY_FILES = {
+    "oncall": GATEWAY_KEYS / "oncall.key",
+    "eval": GATEWAY_KEYS / "eval.key",
+    "tools": GATEWAY_KEYS / "tools.key",
+}
 
 
-def answer_options() -> dict[str, Any]:
-    """Keyword arguments for the answering `ChatOllama`. A fresh dict each call."""
-    return {
-        "temperature": ANSWER_TEMPERATURE,
-        "reasoning": False,
-        "client_kwargs": {"timeout": ANSWER_TIMEOUT_S},
-    }
+def gateway(caller: str) -> Gateway:
+    """The gateway as `caller` reaches it: its URL and the file that holds this caller's key."""
+    if caller not in KEY_FILES:
+        raise ValueError(f"unknown caller {caller!r}: one of {', '.join(KEY_FILES)}")
+    return Gateway.from_env(KEY_FILES[caller])
 
 
-def ollama_ask(model: str, prompt: str, schema: type[BaseModel] = Triage, max_output_tokens: int | None = None) -> str:
-    """The real `ask`: call one Ollama model and return its raw reply text.
+def asker(caller: str) -> Callable[..., Reply]:
+    """The real `ask` for `caller`: one model call through the gateway, returning its raw reply text.
 
-    `format=<JSON Schema>` turns on constrained decoding: Ollama masks tokens
-    that would break the schema, so the reply is JSON of the right shape.
-    Values are checked later, in `ask_validated`. We return text, not a parsed
+    `schema` is the reply's pydantic model (the triage record by default); its
+    JSON schema is sent as structured output. We return text, not a parsed
     object, so a bad value fails in our code with a readable message.
+    `max_output_tokens` caps the reply, for a caller that budgets the call's
+    worst case (findyfixy/oncall/decide.py); None leaves it uncapped.
 
-    We build the client on every call. That is cheap because it is only a
-    thin HTTP client. The expensive part is Ollama loading model weights into
-    memory. On a 16 GB Mac, switching from the 1.5B to the 7B model can add a
-    load delay, so an escalated run pays for a model swap on top of two calls.
-
-    The call is greedy (temperature 0) and has a read timeout; see
-    `answer_options`.
-
-    `max_output_tokens` caps the reply (Ollama's `num_predict`), for a caller
-    that budgets the call's worst case (findyfixy/oncall/decide.py); None leaves
-    the reply uncapped, as the eval gate's calls are.
-
-    Fails when: Ollama is not running (connection error), the model is not
-    pulled (404), or the server stalls past the timeout. Nothing here retries.
+    Fails (`wyld3rness.model.ModelError`) when the gateway is down, refuses the
+    key or the model, or the model fails. Nothing here retries.
     """
-    llm = ChatOllama(
-        model=model, format=schema.model_json_schema(), num_predict=max_output_tokens, **answer_options()
-    )  # num_predict None is ChatOllama's default: no cap
-    return reply_from(llm.invoke(prompt))
+    door = gateway(caller)
+
+    def ask(model: str, prompt: str, schema: type[BaseModel] = Triage, max_output_tokens: int | None = None) -> Reply:
+        return door.complete(model, prompt, schema.model_json_schema(), max_output_tokens)
+
+    return ask
 
 
-def reply_from(message: Any) -> Reply:
-    """The `Reply` for one chat message: its text, the model that served it, and its tokens.
+def chat_model(caller: str, model: str, **kwargs: Any) -> Any:
+    """A LangChain chat model for `caller`, pointed at the gateway: for the Day 2 tool paths, which bind tools.
 
-    Ollama names the model that served the request in its response. Keep it
-    next to the text, so a log can show what ACTUALLY answered, not only what
-    we asked for. The token counts come from the same response
-    (`prompt_eval_count` and `eval_count`, which langchain reports as
-    `usage_metadata`). Absent metadata gives None (unknown), never a guess.
+    The key is read from its file at each request, as `asker` does, so a rotated key needs no restart.
     """
-    usage = message.usage_metadata or {}
-    return Reply(
-        message.content,
-        served_by=message.response_metadata.get("model"),
-        input_tokens=usage.get("input_tokens"),
-        output_tokens=usage.get("output_tokens"),
+    from langchain_openai import ChatOpenAI
+
+    door = gateway(caller)
+    url = f"{door.url.rstrip('/')}/v1"
+    return ChatOpenAI(
+        model=model, base_url=url, api_key=lambda: door.key_file.read_text().strip(), temperature=0, **kwargs
     )

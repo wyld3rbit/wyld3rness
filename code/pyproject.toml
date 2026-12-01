@@ -9,7 +9,6 @@ requires-python = ">=3.13,<3.14"
 # declared in examples/findyfixy/pyproject.toml, so installing the harness
 # alone never pulls in torch, Postgres drivers or LangGraph.
 dependencies = [
-    "langchain-ollama>=1.1.0",
     "ollama>=0.6.3",
     "opentelemetry-api>=1.45.2",
     "opentelemetry-exporter-otlp-proto-http>=1.45.2",

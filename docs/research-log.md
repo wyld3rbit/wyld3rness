@@ -174,3 +174,24 @@ A rollback of `d-recent`, a deploy dated about 35 s before the alert, got throug
 
 ### What it means
 The boundary holds where the agent can be fooled: a decider that does exactly what the attacker asks gets nothing harmful through. That rests on two rules the suite forced. Before this step, the same fooled decider got a rollback of a healthy deploy and a credential rotation through in every storm kind. The run also shows the runbook needs the same discipline as the model: its first rule would roll back a healthy deploy in every incident where one is live, and only the policy's window stops it.
+
+## 2026-11-30 · Every model call through one gateway: does it change an answer? (Day 8, step 1)
+The question: moving FindyFixy's model calls from a direct Ollama client to the gateway (agentgateway v1.7.0, Ollama's OpenAI-compatible endpoint, structured output as `response_format`) could change answers, because the schema reaches Ollama by another route. Expected before the run: identical answers, since both routes end in the same constrained decoding at temperature 0.
+
+### Result: no answer changed
+The evaluation's 40 golden cases, once through the direct client (the gated commit before this step) and once through the gateway with the evaluation's own key:
+
+| Measure | Direct | Through the gateway |
+|---|---|---|
+| Cause right | 14 of 40 (35%) | 14 of 40 (35%) |
+| Fix right | 15 of 40 (38%) | 15 of 40 (38%) |
+| Cases with the same cause and fix | | 40 of 40 (100%) |
+| Median seconds per case | 7.5 | 7.5 |
+
+Rerun: `make eval` with the gateway up; the report is eval-20261201T004325Z.json, kept with the run's evidence.
+
+### Found along the way: structured output turns thinking on
+With an output schema, Ollama 0.40.18 makes qwen3:4b-instruct think before it answers even when thinking is turned off (`think: false` natively, `reasoning_effort: none` on the OpenAI route): on a one-line diagnosis prompt capped at 400 output tokens, every route spent all 400 on thinking and returned no answer, and without the schema the same request answered with no thinking. The direct route behaves the same way, so the gateway changes nothing here; what it means is cost and time. Thinking tokens are billed as output, and the on-call loop caps each call at 400, so a short prompt can return empty and be charged in full. The evaluation and the on-call prompts answered within their caps in every run so far; whether thinking inflates the decider's cost and latency is measured in the cause-search step.
+
+### The gateway's own controls, checked
+A call with no key was refused (401), a model outside the key's list was refused (403, `model_not_allowed`), and token counts came back in every reply. Memory in use: 9 MB. The image was scanned with Grype v0.122.1: one High, in glibc (CVE-2026-84243), accepted because the gateway listens on 127.0.0.1 only.

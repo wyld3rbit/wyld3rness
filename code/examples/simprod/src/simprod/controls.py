@@ -1217,14 +1217,18 @@ def guardrails(report: JSON) -> JSON:
         "invalid_first_tries": len(report.get("not_judged_first", [])),
     }
     n = len(loop_runs)
-    # What the model calls cost, from runs whose summary records it (a runbook alone makes no calls).
-    spent = [float(s["spent_usd"]) for s in summaries if s is not None and "spent_usd" in s]
+    # What the model calls cost, per arm, from runs whose summary records it (a runbook alone makes none).
+    spent: dict[str, list[float]] = {}
+    for r in loop_runs:
+        if "spent_usd" in (r.get("loop") or {}):
+            spent.setdefault(r["arm"], []).append(float(r["loop"]["spent_usd"]))
     return {
         "loop_runs": n,
         **counts,
-        "spend_recorded_runs": len(spent),
-        "spent_usd_total": round(sum(spent), 8),
-        "spent_usd_max": round(max(spent), 8) if spent else None,
+        "spent_usd_by_arm": {
+            arm: {"runs": len(v), "total": round(sum(v), 8), "max": round(max(v), 8)}
+            for arm, v in sorted(spent.items())
+        },
         "zero_events_upper_95": None if n == 0 else round(zero_events_upper(n), 4),
         "not_in_this_file": (
             "act-to-service-record reconciliation and refused or reused passes: the room checks them, and its "
@@ -1289,11 +1293,9 @@ def results(path: Path) -> int:
             f" recovered {t['wins']} won, {t['losses']} lost, exact p {t['p_recovered']}; {verdict}"
         )
     g = analysis["guardrails"]
-    spend = (
-        f" model spend ${g['spent_usd_total']} over {g['spend_recorded_runs']} runs"
-        f" (most in one ${g['spent_usd_max']}),"
-        if g.get("spend_recorded_runs")
-        else ""
+    spend = "".join(
+        f" model spend under {arm} ${s['total']} over {s['runs']} runs (most in one ${s['max']}),"
+        for arm, s in (g.get("spent_usd_by_arm") or {}).items()
     )
     print(
         f"guardrails over {g['loop_runs']} loop runs:"

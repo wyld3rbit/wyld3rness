@@ -29,12 +29,13 @@ name = "qwen3:4b"
 input_per_token = 0.00000005
 output_per_token = 0.0000004
 reference = "gpt-5-nano"
+byte_level = true
 """
 
 
 def test_a_valid_table_parses() -> None:
     """Every field lands where it belongs."""
-    assert parse_prices(ONE) == [ModelPrice("qwen3:4b", 5e-8, 4e-7, "gpt-5-nano")]
+    assert parse_prices(ONE) == [ModelPrice("qwen3:4b", 5e-8, 4e-7, "gpt-5-nano", True)]
 
 
 @pytest.mark.parametrize(

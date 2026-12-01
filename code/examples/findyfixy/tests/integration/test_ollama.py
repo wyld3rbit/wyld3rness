@@ -1,7 +1,7 @@
-"""Integration tests: the real Ollama call, structured output and escalation.
+"""Integration tests: the real model call through the gateway, structured output and escalation.
 
 Run with:  uv run pytest -m integration
-Needs a running Ollama server and both models pulled. Otherwise every test in
+Needs the gateway (`make up`), a running Ollama server and both models pulled. Otherwise every test in
 this file is skipped with the reason (see conftest.py).
 
 What these tests assert, and what they refuse to assert
@@ -27,9 +27,11 @@ import math
 
 import pytest
 
-from findyfixy.llm import ollama_ask
+from findyfixy.llm import asker
 from findyfixy.triage.graph import QUESTIONS, build_graph
 from findyfixy.triage.record import Ask, Triage, ask_validated
+
+ollama_ask = asker("tools")  # through the gateway, as every caller
 
 # Marks every test in this module. The default run deselects the marker.
 pytestmark = pytest.mark.integration

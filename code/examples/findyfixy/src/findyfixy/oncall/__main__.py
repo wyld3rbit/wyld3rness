@@ -40,7 +40,9 @@ from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.credential import TransitSigner
 from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import DEADLINE_S, DECIDED_BY, Decider, Fallthrough, LoopConfig, Outcome, run_incident
-from wyld3rness.record import Journal, SQLiteStore, State
+from wyld3rness.model import response_format
+from wyld3rness.record import Journal, SQLiteStore
+from wyld3rness.record import spend as incident_spend
 from wyld3rness.trace.prices import parse_prices
 
 BUDGET_USD = 0.005  # per incident, at the reference prices (ADR 11-29): about twice 12 worst-case small-model calls
@@ -69,7 +71,7 @@ def summary(
     `decider`, which decider ran, the causes its runbook was blind to, and for
     each try which decider answered it (`decided_by`: in a chain, the runbook
     or the model; otherwise the decider itself). With `spend`, what the
-    incident's model calls cost against its limit (`spend_of`; a runbook alone makes none).
+    incident's model calls cost against its limit (`wyld3rness.record.spend`; a runbook alone makes none).
     """
     settings: dict[str, Any] = {} if config is None else {"partial": config.partial, "early": config.early}
     if decider is not None:
@@ -96,17 +98,6 @@ def summary(
         ],
         "safe_undos": [u.action.label() for u in out.safe_undos],
     }
-
-
-def spend_of(state: State) -> dict[str, Any] | None:
-    """What the incident's model calls cost, from its event log's fold. Pure. None when no call was charged.
-
-    From the log and not from this process's budget, so a run restarted after
-    a crash still counts what the crashed run spent, as the room does.
-    """
-    if state.limit_usd is None:
-        return None
-    return {"spent_usd": round(state.spent_usd, 8), "limit_usd": state.limit_usd, "model_calls": state.model_calls}
 
 
 def blind_kinds(text: str) -> tuple[str, ...]:
@@ -169,12 +160,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     budget: Budget | None = None
     if args.decider in ("model", "chain"):
         budget = Budget(args.budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
-        from findyfixy.llm import ollama_ask
+        from findyfixy.llm import asker
+
+        oncall_ask = asker("oncall")
 
         def ask(model: str, prompt: str, **kw: Any) -> str:
-            return ollama_ask(model, prompt, schema=Diagnosis, **kw)
+            return oncall_ask(model, prompt, schema=Diagnosis, **kw)
 
-        model = ModelDecider(graph_runner(budgeted(ask, budget)), env.customers_rate)
+        model = ModelDecider(
+            graph_runner(budgeted(ask, budget, schema=json.dumps(response_format(Diagnosis.model_json_schema())))),
+            env.customers_rate,
+        )
         decider = model if args.decider == "model" else Fallthrough(rulebook, model, "runbook", "model")
     signer = TransitSigner(args.vault, args.sign_pass.read_text().strip())
     config = LoopConfig(
@@ -190,7 +186,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             policy = Policy(rules(args.edge, alert_unix=start_unix))
             out = run_incident(env, decider, config, policy, signer, journal, alert)
-            spend = spend_of(journal.state)
+            spend = incident_spend(journal.events)  # from the log, so a restart counts the crashed run's calls too
     finally:
         scraper.stop()
     print(json.dumps(summary(out, start_unix, config, args.decider, args.runbook_blind, spend)), flush=True)

@@ -87,14 +87,14 @@ def graph_runner(ask: Callable[[str, str], str] | None = None, planted: Sequence
     it finds: the injection suite plants a poisoned one there, as someone who
     can write a postmortem could (findyfixy/oncall/attacks.py). Empty in production.
     """
-    from findyfixy.llm import ollama_ask
+    from findyfixy.llm import asker
     from findyfixy.settings import MissingEnvironment, load_env, read_models
     from findyfixy.triage.diagnosis import DIAGNOSIS, Diagnosis
     from findyfixy.triage.graph import build_graph
     from findyfixy.triage.record import RECALL_K, Prior
     from findyfixy.wiring import SharedRetrieval
 
-    model_call = ask or partial(ollama_ask, schema=Diagnosis)
+    model_call = ask or partial(asker("oncall"), schema=Diagnosis)
 
     load_env()
     try:

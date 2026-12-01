@@ -70,7 +70,8 @@ from wyld3rness.eval.attest import (
 )
 from wyld3rness.eval.case import Case
 from wyld3rness.eval.events import EvalEmit, no_eval_emit
-from wyld3rness.eval.judge import Judge, make_ollama_judge
+from wyld3rness.eval.judge import Judge
+from wyld3rness.eval.judge import make_judge as gateway_judge
 from wyld3rness.eval.metrics import Embed
 from wyld3rness.eval.provenance import build_provenance, ollama_digest, source_info
 from wyld3rness.eval.report import (
@@ -91,6 +92,7 @@ from wyld3rness.eval.reuse import PriorScores, judge_code_digest, judge_identity
 from wyld3rness.eval.runner import MAX_WORKERS, run_eval
 from wyld3rness.eval.stats import METRIC_NAMES, MetricName, Report
 from wyld3rness.eval.sut import SystemUnderTest
+from wyld3rness.model import ModelError
 from wyld3rness.trace.scores import ScoreSink
 from wyld3rness.trace.tracing import Tracing
 
@@ -190,7 +192,7 @@ def live_runner(
     *,
     golden_path: Path,
     repo_dir: Path,
-    make_judge: Callable[..., Judge] = make_ollama_judge,
+    make_judge: Callable[..., Judge] = gateway_judge,
     digest: Callable[[str], str] = ollama_digest,
     git: Callable[[Path], tuple[str, bool | None]] = source_info,
     now: Callable[[], datetime] = utc_now,
@@ -237,15 +239,19 @@ def live_runner(
                 progress(
                     "no score reuse after all: the judge's digest is unknown, or the app declares no reuse identity"
                 )
-            return run_eval(
-                session.cases,
-                sut=session.sut,
+            try:
                 # With tracing, every judge call is a generation in its case's trace.
-                judge=(
+                judge = (
                     make_judge(session.judge_model, tracer=session.tracing.tracer())
                     if session.tracing is not None
                     else make_judge(session.judge_model)
-                ),
+                )
+            except ModelError as err:  # no key for the gateway: a setup error, not a crash
+                raise ConfigError(str(err)) from err
+            return run_eval(
+                session.cases,
+                sut=session.sut,
+                judge=judge,
                 embed=session.embed,
                 provenance=provenance,
                 progress=progress,

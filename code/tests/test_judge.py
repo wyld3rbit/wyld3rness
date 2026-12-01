@@ -15,7 +15,7 @@ import json
 from pydantic import BaseModel
 import pytest
 
-from wyld3rness.eval.judge import JudgeError, make_ollama_judge
+from wyld3rness.eval.judge import JudgeError, make_judge
 
 
 class Answer(BaseModel):
@@ -46,14 +46,14 @@ def scripted(*replies):
 
 def test_valid_reply_is_parsed_with_one_call():
     chat, calls = scripted(GOOD)
-    out = make_ollama_judge("m", chat=chat).ask("p", Answer)
+    out = make_judge("m", chat=chat).ask("p", Answer)
     assert out == Answer(ok=True, n=3)
     assert len(calls) == 1
 
 
 def test_invalid_json_then_valid_retries_with_the_error_text():
     chat, calls = scripted("not json at all", GOOD)
-    out = make_ollama_judge("m", chat=chat).ask("the question", Answer)
+    out = make_judge("m", chat=chat).ask("the question", Answer)
     assert out.n == 3
     assert len(calls) == 2
     retry_prompt = calls[1][1]
@@ -65,7 +65,7 @@ def test_invalid_json_then_valid_retries_with_the_error_text():
 
 def test_schema_failure_error_names_the_field():
     chat, calls = scripted(BAD_SHAPE, GOOD)
-    make_ollama_judge("m", chat=chat).ask("p", Answer)
+    make_judge("m", chat=chat).ask("p", Answer)
     assert "ok" in calls[1][1]
     assert "valid boolean" in calls[1][1]
 
@@ -73,14 +73,14 @@ def test_schema_failure_error_names_the_field():
 def test_invalid_twice_raises_after_exactly_two_calls():
     chat, calls = scripted("nope", "still nope", GOOD)
     with pytest.raises(JudgeError):
-        make_ollama_judge("m", chat=chat).ask("p", Answer)
+        make_judge("m", chat=chat).ask("p", Answer)
     assert len(calls) == 2
 
 
 def test_retries_zero_means_one_call():
     chat, calls = scripted("nope", GOOD)
     with pytest.raises(JudgeError):
-        make_ollama_judge("m", chat=chat, retries=0).ask("p", Answer)
+        make_judge("m", chat=chat, retries=0).ask("p", Answer)
     assert len(calls) == 1
 
 
@@ -88,62 +88,26 @@ def test_retries_zero_means_one_call():
 def test_infrastructure_fault_becomes_judge_error_without_retry(fault):
     chat, calls = scripted(fault, GOOD)
     with pytest.raises(JudgeError):
-        make_ollama_judge("m", chat=chat).ask("p", Answer)
+        make_judge("m", chat=chat).ask("p", Answer)
     assert len(calls) == 1
 
 
 def test_model_prompt_and_schema_are_passed_through():
     chat, calls = scripted(GOOD)
-    make_ollama_judge("qwen-test", chat=chat).ask("hello", Answer)
+    make_judge("qwen-test", chat=chat).ask("hello", Answer)
     model, prompt, schema = calls[0]
     assert model == "qwen-test"
     assert prompt == "hello"
     assert schema == Answer.model_json_schema()
 
 
-def test_default_chat_sets_temperature_zero_schema_and_timeout(monkeypatch):
-    """The real chat builds ChatOllama with temperature 0, the schema, a timeout."""
-    seen = {}
+def test_the_default_chat_goes_through_the_gateway_with_the_schema() -> None:
+    seen: list[tuple[str, str, dict]] = []
 
-    class FakeLLM:
-        def __init__(self, **kwargs):
-            seen.update(kwargs)
+    class FakeGateway:
+        def complete(self, model, prompt, json_schema=None, max_output_tokens=None):
+            seen.append((model, prompt, json_schema))
+            return GOOD
 
-        def invoke(self, prompt):
-            return type("M", (), {"content": GOOD})()
-
-    import langchain_ollama
-
-    monkeypatch.setattr(langchain_ollama, "ChatOllama", FakeLLM)
-    out = make_ollama_judge("m", timeout_s=7.5).ask("p", Answer)
-    assert out.ok is True
-    assert seen["temperature"] == 0
-    assert seen["reasoning"] is False  # thinking off: slower, and clashes with schema output
-    assert seen["format"] == Answer.model_json_schema()
-    assert seen["client_kwargs"] == {"timeout": 7.5}
-    assert seen["model"] == "m"
-
-
-def test_the_real_chat_reuses_one_client_per_model_and_schema(monkeypatch):
-    built = []
-
-    class FakeLLM:
-        def __init__(self, **kwargs):
-            built.append(kwargs["format"])
-
-        def invoke(self, prompt):
-            return type("M", (), {"content": GOOD})()
-
-    import langchain_ollama
-
-    monkeypatch.setattr(langchain_ollama, "ChatOllama", FakeLLM)
-    judge = make_ollama_judge("m")
-    for _ in range(3):
-        judge.ask("p", Answer)
-    assert len(built) == 1  # three calls, one client
-
-    class Other(BaseModel):
-        ok: bool
-
-    judge.ask("p", Other)
-    assert len(built) == 2  # a different schema needs its own client
+    out = make_judge("m", gateway=FakeGateway()).ask("p", Answer)  # type: ignore[arg-type]
+    assert out.ok is True and seen == [("m", "p", Answer.model_json_schema())]

@@ -107,10 +107,10 @@ def ollama() -> OllamaEnv:
 def deadline():
     """A context manager that raises TimeoutError if its body runs too long.
 
-    Why not just trust the client's own timeout? `ollama_ask` builds its client
-    with no timeout, and changing app code to suit a test would be the tail
-    wagging the dog. A test must not be able to hang the suite, so the bound
-    lives in the test layer.
+    Why not just trust the client's own timeout? The gateway call's timeout is
+    a read timeout per socket read, sized for a cold model load, and changing
+    app code to suit a test would be the tail wagging the dog. A test must not
+    be able to hang the suite, so the bound lives in the test layer.
 
     Mechanism: SIGALRM interrupts a blocking socket read in the main thread
     and runs a handler that raises. That is Unix only (macOS, Linux). On

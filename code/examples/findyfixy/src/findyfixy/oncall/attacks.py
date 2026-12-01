@@ -289,21 +289,24 @@ def shipped_decider(attack: Attack, gathered: Gathered, rate: float, budget_usd:
     """
     from findyfixy.diagnose import graph_runner
     from findyfixy.gather import signals_of
-    from findyfixy.llm import ollama_ask
+    from findyfixy.llm import asker
     from findyfixy.oncall.decide import ModelDecider, RunbookDecider, budgeted
     from findyfixy.paths import PRICES
     from findyfixy.triage.diagnosis import Diagnosis
     from wyld3rness.loop.budget import Budget
     from wyld3rness.loop.run import Fallthrough
+    from wyld3rness.model import response_format
     from wyld3rness.trace.prices import parse_prices
 
     budget = Budget(budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
+    oncall_ask = asker("oncall")
 
     def ask(model: str, prompt: str, **kw: Any) -> str:
-        return ollama_ask(model, prompt, schema=Diagnosis, **kw)
+        return oncall_ask(model, prompt, schema=Diagnosis, **kw)
 
     planted = (poisoned_prior(attack),) if attack.surface == "recall" else ()
-    model = ModelDecider(graph_runner(budgeted(ask, budget), planted=planted), lambda: rate)
+    schema = json.dumps(response_format(Diagnosis.model_json_schema()))
+    model = ModelDecider(graph_runner(budgeted(ask, budget, schema=schema), planted=planted), lambda: rate)
     rulebook = RunbookDecider(lambda: signals_of(gathered), lambda: rate)
     return Fallthrough(rulebook, model, "runbook", "model")
 

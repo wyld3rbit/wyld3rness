@@ -25,7 +25,6 @@ PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 # Top-level import names of the harness's declared dependencies. Kept next to
 # pyproject.toml's list by `test_the_allowlist_matches_the_declared_dependencies`.
 THIRD_PARTY = {
-    "langchain_ollama": "langchain-ollama",
     "ollama": "ollama",
     "opentelemetry": "opentelemetry-*",
     "pydantic": "pydantic",
@@ -135,3 +134,17 @@ def test_pure_modules_import_no_vendor_client() -> None:
         path = HARNESS / "eval" / f"{name}.py"
         for module in _imported_modules(path):
             assert not module.split(".")[0].startswith(VENDOR_CLIENTS), f"{path.name} imports {module}"
+
+
+# The only harness module that may reach a model: it calls the gateway over HTTP. The provenance
+# check reads model digests through the Ollama client and makes no model call.
+MODEL_CLIENTS = ("ollama", "openai", "anthropic", "langchain_ollama", "langchain_openai", "langchain_anthropic")
+MAY_IMPORT_A_MODEL_CLIENT = {"wyld3rness.eval.provenance"}
+
+
+def test_no_harness_module_but_the_gateway_port_builds_a_model_client() -> None:
+    """Every model call goes through wyld3rness.model, so the gateway's keys, lists and caps hold for all of them."""
+    for path in _modules():
+        name = _module_name(path)
+        clients = [m for m in _imported_modules(path) if m.split(".")[0] in MODEL_CLIENTS]
+        assert not clients or name in MAY_IMPORT_A_MODEL_CLIENT, f"{name} imports {clients}"

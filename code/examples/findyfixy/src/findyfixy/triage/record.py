@@ -48,6 +48,7 @@ from findyfixy.events import Emit, no_emit
 from wyld3rness.contract import Contract as Contract
 from wyld3rness.contract import ContractError
 from wyld3rness.contract import ask_validated as contract_ask
+from wyld3rness.model import Reply as Reply  # re-exported: the reply type lives beside the one call that makes it
 
 # The closed set of severities. One definition, used by the triage record, the
 # recalled incidents and the passages loaded from the database. Because it is a
@@ -84,44 +85,9 @@ class Triage(BaseModel):
     )
 
 
-class Reply(str):
-    """Reply text that also remembers which model the server says produced it.
-
-    It IS a `str`, so parsing, slicing, `len` and every fake `ask` that returns
-    a plain string keep working unchanged. Only code that wants the extra field
-    reads `served_by`. `None` means the transport did not report one (a fake, an
-    injected reply, a server that omits it): unknown, which is not the same as
-    "matches".
-
-    Why it exists: the event log used to record the model we ASKED for. If the
-    two ever differed (a wrong name, an alias, a fallback) the log would hide
-    it. Ollama's response names the model that served it, and this carries that
-    name next to the text.
-    """
-
-    served_by: str | None
-    input_tokens: int | None
-    output_tokens: int | None
-
-    def __new__(
-        cls,
-        text: str,
-        served_by: str | None = None,
-        input_tokens: int | None = None,
-        output_tokens: int | None = None,
-    ) -> "Reply":
-        obj = super().__new__(cls, text)
-        obj.served_by = served_by
-        # Token counts as the server reported them, for tracing and cost. None
-        # means not reported (a fake, an injected reply), never zero.
-        obj.input_tokens = input_tokens
-        obj.output_tokens = output_tokens
-        return obj
-
-
 # The one seam to the outside world: (model name, prompt) in, raw reply text
 # out (a `Reply` when the server reports which model answered). Production
-# passes `ollama_ask` (graph.py). Tests pass a fake.
+# passes `findyfixy.llm.asker(...)` (graph.py). Tests pass a fake.
 Ask = Callable[[str, str], str]
 
 # The scale rule. A named constant because the diagnosis prompt

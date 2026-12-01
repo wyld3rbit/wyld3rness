@@ -53,6 +53,7 @@ from wyld3rness.gather import http_get, samples
 from wyld3rness.loop.env import Action
 from wyld3rness.loop.reconcile import SystemRecord, reconcile
 from wyld3rness.loop.verdict import seconds_from
+from wyld3rness.record import Charged, spend
 
 OnCallKind = Literal[
     "health",
@@ -461,7 +462,6 @@ class Room:
         before = self._opened.get(incident)
         left = changes(before, after) if before is not None and after is not None else None
         driver = self._results.get(incident, {})
-        charges = [e for e in events if e.get("kind") == "charged"]
         return {
             "incident": incident,
             "outcome": outcome,
@@ -476,9 +476,7 @@ class Room:
             "kept": driver.get("kept"),
             "agree": driver.get("agree"),
             # What the incident's model calls cost against its limit, from its own event log (None: no model call).
-            "model_calls": len(charges),
-            "spent_usd": round(sum(float(e["cost_usd"]) for e in charges), 8) if charges else None,
-            "limit_usd": float(charges[-1]["limit_usd"]) if charges else None,
+            "spend": spend(Charged.model_validate(e) for e in events if e.get("kind") == "charged"),
         }
 
     def _check(self, incident: str) -> None:
