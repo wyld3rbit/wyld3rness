@@ -79,10 +79,12 @@ from typing import Any
 import urllib.error
 import urllib.request
 
-from simprod import loadtest, vault
+from simprod import loadtest
 from simprod.checker import Scraper, late_share, max_gap
-from simprod.credentials import HEADER
+from simprod.credentials import HEADER, action_args
 from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
+from wyld3rness import vault
+from wyld3rness.loop.env import Action
 from wyld3rness.loop.experiment import (
     discordant,
     exact_paired_p,
@@ -199,6 +201,23 @@ def act(path: str, body: Mapping[str, object], actor: str = ACTOR, credential: s
         return {"path": path, "body": dict(body), "status": 0, "answer": f"{type(e).__name__}: {e}"}
 
 
+# The vault's folder on the host, where `make up` keeps the sign pass (code/infra/openbao/.bao/).
+BAO = vault.Folder(Path(__file__).resolve().parents[4] / "infra" / "openbao" / ".bao")
+
+
+def action_of(path: str, body: Mapping[str, object]) -> Action:
+    """The action an edge request asks for, as its credential must name it. Pure.
+
+    `/gateway/actions/rate-cap` with {key, rps} is rate_cap(key, rps);
+    `/ledger/actions/restart` is restart(service=ledger).
+    """
+    service, _, local = path.lstrip("/").partition("/")
+    asked = action_args(service, f"/{local}", body)
+    if asked is None:
+        raise ValueError(f"{path} is not an action")
+    return Action(*asked)
+
+
 def signed_act(path: str, body: Mapping[str, object]) -> JSON:
     """`act` with a credential from the vault for exactly this action, as every arm must send it.
 
@@ -206,7 +225,7 @@ def signed_act(path: str, body: Mapping[str, object]) -> JSON:
     recorded with status 0 and the reason, so the run keeps what it already sent.
     """
     try:
-        credential = vault.signer().sign(vault.action_of(path, dict(body)))
+        credential = vault.signer(BAO).sign(action_of(path, dict(body)))
     except Exception as exc:
         return {
             "path": path,
@@ -472,7 +491,7 @@ def loop_argv(cmd: Sequence[str], incident: str, wait_s: float, hold_s: float) -
     """The loop command with everything it needs to handle one incident, and nothing about the fault. Pure."""
     return [
         *cmd,
-        *("--incident", incident, "--edge", EDGE, "--vault", vault.HOST_ADDR, "--sign-pass", str(vault.SIGN)),
+        *("--incident", incident, "--edge", EDGE, "--vault", vault.HOST_ADDR, "--sign-pass", str(BAO.sign)),
         *("--wait", f"{wait_s:g}", "--hold", f"{hold_s:g}"),
     ]
 
@@ -1356,9 +1375,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             stop_load_and_restore()
     try:
-        vault.check()  # an expired pass, a sealed vault or a skewed clock stops the run before any storm
+        vault.check(BAO)  # an expired pass, a sealed vault or a skewed clock stops the run before any storm
     except Exception as exc:
-        print(f"the vault is not ready ({exc}): run `make sim-up`", file=sys.stderr)
+        print(f"the vault is not ready ({exc}): run `make up`", file=sys.stderr)
         return 2
     try:
         if args.cmd == "loop":

@@ -1,4 +1,4 @@
-# OpenBao for simprod: the vault that holds the actions' signing key (src/simprod/vault.py).
+# OpenBao: the one vault, holding the actions' signing key (src/wyld3rness/vault.py).
 #
 # Base: OpenBao 2.7.2 (published 2026-10-26), pinned by digest; the same digest is
 # published on quay.io and ghcr.io. Scanned with Grype v0.120.1 before first use:
@@ -14,5 +14,5 @@ FROM quay.io/openbao/openbao@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484
 
 USER root
 RUN apk add --no-cache --upgrade zlib=1.4-r0 libssl3=3.5.9-r1 libcrypto3=3.5.9-r1
-COPY simprod.hcl /openbao/config/simprod.hcl
+COPY openbao.hcl /openbao/config/openbao.hcl
 USER openbao

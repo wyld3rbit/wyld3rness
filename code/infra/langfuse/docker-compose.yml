@@ -14,7 +14,7 @@
 #   - No default secrets. Upstream falls back to "mysalt", "miniosecret" and so
 #     on; here a missing value stops `docker compose` with an error. The values
 #     live in code/infra/langfuse/.env (git-ignored), written once by
-#     `make obs-secrets`.
+#     `make up`.
 #   - A headless first start (LANGFUSE_INIT_*): one org, one project with its
 #     API keys, one local user, so tracing works without clicking through a
 #     sign-up and copying keys by hand.

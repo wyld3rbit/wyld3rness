@@ -336,7 +336,7 @@ def main(argv: list[str] | None = None) -> None:
         port = server.server_address[1]
         print(f"Console: http://127.0.0.1:{port}  (the incident room; Ctrl-C to stop)", flush=True)
         print(f"Parts 1-6, the map before autonomy: http://127.0.0.1:{port}/parts-1-6", flush=True)
-        traces = f"on, to {tracing.config.host}" if tracing else "off (start Langfuse: make obs-up)"
+        traces = f"on, to {tracing.config.host}" if tracing else "off (start Langfuse: make up)"
         print(f"Tracing: {traces}", flush=True)
         try:
             server.serve_forever()

@@ -20,6 +20,7 @@ dependencies = [
 # `python3 -I` and no install, so that nothing it hashes is imported.
 [project.scripts]
 wyld3rness-attest = "wyld3rness.eval.attest:main"
+wyld3rness-vault = "wyld3rness.vault:main"
 
 [build-system]
 # uv's own build backend: the same supplier as the installer, no extra one.

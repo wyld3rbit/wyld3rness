@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from simprod import vault
+from simprod import controls
 from simprod.credentials import Guard, action_args, decode
 from simprod.service import Response, Route, Service
 from wyld3rness.loop.credential import TransitSigner
@@ -67,10 +67,10 @@ def test_a_restarts_argument_is_the_service_itself() -> None:
 
 
 def test_the_edge_path_names_the_same_action_the_guard_checks() -> None:
-    assert vault.action_of("/gateway/actions/rate-cap", {"key": "acct-0640", "rps": 10.0}) == CAP
-    assert vault.action_of("/ledger/actions/restart", {}) == Action("restart", {"service": "ledger"})
+    assert controls.action_of("/gateway/actions/rate-cap", {"key": "acct-0640", "rps": 10.0}) == CAP
+    assert controls.action_of("/ledger/actions/restart", {}) == Action("restart", {"service": "ledger"})
     with pytest.raises(ValueError):
-        vault.action_of("/gateway/pay", {})
+        controls.action_of("/gateway/pay", {})
 
 
 def test_decode_reads_what_the_harness_writes() -> None:
@@ -111,7 +111,7 @@ def test_every_service_with_actions_is_deployed_with_its_guard() -> None:
     from pathlib import Path
     import re
 
-    compose = (Path(vault.__file__).resolve().parents[2] / "docker-compose.yml").read_text()
+    compose = (Path(controls.__file__).resolve().parents[2] / "docker-compose.yml").read_text()
     for service in ("ledger", "notifications", "gateway"):
         # The service's block: from its name to the next line at the same two-space indent.
         block = re.search(rf"\n  {service}:\n(.*?)(?=\n  [a-z#]|\Z)", compose, re.S)

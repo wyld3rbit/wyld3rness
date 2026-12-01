@@ -251,7 +251,7 @@ def phase(name: str, rate: int, seconds: int, seed: int, ledger: Mapping[str, st
     )
     edge = compose("ps", "-q", "edge", capture=True).strip()
     if not edge:
-        raise RuntimeError("the edge container is not running: run `make sim-up` first")
+        raise RuntimeError("the edge container is not running: run `make up` first")
     print(f"[{datetime.now(UTC):%H:%M:%S}] {name}: {rate}/s for {seconds} s, ledger {dict(ledger)}", flush=True)
     with Sampler(edge) as sampler:
         out = compose(
@@ -386,7 +386,7 @@ def restore() -> None:
     try:
         compose("up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", "ledger", "notifications", "gateway")
     except subprocess.CalledProcessError as exc:
-        print(f"could not restore the default settings ({exc}): run `make sim-up`", file=sys.stderr)
+        print(f"could not restore the default settings ({exc}): run `make up`", file=sys.stderr)
 
 
 if __name__ == "__main__":

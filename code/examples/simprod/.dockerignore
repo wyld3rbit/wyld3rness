@@ -6,5 +6,5 @@
 results/
 tests/
 .pytest_cache/
-# The vault's keys and passes (src/simprod/vault.py): never part of a build context.
+# The old vault folder from before the vault moved to code/infra/openbao/: kept out of the build context until it is deleted.
 .bao/

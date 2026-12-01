@@ -103,7 +103,7 @@ def test_main_refuses_before_touching_any_service(monkeypatch) -> None:
     monkeypatch.setattr(record.controls, "WAIT_S", None)
     touched = []
     monkeypatch.setattr(record.loadtest, "restore", lambda: touched.append("restore"))
-    monkeypatch.setattr(record.vault, "check", lambda: touched.append("vault"))
+    monkeypatch.setattr(record.vault, "check", lambda folder: touched.append("vault"))
     assert record.main([]) == 2 and touched == []
 
 

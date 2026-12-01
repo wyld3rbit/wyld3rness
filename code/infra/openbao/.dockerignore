@@ -1,0 +1,2 @@
+# The vault's keys and passes (src/wyld3rness/vault.py): never part of a build context.
+.bao/
