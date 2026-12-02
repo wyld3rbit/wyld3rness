@@ -1,0 +1,89 @@
+# Day 8, part 5: one cost dashboard, made from a committed file (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 5: FindyFixy's dashboard file is synced to Langfuse by make up, and every tile reads only the gateway's priced records, the one record per model call. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "harness and app"
+kind = "harness"
+x = 20
+y = 20
+w = 560
+h = 380
+
+[[zone]]
+label = "trace backend"
+x = 600
+y = 20
+w = 500
+h = 380
+
+[[box]]
+id = "file"
+name = "Dashboard file"
+sub = "tiles in Langfuse's own shape"
+icon = "Policy"
+x = 60
+y = 60
+status = "built"
+
+[[box]]
+id = "sync"
+name = "Dashboard sync"
+sub = "run by make up"
+icon = "CI gate"
+x = 330
+y = 60
+status = "built"
+
+[[box]]
+id = "gateway"
+name = "Gateway record"
+sub = "the one priced record; caller"
+icon = "Route"
+x = 330
+y = 250
+status = "built"
+
+[[box]]
+id = "dashboard"
+name = "Cost dashboard"
+sub = "total, caller, model, token type"
+icon = "Tracing"
+x = 640
+y = 60
+status = "built"
+
+[[box]]
+id = "langfuse"
+name = "Langfuse"
+sub = "priced generations"
+icon = "Triage record"
+x = 640
+y = 250
+status = "built"
+
+[[edge]]
+from = "file"
+to = "sync"
+label = "read"
+status = "built"
+
+[[edge]]
+from = "sync"
+to = "dashboard"
+label = "match"
+status = "built"
+
+[[edge]]
+from = "gateway"
+to = "langfuse"
+label = "usage, cost"
+status = "built"
+
+[[edge]]
+from = "langfuse"
+to = "dashboard"
+label = "metrics"
+status = "built"

@@ -96,3 +96,24 @@ The agent's image takes torch's default build, whose Linux wheels carry its GPU 
 Left for the hosted comparison: recounting stored prompts with a hosted model's own tokenizer (the app's record keeps the full prompt), and prices for cache writes and reasoning tokens, which the local model server does not report.
 
 **What would make it wrong.** If the gateway's record fails to join the caller's trace for some kind of call, that call's cost is in the backend but not under its incident or case. If the event log's total, the evaluation report's total and the backend's total for one run disagree beyond rounding, one of them counts or prices calls differently. One case is known before any run: a call that fails (a timeout, a reply with no message) is charged its full reservation in the event log, is absent from the evaluation report, and costs whatever the gateway recorded in the backend, so a run with failed calls is expected to differ by them.
+
+## Part 5: one cost dashboard, made from a committed file
+
+![Day 8, part 5: FindyFixy's dashboard file is synced to Langfuse by make up, and every tile reads only the gateway's priced records](img/12-01-dashboard.svg)
+
+**Decision.** The cost view is one Langfuse dashboard defined in a file in the app (`config/dashboard.json`), each tile in Langfuse's own widget request shape with its place on the grid. A harness sync makes the backend match the file, and `make up` runs it after the price sync. It keeps the dashboard found by name, so its link is stable, and it replaces the tiles it owns. Every tile reads only priced records (type `GENERATION`), which part 4 made the gateway's record of each call and nothing else, so a tile's number is the same cost the event log and the evaluation report give.
+
+**Why now.** Part 4 made one run cost the same in the trace backend, the event log and the evaluation report. To be read in one place, the backend's numbers need a view that counts only priced records and splits them the way the work is split: by caller, model and token type. The backend's curated cost dashboard counts every observation, has no split by caller, and exists only in its database, so a fresh `make up` would not rebuild it.
+
+**Blueprint searched.** Langfuse's dashboard API (widgets, dashboards and placements, marked unstable in v4.72.0) and its versioned widget JSON. Dashboards provisioned from files, as Grafana does. Probed on this backend: its metrics give cost and tokens by token type (`costByType`, `usageByType`) and group by model, but cannot group by a metadata key, so each caller gets its own tile filtered on `attributes.gen_ai.agent.name`. They cannot group cost by trace name either, since the gateway's records in a joined trace carry none, so cost per case and per incident stays in the evaluation report and the event log.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A file in the app, synced by `make up` (chosen) | reviewed in git, rebuilt by every `make up` | the API is marked unstable; the image is pinned by digest, so it changes only on an upgrade, and the sync then fails loudly. A hand edit in the backend is overwritten by the next sync |
+| Built by hand in the backend, its JSON exported and committed | no code | restored only by dragging the file onto the backend, so `make up` cannot rebuild it |
+| A cost page in the FindyFixy console from the metrics API | can group by caller in code | a second cost view beside the backend's, not one |
+| Do nothing | nothing | no split by caller, and every observation type counted |
+
+**What would make it wrong.** A tile that does not show what the metrics API answers for the same query, or a total that differs from the event log or the evaluation report for the same window. The live check reads every tile's query back and compares it with the measured runs.

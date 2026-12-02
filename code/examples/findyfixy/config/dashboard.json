@@ -1,0 +1,312 @@
+{
+  "name": "FindyFixy · model cost",
+  "description": "Every model call FindyFixy makes, priced once from the gateway's record. Made from code/examples/findyfixy/config/dashboard.json by make up: edit the file, not this page.",
+  "tiles": [
+    {
+      "x": 0,
+      "y": 0,
+      "width": 3,
+      "height": 4,
+      "widget": {
+        "name": "Total cost",
+        "description": "Every model call, priced once: the gateway's record.",
+        "view": "observations",
+        "chartType": "NUMBER",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "totalCost",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x": 3,
+      "y": 0,
+      "width": 3,
+      "height": 4,
+      "widget": {
+        "name": "Model calls",
+        "description": "Priced records: one per model call.",
+        "view": "observations",
+        "chartType": "NUMBER",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "count",
+            "agg": "count"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x": 6,
+      "y": 0,
+      "width": 2,
+      "height": 4,
+      "widget": {
+        "name": "Cost: oncall",
+        "description": "The on-call agent's calls (its gateway key).",
+        "view": "observations",
+        "chartType": "NUMBER",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "totalCost",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          },
+          {
+            "column": "metadata",
+            "operator": "=",
+            "type": "stringObject",
+            "key": "attributes.gen_ai.agent.name",
+            "value": "oncall"
+          }
+        ]
+      }
+    },
+    {
+      "x": 8,
+      "y": 0,
+      "width": 2,
+      "height": 4,
+      "widget": {
+        "name": "Cost: eval",
+        "description": "The evaluation's calls (its gateway key).",
+        "view": "observations",
+        "chartType": "NUMBER",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "totalCost",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          },
+          {
+            "column": "metadata",
+            "operator": "=",
+            "type": "stringObject",
+            "key": "attributes.gen_ai.agent.name",
+            "value": "eval"
+          }
+        ]
+      }
+    },
+    {
+      "x": 10,
+      "y": 0,
+      "width": 2,
+      "height": 4,
+      "widget": {
+        "name": "Cost: tools",
+        "description": "The tool path's calls (its gateway key).",
+        "view": "observations",
+        "chartType": "NUMBER",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "totalCost",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          },
+          {
+            "column": "metadata",
+            "operator": "=",
+            "type": "stringObject",
+            "key": "attributes.gen_ai.agent.name",
+            "value": "tools"
+          }
+        ]
+      }
+    },
+    {
+      "x": 0,
+      "y": 4,
+      "width": 12,
+      "height": 6,
+      "widget": {
+        "name": "Cost over time by model",
+        "description": "Model names as the gateway reports them; prices from config/prices.toml.",
+        "view": "observations",
+        "chartType": "BAR_TIME_SERIES",
+        "dimensions": [
+          {
+            "field": "providedModelName"
+          }
+        ],
+        "metrics": [
+          {
+            "measure": "totalCost",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x": 0,
+      "y": 10,
+      "width": 6,
+      "height": 6,
+      "widget": {
+        "name": "Cost by token type",
+        "description": "Uncached input, prompt-cache reads and output, each at its own price.",
+        "view": "observations",
+        "chartType": "HORIZONTAL_BAR",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "costByType",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x": 6,
+      "y": 10,
+      "width": 6,
+      "height": 6,
+      "widget": {
+        "name": "Tokens by token type",
+        "description": "Uncached input, prompt-cache reads and output.",
+        "view": "observations",
+        "chartType": "HORIZONTAL_BAR",
+        "dimensions": [],
+        "metrics": [
+          {
+            "measure": "usageByType",
+            "agg": "sum"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x": 0,
+      "y": 16,
+      "width": 12,
+      "height": 6,
+      "widget": {
+        "name": "By model",
+        "description": "Calls, tokens, cost and p95 latency in milliseconds per model.",
+        "view": "observations",
+        "chartType": "PIVOT_TABLE",
+        "dimensions": [
+          {
+            "field": "providedModelName"
+          }
+        ],
+        "metrics": [
+          {
+            "measure": "count",
+            "agg": "count"
+          },
+          {
+            "measure": "inputTokens",
+            "agg": "sum"
+          },
+          {
+            "measure": "outputTokens",
+            "agg": "sum"
+          },
+          {
+            "measure": "totalCost",
+            "agg": "sum"
+          },
+          {
+            "measure": "latency",
+            "agg": "p95"
+          }
+        ],
+        "filters": [
+          {
+            "column": "type",
+            "operator": "any of",
+            "type": "stringOptions",
+            "value": [
+              "GENERATION"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
