@@ -280,3 +280,16 @@ Evidence: `2026-12-02-d8-cost-exactness-commit` (the run), `2026-12-02-d8-cost-e
 - **No answer changed: passes.** Cause right 14 of 40 (35%) and fix right 15 of 40 (38%), the same as before; the gate passed.
 - **Same total: not yet, as expected.** The backend priced these records at $0.00303085, $0.0000851 under the report. That gap is 17,020 cache reads × $0.000000005: the backend's model definitions still hold the old prices with no cache-read price, because the new ones are registered by the price sync in `make up`, which has not run since. The one case with no cache reads matches the report exactly; the other 39 differ by their cache reads alone. Since the backend prices a record when it ingests it, these 40 records keep their old cost, and the check moves to the run after the sync.
 - **Caller named: not checked by this run**, as the protocol says: the running gateway still reads the configuration from before the merge. The backend stores the gateway's span attributes as flat metadata keys (`attributes.gen_ai.usage.input_tokens`, ...), so the caller will read as `attributes.gen_ai.agent.name`.
+
+### Finding: the price sync could never replace a price
+Evidence: `2026-12-02-d8-cost-price-sync` (run-195753 refused, run-195951 after the fix), `2026-12-02-d8-cost-create-probe`, `2026-12-02-d8-cost-price-sync-again`.
+
+The first sync to change a registered price, adding the cache-read price, was refused on its first create: Langfuse v4.72.0 answers HTTP 400 "Model name 'qwen2.5:1.5b' already exists in project". It allows one definition per model name in a project, so the sync's order, create the new definition and then delete the old one so that no model is ever unpriced, cannot work; every earlier sync had only created or left prices alone. Nothing changed, since the refusal came first. The sync now deletes, then creates, model by model: a failure between the two leaves one model unpriced until the command runs again. After the fix it registered the four models with a price for each token type and replaced 4 older definitions, and a second run left all 4 unchanged.
+
+### Results, run 2: the evaluation after the price sync
+Evidence: `2026-12-02-d8-cost-sync-fix-commit` (the run), `2026-12-02-d8-cost-exactness-readout` run 2 (the trace backend read).
+
+- **Same total: passes, exactly.** With a price for each token type registered, the backend priced the run's 40 records at $0.00311595, the report's `spend.cost_usd` to the last digit: a gap of $0.000000000. Every case matches, 40 of 40 (100%) within $0.000000001, against 1 of 40 (3%) in run 1. By token type the backend's cost is $0.00213845 for uncached input, $0.0000851 for cache reads and $0.0008924 for output.
+- **Priced once: passes again**, 40 records in 40 of 40 case traces, all the gateway's.
+- **Expected cost and no answer changed: pass again.** The same token counts as run 1 (59,789 input, of which 17,020 cache reads, and 2,231 output), and cause right 14 of 40 (35%), fix right 15 of 40 (38%).
+- **Caller named: still not checked.** The gateway reads its configuration through a single-file mount, and the merge wrote a new file in place of the old one, so the running gateway still sees the old configuration until it restarts.
