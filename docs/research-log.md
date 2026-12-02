@@ -346,3 +346,28 @@ Evidence: `2026-12-02-d8-dashboard-sync`, `2026-12-02-d8-dashboard-sync-again`, 
 After the code review the sync was changed to build first: it creates the file's widgets, swaps the dashboard's tiles in one update (with placement ids it generates, which the backend accepted), and deletes the old widgets last. Run live (`2026-12-02-d8-dashboard-sync-swap`), it kept the same dashboard and replaced its 9 tiles, and the tiles read back the same numbers. A copy of the file with one bad widget (`2026-12-02-d8-dashboard-bad-widget`) was refused by the backend with HTTP 400, and the dashboard kept its tiles and the widget library its 9 widgets, so a broken file leaves the working dashboard alone and nothing behind. Before the change, the same file would have left the dashboard with 8 of its 9 tiles and the old ones deleted.
 
 The dashboard counts what the gateway priced, so it agrees with the event log and the evaluation report for the same window. It cannot show cost per case or per incident, because the gateway's records in a joined trace carry no trace name, and it cannot split by caller in one chart; those stay in the report and the event log.
+
+## 2026-12-02 · Protocol: does a ranked, checked diagnosis beat the checks alone? (Day 8, step 3, part 0)
+
+Committed before the runs below. The design is ADR 12-01, Part 6. This is the cheap test that comes before anything live is built; if it fails, the step stops and the design goes back for a decision.
+
+### Question
+The model ranks two or three causes, each with a probability, the service it blames and a fix; harness checks that never see a cause's name (locality on the service map, target exists, timing, fit) demote what the live signals contradict, and the top cause after the checks is the answer. On the 40 recorded gate cases, does that answer beat a no-model pick among the causes the same checks let through, by more than 3 cases? And does the locality check hold on the memory the checks rest on?
+
+### Environment and fixed settings
+- The 40 cases of `code/examples/findyfixy/data/simprod/golden.jsonl` (5 per cause, unchanged), each with its own incident held out of recall, as at the gate. The memory is the 113 recorded incidents of `code/examples/findyfixy/data/simprod/incidents.jsonl`.
+- The service map `code/examples/findyfixy/data/simprod/topology.json`: gateway calls ledger and notifications; a service is degraded above 2% of its own requests failing (status 400 or above, health and scrape routes left out) or above a mean latency of 50 ms (gateway, ledger) or 30 ms (notifications). The lines were set from the recorded incidents' healthy services (ledger 10 to 17 ms, notifications 5 ms, gateway 14 to 21 ms when its dependencies are healthy), the memory being development data.
+- A failed check multiplies a cause's probability by 0.25 (`DEMOTE`); the read margin is 0.2 (`MARGIN`). Replay has no service logs, so no read happens in this test.
+- Model `qwen3:4b-instruct` in both tiers, so no escalation; each call through the gateway as the `eval` caller; the ranking prompt `RANK_PROMPT` (`code/examples/findyfixy/src/findyfixy/triage/rank.py`), with the service map and each service's health appended to the case.
+
+### Runs
+1. `make eval-baselines`: the runbook and nearest-neighbor baselines as before, the locality line over the memory, and the two new no-model baselines: `checks_only` (a pick among the causes whose usual fix, on their usual service, passes every check; its expected score is reported, which does not depend on the draw) and `checks_nn` (the nearest of the 3 recalled incidents whose cause passes; the same pick when none does).
+2. `make eval`: the cause search on the 40 cases, no gate (the attested path changed, so the gate would refuse by design until a new baseline is frozen, Day 8, step 3, part 2).
+
+### Measures and what passes
+- Locality: the true cause's service is a root candidate in at least 95% of the 113 recorded incidents.
+- Valid replies: at least 38 of 40 (95%) cases end with a ranking within the contract's one retry.
+- Cause right after the checks: at least 22 of 40 (55%).
+- Against the checks: the cause search's cause score is more than 3 cases above `checks_only`'s expected score. If it is not, the step stops and comes back to the learner.
+- Reported, not gated: the fix score, `checks_nn`, the model's cause before the checks, and the Brier score and reliability before and after the checks.
+- A known limit, stated before the run: every recorded storm started with an empty deploy log, so "a live deploy exists" points at config push in these cases, for the checks and the model alike. The held-out storms get a decoy deploy (ADR 12-01, Part 6); these 40 do not.
