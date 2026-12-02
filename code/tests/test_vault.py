@@ -219,7 +219,6 @@ def test_put_key_stores_the_key_in_the_vault_and_refuses_an_empty_one(
 def test_the_key_writers_pass_reads_provider_keys_and_its_own_token_only(
     bao_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # OpenBao Agent looks up and renews the token it is given; without these two paths it never starts.
     bao = FakeBao(has_key=True)
     monkeypatch.setattr(vault, "_call", bao)
     vault.setup(vault.Folder(bao_dir))
