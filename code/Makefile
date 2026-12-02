@@ -39,8 +39,9 @@ RUN := uv run --all-packages
 #      written to the git-ignored infra/openbao/.bao/ and never printed
 #   3. Langfuse, with its secrets written once (infra/langfuse/.env, 0600)
 #   4. FindyFixy's services (database, Adminer, model gateway, actuator), with any missing
-#      model-gateway key made first (examples/findyfixy/.gateway/, git-ignored) and the
-#      actuator's requirements exported from uv.lock with hashes
+#      model-gateway key made first (examples/findyfixy/.gateway/, git-ignored), and the
+#      on-call agent's image built (the driver starts one container per incident); both
+#      images' requirements exported from uv.lock with hashes
 #   5. simprod, the simulated production, rebuilt where its code changed; its services
 #      verify actions with the vault. Inspect it on 127.0.0.1:8100 (docs/simprod.md)
 #   6. the price table registered with Langfuse, so it prices every model call the gateway
@@ -61,7 +62,9 @@ up:
 	docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env up -d --wait --remove-orphans
 	$(RUN) findyfixy-gateway-keys
 	uv export --frozen --package wyld3rness --no-dev --no-emit-workspace --format requirements-txt -o $(APP_DIR)/.actuator-requirements.txt > /dev/null
+	uv export --frozen --package findyfixy --no-dev --no-emit-workspace --format requirements-txt -o $(APP_DIR)/.agent-requirements.txt > /dev/null
 	docker compose -f $(APP_COMPOSE) up -d --build --wait --remove-orphans
+	docker compose -f $(APP_COMPOSE) --profile agent build agent
 	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
 	$(RUN) findyfixy-prices
 	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100"
@@ -172,11 +175,24 @@ triage:
 diagnose:
 	$(RUN) python -m findyfixy.diagnose $(if $(INCIDENT),--incident $(INCIDENT))
 
+# The on-call agent runs in its own container, one per incident (examples/findyfixy/docker-compose.yml,
+# service `agent`): the driver starts it with AGENT_RUN and tells it the addresses it sees on its own
+# network with AGENT_VIEW (the edge, the actuator, its token file).
+AGENT_RUN := docker compose -f $(APP_COMPOSE) --profile agent run --rm -T agent
+AGENT_VIEW := --loop-view http://edge:8000 http://actuator:8400 /run/bao/callers/oncall/token
+# The boundary probe (wyld3rness/loop/boundary.py), run in the agent's container before every run: only its
+# own mounts, no container runtime, and neither the vault, Ollama directly, nor the internet answers.
+# Each --allow is a mount and the end of the host path it must come from. The console uses the same
+# values (findyfixy/oncall/container.py); a test keeps the two equal.
+AGENT_PROBE := $(AGENT_RUN) python -m wyld3rness.loop.boundary \
+	--allow /repo/code/examples/findyfixy/.gateway/oncall.key=/oncall.key /run/bao/callers/oncall=/callers/oncall /repo/code/examples/findyfixy/reports=/reports /hf=/hub \
+	--unreachable openbao:8200 host.docker.internal:8200 host.docker.internal:11434 1.1.1.1:443
+
 # The storm driver's live events, which the console's incident room follows whoever starts a run.
 LIVE_EVENTS := examples/simprod/results/live-events.jsonl
 
 # oncall: simprod storms with FindyFixy's loop as the arm. At the moment simprod's
-# scripted fix would act, the driver runs the loop command as its own process; the
+# scripted fix would act, the driver starts the agent in its own container, one per incident; the
 # loop gathers, diagnoses, checks the policy, has the actuator carry each action out,
 # verifies on what customers see, keeps or undoes and retries, every step in the event log. The
 # driver judges each storm with its own scraper and compares (agree). STORMS and
@@ -186,7 +202,8 @@ LIVE_EVENTS := examples/simprod/results/live-events.jsonl
 # actuator, the database) and Ollama.
 #   make oncall STORMS=2 DECIDER=runbook
 oncall:
-	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) --loop-cmd "$(RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
+	$(AGENT_PROBE)
+	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
 
 # oncall-test: the experiment. Every storm runs under five arms, in an order drawn per storm
 # from SEED: nobody; the runbook alone; the model alone; the chain (the runbook's rule first,
@@ -198,7 +215,8 @@ oncall:
 #   make oncall-test SEED=3 STORMS=2   (the pilot, on the exploration seed)
 oncall-test:
 	@test -n "$(SEED)" || { echo "make oncall-test needs SEED=<n>; it has no default, so a held-out seed never runs by accident. The pilot: make oncall-test SEED=3 STORMS=2"; exit 2; }
-	$(RUN) python -m simprod.controls experiment --events-file $(LIVE_EVENTS) --loop-cmd "$(RUN) python -m findyfixy.oncall" --seed $(SEED) $(if $(STORMS),--storms $(STORMS))
+	$(AGENT_PROBE)
+	$(RUN) python -m simprod.controls experiment --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall" --seed $(SEED) $(if $(STORMS),--storms $(STORMS))
 
 # oncall-results: the experiment's analysis, from its saved results file alone: the per-storm
 # table of window minutes and outcomes, every test in the protocol and the guardrails. Reads the

@@ -1,0 +1,111 @@
+# Day 8, part 3: the vault, the actuator and the agent's own container (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 3: the agent asks; the actuator checks the rules, has the vault sign, carries the action out and keeps its undo. The agent's container holds only its token and its key. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "agent container"
+x = 20
+y = 20
+w = 250
+h = 380
+
+[[zone]]
+label = "harness: actuator and vault"
+kind = "harness"
+x = 290
+y = 20
+w = 560
+h = 380
+
+[[zone]]
+label = "simprod"
+x = 870
+y = 20
+w = 230
+h = 380
+
+[[box]]
+id = "agent"
+name = "On-call agent"
+sub = "its token and its key"
+icon = "Investigate"
+x = 70
+y = 70
+status = "built"
+
+[[box]]
+id = "probe"
+name = "Boundary probe"
+sub = "mounts, runtime, routes"
+icon = "CI gate"
+x = 70
+y = 280
+status = "built"
+
+[[box]]
+id = "actuator"
+name = "Actuator"
+sub = "rules read now, undo kept"
+icon = "Policy"
+x = 340
+y = 70
+status = "built"
+
+[[box]]
+id = "vault"
+name = "OpenBao"
+sub = "signs, the key never leaves"
+icon = "Validate"
+x = 640
+y = 70
+status = "built"
+
+[[box]]
+id = "undo"
+name = "Kept undos"
+sub = "per incident and caller"
+icon = "Route"
+x = 340
+y = 280
+status = "built"
+
+[[box]]
+id = "services"
+name = "Services"
+sub = "pass, action, caller"
+icon = "Deploy tool"
+x = 910
+y = 70
+status = "built"
+
+[[edge]]
+from = "agent"
+to = "actuator"
+label = "act"
+status = "built"
+
+[[edge]]
+from = "actuator"
+to = "vault"
+label = "sign, caller named"
+status = "built"
+
+[[edge]]
+from = "actuator"
+to = "services"
+label = "apply with the pass"
+status = "built"
+
+[[edge]]
+from = "actuator"
+to = "undo"
+label = "keep the undo"
+status = "built"
+
+[[edge]]
+from = "probe"
+to = "agent"
+label = "checks before a run"
+status = "built"

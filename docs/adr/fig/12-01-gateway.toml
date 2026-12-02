@@ -1,0 +1,118 @@
+# Day 8, part 2: every model call through one gateway (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 2: every caller reaches a model only through the gateway, with its own key, its own model list and a token cap. Solid is built, dashed is planned."
+width = 1120
+height = 300
+
+[[zone]]
+label = "callers"
+x = 20
+y = 20
+w = 300
+h = 260
+
+[[zone]]
+label = "harness: the model port"
+kind = "harness"
+x = 340
+y = 20
+w = 250
+h = 260
+
+[[zone]]
+label = "gateway, on 127.0.0.1"
+x = 610
+y = 20
+w = 230
+h = 260
+
+[[zone]]
+label = "models"
+x = 860
+y = 20
+w = 240
+h = 260
+
+[[box]]
+id = "oncall"
+name = "On-call loop"
+sub = "key: oncall"
+icon = "Investigate"
+x = 70
+y = 60
+status = "built"
+
+[[box]]
+id = "eval"
+name = "Eval and judge"
+sub = "key: eval"
+icon = "Eval gate"
+x = 70
+y = 170
+status = "built"
+
+[[box]]
+id = "port"
+name = "Model port"
+sub = "schema, tokens, worst case"
+icon = "Validate"
+x = 380
+y = 115
+status = "built"
+
+[[box]]
+id = "gateway"
+name = "agentgateway"
+sub = "key, model list, cap"
+icon = "Gateway"
+x = 640
+y = 115
+status = "built"
+
+[[box]]
+id = "ollama"
+name = "Ollama"
+sub = "local models"
+icon = "Small model"
+x = 900
+y = 60
+status = "built"
+
+[[box]]
+id = "hosted"
+name = "Hosted API"
+sub = "one key, one price row"
+icon = "Large model"
+x = 900
+y = 170
+status = "planned"
+
+[[edge]]
+from = "oncall"
+to = "port"
+label = "prompt"
+status = "built"
+
+[[edge]]
+from = "eval"
+to = "port"
+label = "prompt"
+status = "built"
+
+[[edge]]
+from = "port"
+to = "gateway"
+label = "Bearer key"
+status = "built"
+
+[[edge]]
+from = "gateway"
+to = "ollama"
+label = "allowed model"
+status = "built"
+
+[[edge]]
+from = "gateway"
+to = "hosted"
+label = "allowed model"
+status = "planned"

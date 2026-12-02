@@ -11,8 +11,9 @@ scraper. The loop never learns the injected fault: it reads only the edge.
 Every action goes to the actuator (wyld3rness/loop/actuator.py), which checks
 it against the rules, has it signed and carries it out, and keeps its undo:
 this process is given only its caller token, read from the file the vault
-set-up wrote and never printed, and no signing pass. It still runs on the host,
-where it could read the pass's file; its own container is the next step. The
+set-up wrote and never printed, and no signing pass. It runs in the `agent`
+container (findyfixy/oncall/container.py), which holds that token, its gateway
+key and the event log and nothing else. The
 model, the windows and the budget come as arguments, so the driver runs every
 incident under the same ones. So do the two settings an
 experiment compares (`--partial`, `--no-early`; wyld3rness/loop/run.py), and
