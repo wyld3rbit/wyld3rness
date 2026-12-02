@@ -224,14 +224,14 @@ def test_the_tool_step_reports_while_the_loop_runs_not_after_it(tmp_path):
     ]
 
 
-def test_each_investigator_model_call_is_reported_with_its_turn_and_tokens(tool):
+def test_each_investigator_model_call_is_reported_with_its_turn(tool):
     tm = ToolModel(ai(calls=[lookup(24)]), ai("done"))
     graph, _, events = make(tool, tm, {"s": [reply(0.9)]}, investigate_model="m")
     graph.invoke({"question": "q"})
     reqs = [e.data for e in events if e.kind == "model_request" and e.data["model"] == "m"]
     reps = [e.data for e in events if e.kind == "model_reply" and e.data["model"] == "m"]
     assert [r["attempt"] for r in reqs] == [1, 2] == [r["attempt"] for r in reps]
-    assert all(r["input_tokens"] == 100 and r["output_tokens"] == 10 for r in reps)
+    assert not any("input_tokens" in r for r in reps)  # usage is the gateway's record of the call
 
 
 @pytest.mark.parametrize(

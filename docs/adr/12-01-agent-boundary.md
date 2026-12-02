@@ -73,3 +73,26 @@ Day 7 closed with a loop that checks, signs, verifies and undoes every action, a
 The agent's image takes torch's default build, whose Linux wheels carry its GPU libraries: 2.68 of the 3.21 GB its heavy packages download (83%) are never loaded on a VM with no GPU, and the image is 3.42 GB. A CPU-only torch from PyTorch's own index (159 MB against 454 MB) was rejected to keep one package index under the release cooldown.
 
 **What would make it wrong.** If the probe passes while the agent can read anything outside its own mounts, the boundary is a claim. If the actuator's added time per action grows past what the loop's wait windows absorb, the design costs recovery time. Measured on 3 live storms through the actuator: 3 of 3 resolved on the first try, the act step took 26 ms at the median against 17 ms for 144 directly signed acts before, and spend was about $0.0001 per incident against a $0.005 limit.
+
+## Part 4: one priced record per model call
+
+![Day 8, part 4: the model port names its trace in each call, the gateway's record is the only one priced, and every record prices the same token counts from one table](img/12-01-cost.svg)
+
+**Decision.** The gateway's record of a model call is the one priced record. The harness's model port sends a W3C `traceparent` header with each call made inside a trace, so the gateway's record joins the trace of the code that made the call, and the app's own record of the call (and the judge's) becomes a plain span that keeps the prompt and the reply but carries no usage. The gateway adds the caller's name from its key to the record. The price table gains a price for prompt-cache reads, and the trace backend gets a price for each token type the gateway reports. One harness function prices a call (uncached input, cache reads and output, each at its own price); the budget's settle, the event log's `charged` event and the evaluation report all use it, so a run costs the same in each.
+
+**Why now.** On one 40-case evaluation run, each call was priced twice in separate traces, so any total read twice the cost ($0.006913 against $0.003031). 17,020 of 59,789 input tokens (28%) were cache reads; one record priced them at nothing and the other at full input, while the reference hosted models charge 10% of input for them. Day 8's cause search adds model calls to every incident, and a hosted model is compared after it, so the cost of each call has to be right before either.
+
+**Blueprint searched.** OpenTelemetry's semantic conventions for generative AI, which the gateway already follows (`gen_ai.usage.input_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.output_tokens`). W3C Trace Context for joining one trace across processes. Langfuse's model definitions, which price any usage type a definition names and support pricing tiers; its managed definitions for the reference models price cache reads, cache writes and reasoning tokens. agentgateway's tracing attributes, set by expressions that can read an API key's metadata.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| The gateway's record priced, the app's joins its trace unpriced (chosen) | sees every call, including those outside the harness port; cache reads already split out | whether the gateway's caller attribute works is unmeasured; the harness names the caller on its own span if it does not |
+| The app's record priced, gateway tracing off | the record sits beside the app's own steps | calls outside the harness port are lost (share unmeasured); the app must split out cache reads itself |
+| Both kept, filtered by span name in each query | no code change | every default total stays doubled (measured 2.0 times) |
+| Do nothing | nothing | totals about 2.2 times the cost with cache reads priced ($0.006913 against $0.003116) |
+
+Left for the hosted comparison: recounting stored prompts with a hosted model's own tokenizer (the app's record keeps the full prompt), and prices for cache writes and reasoning tokens, which the local model server does not report.
+
+**What would make it wrong.** If the gateway's record fails to join the caller's trace for some kind of call, that call's cost is in the backend but not under its incident or case. If the event log's total, the evaluation report's total and the backend's total for one run disagree beyond rounding, one of them counts or prices calls differently. One case is known before any run: a call that fails (a timeout, a reply with no message) is charged its full reservation in the event log, is absent from the evaluation report, and costs whatever the gateway recorded in the backend, so a run with failed calls is expected to differ by them.

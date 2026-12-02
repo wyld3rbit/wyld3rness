@@ -93,6 +93,7 @@ from wyld3rness.eval.runner import MAX_WORKERS, run_eval
 from wyld3rness.eval.stats import METRIC_NAMES, MetricName, Report
 from wyld3rness.eval.sut import SystemUnderTest
 from wyld3rness.model import ModelError
+from wyld3rness.trace.prices import ModelPrice
 from wyld3rness.trace.scores import ScoreSink
 from wyld3rness.trace.tracing import Tracing
 
@@ -126,6 +127,9 @@ class Session:
     `metrics` is the judge metrics the app's cases are scored on, all four by
     default. An app whose answer is a closed set graded by exact match passes
     an empty tuple: no judge runs and nothing is reused, since nothing costs.
+
+    `prices` is the app's price table: each case's model calls are priced from
+    it in the report. Empty, the report carries the tokens and no cost.
     """
 
     sut: SystemUnderTest
@@ -136,6 +140,7 @@ class Session:
     scores: ScoreSink | None = None
     reuse_identity: Mapping[str, str] | None = None
     metrics: Sequence[MetricName] = METRIC_NAMES
+    prices: Sequence[ModelPrice] = ()
 
 
 @dataclass(frozen=True)
@@ -263,6 +268,7 @@ def live_runner(
                 judge_identity=identity,
                 prior=prior if identity is not None else None,
                 metrics=session.metrics,
+                prices=session.prices,
             )
 
     return run
@@ -395,6 +401,19 @@ def main(
             f"timing: {timing['wall_s']} s wall ({timing['answer_s']} s answering, "
             f"{timing['judge_s']} s judging), {timing['workers']} worker(s), "
             f"{timing['cases_per_min']} cases/min"
+        )
+    spent = report.get("spend")
+    if spent and spent["model_calls"]:
+        cost = (
+            f"no cost ({spent['unpriced_calls']} calls with no price or no token counts)"
+            if spent["cost_usd"] is None
+            else f"${spent['cost_usd']:.6f}"
+        )
+        print(
+            f"spend (answering calls, judge not counted): {spent['model_calls']} model calls, "
+            f"{spent['input_tokens']} input tokens "
+            f"({spent['cached_input_tokens']} read from the prompt cache), {spent['output_tokens']} output tokens, "
+            f"{cost} at the reference prices"
         )
 
     code = 0

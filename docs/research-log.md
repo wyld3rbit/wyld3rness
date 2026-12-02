@@ -251,3 +251,32 @@ The two records of each call sit in separate traces (0 of 40 shared), so a summe
 - The app's record stores the full prompt (about 4,900 characters for an evaluation case); the gateway's stores none. A hosted model's exact token count can therefore be recounted from stored prompts with that model's own tokenizer.
 
 Evidence: `2026-12-02-d8-langfuse-cost-fields`, `2026-12-02-d8-cost-probe`.
+
+## 2026-12-02 · Protocol: one priced record per model call (Day 8, step 2)
+
+Committed before the runs. The design is ADR 12-01, part 4; this entry fixes what will be measured and what counts as passing.
+
+### Question
+With the model port naming the current trace in each call, the app's and the judge's spans of a call unpriced, and cache reads priced at their own price, is each call priced exactly once, does the gateway's record name its caller, and does one run cost the same in the trace backend, in the evaluation report and in an incident's event log?
+
+### Runs
+- The evaluation's 40 golden cases, through the gated commit of the change (labels only, no judge), with the gateway's `eval` key. The running gateway reads its configuration from the merged tree, so this run checks pricing, trace joining and totals, not the caller.
+- After the merge, when the gateway has reloaded its configuration: one on-call storm, `make oncall STORMS=1`, with the model as the decider and the gateway's `oncall` key, and `make eval` once more with the `eval` key. Both check the caller as well.
+
+### Measures and what passes
+Amended after the code review and before any run: the on-call loop opens no trace, so its calls carry no `traceparent`; the caller is an agent attribute, because the trace's user is already the person running the command; and the storm's total is the unrounded sum of its events.
+
+- **Priced once:** the backend holds exactly one priced record (a generation with a cost) per model call the report or the event log counts. For the evaluation, each sits in the same trace as the app's span of its case. Expected: 40 for the evaluation. The storm's records stand as traces of their own.
+- **Caller named:** each of those records carries its caller (`eval`, `oncall`) as `gen_ai.agent.name`. If none does, the gateway's attribute is not read, and the fallback in ADR 12-01 part 4 is built.
+- **Same total:** the backend's total for the evaluation's records equals the report's `spend.cost_usd`, and for the storm the sum of its `charged` events' `cost_usd`, within $0.000000001 (float rounding). A failed call is counted differently in each, so a run with one is reported with the difference it explains. Any larger gap is reported with the records that differ.
+- **Expected cost:** with the token counts of the 2026-12-02 run (59,789 input, of which 17,020 cache reads, and 2,231 output), $0.003116 at the reference prices; other counts are reported as measured, not forced.
+- **No answer changed:** the gate passes, with cause right 14 of 40 (35%) and fix right 15 of 40 (38%) as before.
+
+### Results, run 1: the gated commit's evaluation
+Evidence: `2026-12-02-d8-cost-exactness-commit` (the run), `2026-12-02-d8-cost-exactness-readout` (the trace backend read for its 40 case traces).
+
+- **Priced once: passes.** The 40 case traces hold 40 priced records, one in each, all the gateway's (`POST /v1/chat/completions`). The app's span of each call is now a plain span, and the judge made no call. Before this change the same run held 80, in separate traces.
+- **Expected cost: passes, exactly.** The report's `spend` is 40 calls, 59,789 input tokens of which 17,020 were cache reads, and 2,231 output tokens: the same counts as the earlier run, priced at $0.00311595.
+- **No answer changed: passes.** Cause right 14 of 40 (35%) and fix right 15 of 40 (38%), the same as before; the gate passed.
+- **Same total: not yet, as expected.** The backend priced these records at $0.00303085, $0.0000851 under the report. That gap is 17,020 cache reads × $0.000000005: the backend's model definitions still hold the old prices with no cache-read price, because the new ones are registered by the price sync in `make up`, which has not run since. The one case with no cache reads matches the report exactly; the other 39 differ by their cache reads alone. Since the backend prices a record when it ingests it, these 40 records keep their old cost, and the check moves to the run after the sync.
+- **Caller named: not checked by this run**, as the protocol says: the running gateway still reads the configuration from before the merge. The backend stores the gateway's span attributes as flat metadata keys (`attributes.gen_ai.usage.input_tokens`, ...), so the caller will read as `attributes.gen_ai.agent.name`.

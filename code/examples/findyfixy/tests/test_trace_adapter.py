@@ -36,7 +36,7 @@ from findyfixy.tools.deploys import make_deploys_tool
 from findyfixy.tools.investigate import build_investigator
 from findyfixy.triage.graph import build_graph
 from findyfixy.triage.record import Prior, TriageError
-from wyld3rness.trace.spans import GEN_AI_INPUT_TOKENS, GEN_AI_OUTPUT_TOKENS, GEN_AI_REQUEST_MODEL, LF_TYPE
+from wyld3rness.trace.spans import GEN_AI_REQUEST_MODEL, LF_TYPE
 from wyld3rness.trace.tracing import TraceConfig, Tracing
 
 CONFIG = TraceConfig(host="http://127.0.0.1:1", public_key="pk-lf-t", secret_key="sk-lf-t", service_name="t")
@@ -139,7 +139,7 @@ def test_every_scenario_maps_without_a_swallowed_error_and_ends_its_trace(traced
 
 
 def test_an_escalated_run_is_a_tree_of_nodes_and_model_calls(traced) -> None:
-    """recall is a retriever; each model call is a generation inside its node; the route is on the root."""
+    """recall is a retriever; each model call is an unpriced span inside its node; the route is on the root."""
     tracing, exporter = traced
     run_scenario(tracing, "escalate")
     spans = spans_of(tracing, exporter)
@@ -149,9 +149,8 @@ def test_an_escalated_run_is_a_tree_of_nodes_and_model_calls(traced) -> None:
     assert parent(spans, by["model small"]) == "node small"
     assert parent(spans, by["model large"]) == "node large"
     for name, model in (("model small", "small"), ("model large", "large")):
-        assert by[name].attributes[LF_TYPE] == "generation"
+        assert by[name].attributes[LF_TYPE] == "span"
         assert by[name].attributes[GEN_AI_REQUEST_MODEL] == model
-        assert GEN_AI_INPUT_TOKENS not in by[name].attributes  # scripted replies report none: unknown, not 0
     root = by["findyfixy run"]
     assert root.attributes["findyfixy.route"] == "large"
     assert root.attributes["findyfixy.model_used"] == "large"
@@ -177,8 +176,8 @@ def test_a_failed_run_is_an_error_trace(traced) -> None:
     assert "TriageError" in root.status.description
 
 
-def test_reported_tokens_reach_the_generation_span() -> None:
-    """A live model reports tokens on model_reply; they become gen_ai.usage.*."""
+def test_reported_tokens_stay_off_the_apps_span_so_the_call_is_priced_once() -> None:
+    """A live model reports tokens on model_reply; the gateway's record of the call carries them, not this span."""
     exporter = InMemorySpanExporter()
     tracing = Tracing.start(CONFIG, exporter=exporter)
     spans = EventSpans(tracing.tracer())
@@ -192,8 +191,9 @@ def test_reported_tokens_reach_the_generation_span() -> None:
         spans(Event(kind, 0.0, data))
     spans.finish_run(output={}, model_used="m")
     tracing.flush()
-    gen = next(s for s in exporter.get_finished_spans() if s.name == "model m")
-    assert gen.attributes[GEN_AI_INPUT_TOKENS] == 71 and gen.attributes[GEN_AI_OUTPUT_TOKENS] == 62
+    call = next(s for s in exporter.get_finished_spans() if s.name == "model m")
+    assert call.attributes[LF_TYPE] == "span" and call.attributes["langfuse.observation.output"] == "r"
+    assert not any(key.startswith("gen_ai.usage.") for key in call.attributes)
     assert spans.errors == 0
     tracing.close()
 

@@ -46,7 +46,7 @@ Run it:   uv run findyfixy-triage
 Test it:  uv run pytest
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 import time
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
@@ -249,7 +249,6 @@ def build_graph(
         if not isinstance(reply, AIMessage):
             return
         served_by = (reply.response_metadata or {}).get("model")
-        usage: Mapping[str, object] = reply.usage_metadata or {}
         emit(
             "model_reply",
             model=investigate_model,
@@ -257,8 +256,6 @@ def build_graph(
             reply=content_text(reply.content),
             served_by=served_by,
             mismatch=bool(served_by and investigate_model and served_by != investigate_model),
-            input_tokens=usage.get("input_tokens"),
-            output_tokens=usage.get("output_tokens"),
         )
         for call in reply.tool_calls:
             emit("tool_call", name=call["name"], args=call["args"])

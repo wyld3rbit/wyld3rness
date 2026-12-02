@@ -103,6 +103,9 @@ class Charged(_Event):
     limit_usd: float = Field(ge=0)
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
+    # Of input_tokens, the ones read from the prompt cache, priced apart. None when not reported,
+    # and in every log written before it was recorded.
+    cached_input_tokens: int | None = Field(default=None, ge=0)
 
 
 class Closed(_Event):
@@ -205,8 +208,9 @@ def fold(incident: str, events: Sequence[AnyEvent]) -> State:
 def spend(events: Iterable[AnyEvent]) -> dict[str, Any] | None:
     """What an incident's model calls cost against its limit, from its events. Pure. None when none was charged.
 
-    The limit is the one the latest call was charged against. The one place
-    spend is worked out: the agent's summary and the incident room both call it.
+    The limit is the one the latest call was charged against. The one place an
+    incident's spend is worked out from its log: the agent's summary and the
+    incident room both call it.
     """
     charges = [e for e in events if isinstance(e, Charged)]
     if not charges:

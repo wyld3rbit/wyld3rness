@@ -62,6 +62,10 @@ CORE_RECORD_KEYS: tuple[str, ...] = (
     "proposed_action",
     "judge_key",
     "scores_from",
+    # Added with exact cost per call (runner.spend): the calls through the harness's model port and
+    # their cost. Reports written before it lack them, and every reader treats a missing one as None.
+    "model_calls",
+    "cost_usd",
 )
 
 

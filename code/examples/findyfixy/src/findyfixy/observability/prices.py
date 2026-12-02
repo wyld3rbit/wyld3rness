@@ -14,28 +14,33 @@ cost per run on the dashboard would quietly under-report.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from findyfixy.paths import PRICES
+from wyld3rness.trace.prices import ModelPrice, parse_prices, price_for
 
 
-def unpriced(configured: Iterable[str], priced: Iterable[str]) -> list[str]:
-    """The configured model names with no entry in the table, compared as the backend does (any case)."""
-    known = {name.casefold() for name in priced}
-    return sorted({name for name in configured if name.casefold() not in known})
+def read_prices() -> list[ModelPrice]:
+    """FindyFixy's price table, parsed and checked: the one place the app reads it."""
+    return parse_prices(PRICES.read_text(encoding="utf-8"))
+
+
+def unpriced(configured: Iterable[str], prices: Sequence[ModelPrice]) -> list[str]:
+    """The configured model names with no row in the table, matched as the backend matches them (any case)."""
+    return sorted({name for name in configured if price_for(prices, name) is None})
 
 
 def main() -> None:
     """Parse `config/prices.toml`, sync it to Langfuse, print one line per model."""
     from findyfixy.observability.tracing import command_trace
     from findyfixy.settings import load_env, optional_models, read_tracing
-    from wyld3rness.trace.prices import LangfuseModels, PriceConflict, parse_prices, sync
+    from wyld3rness.trace.prices import LangfuseModels, PriceConflict, sync
 
-    prices = parse_prices(PRICES.read_text(encoding="utf-8"))  # fails before anything is sent
+    prices = read_prices()  # fails before anything is sent
     load_env()
     models = optional_models()
     configured = [models.small, models.large, models.judge] if models else []
-    missing = unpriced(configured, (p.name for p in prices))
+    missing = unpriced(configured, prices)
     if missing:
         raise SystemExit(f"no price in {PRICES.name} for {', '.join(missing)}: add it, or its calls carry no cost")
     config = read_tracing()
@@ -52,7 +57,8 @@ def main() -> None:
             ) from None
         lines = [
             f"{'registered' if p in plan.create else 'unchanged '} {p.name}: "
-            f"${p.input_per_token * 1e6:.2f} in, ${p.output_per_token * 1e6:.2f} out per 1M tokens "
+            f"${p.input_per_token * 1e6:.3f} in, ${p.cache_read_per_token * 1e6:.3f} cached, "
+            f"${p.output_per_token * 1e6:.3f} out per 1M tokens "
             f"(reference {p.reference})"
             for p in prices
         ]

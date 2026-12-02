@@ -1,0 +1,104 @@
+# Day 8, part 4: one priced record per model call (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 4: the model port names its trace in each call, the gateway's record of the call is the only one priced, and the event log, the eval report and the trace backend price the same token counts from one table. Solid is built, dashed is planned."
+width = 1120
+height = 420
+
+[[zone]]
+label = "harness"
+kind = "harness"
+x = 20
+y = 20
+w = 560
+h = 380
+
+[[zone]]
+label = "gateway and trace backend"
+x = 600
+y = 20
+w = 500
+h = 380
+
+[[box]]
+id = "app"
+name = "App span"
+sub = "prompt and reply, not priced"
+icon = "Investigate"
+x = 60
+y = 60
+status = "built"
+
+[[box]]
+id = "port"
+name = "Model port"
+sub = "traceparent; cached tokens"
+icon = "Gateway"
+x = 330
+y = 60
+status = "built"
+
+[[box]]
+id = "prices"
+name = "Price table"
+sub = "input, cache read, output"
+icon = "Policy"
+x = 60
+y = 250
+status = "built"
+
+[[box]]
+id = "records"
+name = "Event log, eval report"
+sub = "one cost formula"
+icon = "Triage record"
+x = 330
+y = 250
+status = "built"
+
+[[box]]
+id = "gateway"
+name = "Gateway record"
+sub = "the one priced record; caller"
+icon = "Route"
+x = 640
+y = 60
+status = "built"
+
+[[box]]
+id = "langfuse"
+name = "Langfuse"
+sub = "a price per token type"
+icon = "Tracing"
+x = 640
+y = 250
+status = "built"
+
+[[edge]]
+from = "app"
+to = "port"
+label = "same trace"
+status = "built"
+
+[[edge]]
+from = "port"
+to = "gateway"
+label = "call"
+status = "built"
+
+[[edge]]
+from = "gateway"
+to = "langfuse"
+label = "usage"
+status = "built"
+
+[[edge]]
+from = "prices"
+to = "records"
+label = "priced"
+status = "built"
+
+[[edge]]
+from = "port"
+to = "records"
+label = "usage"
+status = "built"

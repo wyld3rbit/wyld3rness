@@ -8,8 +8,8 @@ What it does
         start_run                root span "findyfixy run" (the question is the trace input)
         node_entered/exited      one span per graph node: recall (a retriever),
                                  investigate, small, large
-        model_request/reply      a generation span: model, served-by model,
-                                 input and output tokens, prompt and reply
+        model_request/reply      a span: model, served-by model, prompt and reply;
+                                 the call's usage and cost are the gateway's record
         tool_call/result         a tool span inside investigate. Several calls from one
                                  reply are siblings, and results close them in call
                                  order. A call never run (the turn cap) ends as an error
@@ -50,9 +50,7 @@ from typing import TYPE_CHECKING, Any
 
 from findyfixy.events import Emit, Event
 from wyld3rness.trace.spans import (
-    GEN_AI_INPUT_TOKENS,
     GEN_AI_OPERATION,
-    GEN_AI_OUTPUT_TOKENS,
     GEN_AI_REQUEST_MODEL,
     GEN_AI_RESPONSE_MODEL,
     GEN_AI_TOOL_NAME,
@@ -122,12 +120,14 @@ class EventSpans:
             out = {k: v for k, v in d.items() if k not in ("node", "model")}
             tree.close("node", output=out or None)
         elif kind == "model_request":
-            # Scripted (fake) investigate calls have no model name.
+            # Scripted (fake) investigate calls have no model name. A plain span, not a generation:
+            # the gateway's record of the call, in the same trace, carries its usage and is the one
+            # priced (wyld3rness.model, One trace per call).
             name = f"model {d['model']}" if d.get("model") else "model (scripted)"
             tree.open(
                 "model",
                 name,
-                kind="generation",
+                kind="span",
                 input=d.get("prompt"),
                 attributes={
                     GEN_AI_OPERATION: "chat",
@@ -141,8 +141,6 @@ class EventSpans:
                 output=d.get("reply"),
                 attributes={
                     GEN_AI_RESPONSE_MODEL: d.get("served_by"),
-                    GEN_AI_INPUT_TOKENS: d.get("input_tokens"),
-                    GEN_AI_OUTPUT_TOKENS: d.get("output_tokens"),
                     "findyfixy.model_mismatch": d.get("mismatch"),
                 },
             )

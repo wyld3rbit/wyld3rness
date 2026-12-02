@@ -99,7 +99,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import copy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import threading
 import time
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -129,6 +129,8 @@ from wyld3rness.eval.stats import (
     require_schema,
 )
 from wyld3rness.eval.sut import Answer, SystemUnderTest
+from wyld3rness.model import recorded_usage
+from wyld3rness.trace.prices import ModelPrice, call_cost, price_for
 
 if TYPE_CHECKING:
     from wyld3rness.trace.scores import ScoreSink
@@ -199,6 +201,8 @@ def new_record(case: Case) -> dict[str, Any]:
         "proposed_action": None,  # what the judge's action metric reads; stored so a reuse key can be audited
         "judge_key": None,  # reuse.judge_key, when the run has a judge identity
         "scores_from": None,  # the report a reused score came from; None when judged in this run
+        "model_calls": [],  # every call through the model port while answering (wyld3rness.model.recorded_usage)
+        "cost_usd": None,  # their cost at the app's prices, set by `price_calls` once the run is over
     }
     require_schema(record, CORE_RECORD_KEYS, "the core case record")
     for label, expected in case.expected.items():
@@ -326,13 +330,19 @@ def _answer(
     record = new_record(case)
     _merge(record, extra or {}, f"the runner's keys for case {case.id}")  # cannot clash: see RUNNER_KEYS
     start = timer()
-    try:
-        answer: Answer = sut.answer(case)
-    except Exception as err:  # the system's fault, not ours: record it, keep going
-        record["latency_s"] = timer() - start
-        record["run_error"] = f"{type(err).__name__}: {err}"
-        return _Answered(case, _unscored(record, case, on_event), None)
+    # Every call the system makes through the harness's model port while it answers, priced later
+    # from the app's table (`price_calls`); a failed answer keeps the calls it made, since they were billed.
+    error: Exception | None = None
+    with recorded_usage() as calls:
+        try:
+            answer: Answer = sut.answer(case)
+        except Exception as err:  # the system's fault, not ours: record it, keep going
+            error = err
+    record["model_calls"] = [asdict(c) for c in calls]
     record["latency_s"] = timer() - start
+    if error is not None:
+        record["run_error"] = f"{type(error).__name__}: {error}"
+        return _Answered(case, _unscored(record, case, on_event), None)
     record["proposed_action"] = answer.action
     try:
         taken = sorted(RUNNER_KEYS & set(answer.meta))
@@ -558,6 +568,40 @@ def _aggregates(
     return result
 
 
+def price_calls(records: list[dict[str, Any]], prices: Sequence[ModelPrice]) -> dict[str, Any]:
+    """Price each record's model calls (setting its `cost_usd`) and total them: the report's `spend`.
+
+    The cost function is the budget's (`wyld3rness.trace.prices.call_cost`),
+    so a run costs the same here, in an incident's event log and in the trace
+    backend. Only the answering calls through the harness's model port are
+    counted: the judge runs after the answers, outside `recorded_usage`, so a
+    run with judge metrics makes calls this does not count. A case's cost is
+    None when any of its calls has no price or no reported tokens, and the
+    run's `cost_usd` is None if any case's is, with the count of such calls
+    in `unpriced_calls`. Reported tokens are totalled either way.
+    """
+    totals = {"model_calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+    unpriced, cost = 0, 0.0
+    for record in records:
+        case_cost: float | None = 0.0
+        for call in record.get("model_calls", []):
+            totals["model_calls"] += 1
+            totals["input_tokens"] += call["input_tokens"] or 0
+            totals["cached_input_tokens"] += call["cached_input_tokens"] or 0
+            totals["output_tokens"] += call["output_tokens"] or 0
+            price = price_for(prices, call["model"])
+            if call["input_tokens"] is None or call["output_tokens"] is None or price is None:
+                unpriced += 1
+                case_cost = None
+                continue
+            if case_cost is not None:
+                case_cost += call_cost(price, call["input_tokens"], call["output_tokens"], call["cached_input_tokens"])
+        record["cost_usd"] = case_cost
+        if case_cost is not None:
+            cost += case_cost
+    return {**totals, "unpriced_calls": unpriced, "cost_usd": None if unpriced else cost}
+
+
 def run_eval(
     cases: Sequence[Case],
     *,
@@ -576,6 +620,7 @@ def run_eval(
     judge_identity: str | None = None,
     prior: PriorScores | None = None,
     metrics: Sequence[MetricName] = METRIC_NAMES,
+    prices: Sequence[ModelPrice] = (),
 ) -> Report:
     """Run every case and return the report dict. No I/O apart from optional tracing.
 
@@ -609,6 +654,11 @@ def run_eval(
     `metrics` is the judge metrics to score, all four by default. Empty grades
     the cases on their labels alone: no judge is called, and the gate's bar is
     the label matches (an app whose answer is a closed set, graded exactly).
+
+    `prices` is the app's price table. Each case records its calls through the
+    harness's model port (`model_calls`) and their `cost_usd`, and the report's
+    `spend` totals them (see `price_calls`). Without a price for a call's model, or
+    with its tokens not reported, the cost is None, never zero.
     """
     unknown = sorted(set(metrics) - set(METRIC_NAMES))
     if unknown:
@@ -722,9 +772,11 @@ def run_eval(
         "judge_s": round(finished_at - answered_at, 1),
         "cases_per_min": round(60 * n / wall_s, 2) if wall_s > 0 else None,
     }
+    spent = price_calls(records, prices)
     return {
         "provenance": dict(provenance),
         "timing": timing,
+        "spend": spent,
         "aggregates": _aggregates(records, sut, labels, seed, warn=progress, metrics=metrics),
         "cases": records,
         # `from` is the attested report the scores were taken from, and only when one was.

@@ -6,7 +6,7 @@
         ├─ spent + held + worst case ≤ limit ─► a Reservation; the call may run
         └─ over the limit, no price for the model, or a tokenizer not known to be byte-level
                                        ─► BudgetExceeded: the loop ends in the safe state
-    settle(reservation, input tokens, output tokens) ─► the real cost replaces the reservation
+    settle(reservation, input, output, cached input) ─► the real cost (trace.prices.call_cost) replaces the reservation
                                                          └─► on_charge(charge): the agent records it (its event log)
 
 Why the bytes bound the tokens: byte-level tokenizers (Qwen's among them) never
@@ -26,8 +26,8 @@ cap, so a model server that ignores the output cap can spend past it.
 Why a reservation and not a report: cost read from a trace is known after the
 money is gone. An unknown price refuses the call, and unknown token counts in
 the reply settle at the reservation, never at zero. Only the calls made
-through this port are budgeted; a model gateway in front of every call, planned,
-would take it over with the same rule.
+through this port are budgeted. The model gateway in front of every call caps
+each caller's tokens as a backstop; the per-incident limit is enforced here.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from wyld3rness.trace.prices import ModelPrice
+from wyld3rness.trace.prices import ModelPrice, call_cost, price_for
 
 TEMPLATE_TOKENS = 16  # twice the chat template's own tokens, as measured in the first build (entry 014)
 
@@ -61,6 +61,7 @@ class Charge:
     cost_usd: float
     input_tokens: int | None
     output_tokens: int | None
+    cached_input_tokens: int | None  # of input_tokens, the ones read from the prompt cache
 
 
 @dataclass
@@ -84,10 +85,10 @@ class Budget:
 
     def _price(self, model: str) -> ModelPrice:
         """The model's price; matched case-insensitively, as the price table defines names."""
-        for p in self.prices:
-            if p.name.casefold() == model.casefold():
-                return p
-        raise BudgetExceeded(f"no reference price for {model}: an unpriced call is refused")
+        price = price_for(self.prices, model)
+        if price is None:
+            raise BudgetExceeded(f"no reference price for {model}: an unpriced call is refused")
+        return price
 
     def worst_case(self, model: str, prompt: str, max_output_tokens: int, schema: str = "") -> float:
         """The most this call can cost, with `schema` the output schema as sent (JSON). Pure, given the price table."""
@@ -97,7 +98,7 @@ class Budget:
                 f"{model}: its tokenizer is not known to be byte-level, so no worst case can be reserved"
             )
         input_bound = len(prompt.encode()) + len(schema.encode()) + self.template_tokens
-        return input_bound * p.input_per_token + max_output_tokens * p.output_per_token
+        return call_cost(p, input_bound, max_output_tokens)  # no cache reads assumed: an upper bound
 
     def reserve(self, model: str, prompt: str, max_output_tokens: int, schema: str = "") -> Reservation:
         """Hold the call's worst case, or raise `BudgetExceeded` if it does not fit what is left."""
@@ -110,15 +111,26 @@ class Budget:
         self.held_usd += cost
         return Reservation(model, cost)
 
-    def settle(self, reservation: Reservation, input_tokens: int | None, output_tokens: int | None) -> Charge:
-        """Replace the reservation with the call's real cost; unknown counts are charged the reservation."""
+    def settle(
+        self,
+        reservation: Reservation,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        cached_input_tokens: int | None = None,
+    ) -> Charge:
+        """Replace the reservation with the call's real cost; unknown counts are charged the reservation.
+
+        Cache reads are priced at the table's cache price, so a call settles at
+        or below what it would cost uncached; the worst case reserved before it
+        ran prices every input token as uncached, so it stays an upper bound.
+        """
         p = self._price(reservation.model)
         if input_tokens is None or output_tokens is None:
             cost = reservation.usd
         else:
-            cost = input_tokens * p.input_per_token + output_tokens * p.output_per_token
+            cost = call_cost(p, input_tokens, output_tokens, cached_input_tokens)
         self.held_usd -= reservation.usd
-        charge = Charge(reservation.model, reservation.usd, cost, input_tokens, output_tokens)
+        charge = Charge(reservation.model, reservation.usd, cost, input_tokens, output_tokens, cached_input_tokens)
         self.charges.append(charge)
         self.on_charge(charge)
         return charge

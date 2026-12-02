@@ -69,24 +69,20 @@ class Judge(Protocol):
 
 
 def traced_chat(chat: ChatFn, tracer: "Tracer") -> ChatFn:
-    """`chat`, with each call a generation span under the current span (the metric being judged).
+    """`chat`, with each call a span under the current span (the metric being judged).
 
-    Every attempt is its own span, so a retry shows up as two calls. Tokens
-    and the serving model come from a `Reply`; a plain string reply (a fake)
-    records none.
+    Every attempt is its own span, so a retry shows up as two calls. The
+    serving model comes from a `Reply`; a plain string reply (a fake) records
+    none. The call's usage and cost are on the gateway's record, nested in
+    the span, so the judge's calls are priced once, there.
     """
-    from wyld3rness.trace.spans import generation
+    from wyld3rness.trace.spans import model_call
 
     def call(model: str, prompt: str, json_schema: dict[str, Any]) -> str:
-        """One traced judge call."""
-        with generation(tracer, model, prompt, name=f"judge {model}") as gen:
+        """One traced judge call; its usage is on the gateway's record, nested in this span."""
+        with model_call(tracer, model, prompt, name=f"judge {model}") as span:
             reply = chat(model, prompt, json_schema)
-            gen.done(
-                reply,
-                input_tokens=getattr(reply, "input_tokens", None),
-                output_tokens=getattr(reply, "output_tokens", None),
-                response_model=getattr(reply, "served_by", None),
-            )
+            span.done(reply, response_model=getattr(reply, "served_by", None))
             return reply
 
     return call
@@ -131,7 +127,8 @@ def make_judge(
 
     A timeout is not retried: a model that hung once will likely hang again,
     and a retry would double the wait. With `tracer`, each call is a
-    generation span (`traced_chat`).
+    plain span with the prompt and the reply (`traced_chat`); the gateway's
+    record of it is the priced one.
     """
     base = chat or (gateway or Gateway.from_env()).complete
     return _ModelJudge(model, traced_chat(base, tracer) if tracer is not None else base, retries)
