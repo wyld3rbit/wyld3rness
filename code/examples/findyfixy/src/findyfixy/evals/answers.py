@@ -65,6 +65,7 @@ from findyfixy.evals.adapter import FindyFixy, Invokable, diagnosis_reading
 from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden, to_case
 from findyfixy.events import Emit, no_emit
 from findyfixy.observability.adapter import RunTracer
+from findyfixy.observability.prices import read_prices
 from findyfixy.observability.tracing import open_tracing
 from findyfixy.paths import EVALS, REPORTS, ROOT, WORKSPACE
 from findyfixy.settings import MissingEnvironment, load_env, read_models
@@ -104,6 +105,7 @@ ATTEST_EXTRA: tuple[str, ...] = (
     "examples/findyfixy/evals/baseline.json",  # what the gate compared against
     "uv.lock",  # library versions change answers (tokenizers, rerankers, clients)
     "examples/findyfixy/docker-compose.yml",  # pins the Postgres and pgvector image the retrieval runs on
+    "examples/findyfixy/config/prices.toml",  # prices each case's calls in the report
 )
 PROG = "findyfixy-eval"
 NO_RECALL_HELP = "negative control: run without the recall step. Never saved as a baseline."
@@ -248,6 +250,7 @@ def open_live_session(
             scores=scores,
             reuse_identity=reuse_identity(),
             metrics=(),  # cause and fix are a closed set, graded by exact match: no judge (ADR 11-29, step 2)
+            prices=read_prices(),  # each case's calls priced in the report
         )
     finally:
         try:

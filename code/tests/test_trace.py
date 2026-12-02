@@ -25,7 +25,6 @@ from opentelemetry.trace import StatusCode
 import pytest
 
 from wyld3rness.trace.spans import (
-    GEN_AI_INPUT_TOKENS,
     GEN_AI_REQUEST_MODEL,
     LF_INPUT,
     LF_OUTPUT,
@@ -36,6 +35,8 @@ from wyld3rness.trace.spans import (
     as_text,
 )
 from wyld3rness.trace.tracing import TraceConfig, Tracing
+
+COUNT = "test.count"  # any attribute an adapter sets; the tree treats them all alike
 
 CONFIG = TraceConfig(host="http://127.0.0.1:1", public_key="pk-lf-test", secret_key="sk-lf-SECRET", service_name="t")
 
@@ -67,8 +68,8 @@ def test_parents_come_from_the_innermost_open_span(traced) -> None:
     tracing, exporter = traced
     tree = SpanTree(tracing.tracer(), "run", input="the alert")
     tree.open("node", "node investigate")
-    tree.open("model", "model m", kind="generation", attributes={GEN_AI_REQUEST_MODEL: "m"})
-    tree.close("model", attributes={GEN_AI_INPUT_TOKENS: 12}, output="reply")
+    tree.open("model", "model m", kind="span", attributes={GEN_AI_REQUEST_MODEL: "m"})
+    tree.close("model", attributes={COUNT: 12}, output="reply")
     tree.open("tool", "tool deploys", kind="tool")
     tree.close("tool", output="3 deploys")
     tree.close("node")
@@ -81,8 +82,8 @@ def test_parents_come_from_the_innermost_open_span(traced) -> None:
     assert len({s.context.trace_id for s in spans.values()}) == 1
     assert format(spans["run"].context.trace_id, "032x") == tree.trace_id
     model = spans["model m"].attributes
-    assert model[LF_TYPE] == "generation" and model[GEN_AI_REQUEST_MODEL] == "m"
-    assert model[GEN_AI_INPUT_TOKENS] == 12 and model[LF_OUTPUT] == "reply"
+    assert model[LF_TYPE] == "span" and model[GEN_AI_REQUEST_MODEL] == "m"
+    assert model[COUNT] == 12 and model[LF_OUTPUT] == "reply"
     assert spans["run"].attributes[LF_TRACE_NAME] == "run"
     assert spans["run"].attributes[LF_INPUT] == "the alert"
     assert spans["run"].attributes[LF_OUTPUT] == '{"severity": "sev2"}'
@@ -93,7 +94,7 @@ def test_closing_a_span_ends_what_was_opened_inside_it(traced) -> None:
     tracing, exporter = traced
     tree = SpanTree(tracing.tracer(), "run")
     tree.open("node", "node small")
-    tree.open("model", "model m", kind="generation")
+    tree.open("model", "model m", kind="span")
     tree.close("node")
     tree.open("node", "node large")  # a sibling, not a child of the closed model span
     tree.finish()
@@ -118,7 +119,7 @@ def test_a_failed_run_marks_the_open_spans_and_the_root(traced) -> None:
     tracing, exporter = traced
     tree = SpanTree(tracing.tracer(), "run")
     tree.open("node", "node large")
-    tree.open("model", "model m", kind="generation")
+    tree.open("model", "model m", kind="span")
     tree.finish(error="ConnectError: Ollama is down")
     spans = finished(tracing, exporter)
     for name in ("run", "node large", "model m"):
@@ -128,13 +129,13 @@ def test_a_failed_run_marks_the_open_spans_and_the_root(traced) -> None:
 
 
 def test_unknown_values_are_left_out_never_sent_as_zero(traced) -> None:
-    """A model that reports no tokens has no token attribute: unknown is not 0."""
+    """A value an adapter does not know is left off the span: unknown is not 0."""
     tracing, exporter = traced
     tree = SpanTree(tracing.tracer(), "run")
-    tree.open("model", "model m", kind="generation")
-    tree.close("model", attributes={GEN_AI_INPUT_TOKENS: None})
+    tree.open("model", "model m", kind="span")
+    tree.close("model", attributes={COUNT: None})
     tree.finish()
-    assert GEN_AI_INPUT_TOKENS not in finished(tracing, exporter)["model m"].attributes
+    assert COUNT not in finished(tracing, exporter)["model m"].attributes
 
 
 def test_long_values_are_cut_and_marked() -> None:
@@ -249,24 +250,38 @@ def test_a_current_span_closed_from_another_context_ends_quietly(traced, caplog)
     assert finished(tracing, exporter)["node large"].status.status_code is StatusCode.ERROR
 
 
-def test_a_generation_records_the_call_and_marks_a_failure(traced) -> None:
-    """The helper for model calls outside an event stream: model, prompt, reply, tokens; errors re-raised."""
-    from wyld3rness.trace.spans import generation
+def test_a_model_call_span_records_the_call_unpriced_and_marks_a_failure(traced) -> None:
+    """Model, prompt and reply, but no usage and not a generation: the gateway's record is the priced one."""
+    from wyld3rness.trace.spans import model_call
 
     tracing, exporter = traced
-    with generation(tracing.tracer(), "judge-m", "is it supported?") as gen:
-        gen.done('{"supported": true}', input_tokens=40, output_tokens=6, response_model="judge-m")
-    with pytest.raises(TimeoutError), generation(tracing.tracer(), "judge-m", "again?", name="judge retry"):
+    with model_call(tracing.tracer(), "judge-m", "is it supported?") as call:
+        call.done('{"supported": true}', response_model="judge-m")
+    with pytest.raises(TimeoutError), model_call(tracing.tracer(), "judge-m", "again?", name="judge retry"):
         raise TimeoutError("stalled")
     spans = finished(tracing, exporter)
     ok = spans["model judge-m"].attributes
-    assert ok[LF_TYPE] == "generation" and ok[GEN_AI_REQUEST_MODEL] == "judge-m"
-    assert ok[GEN_AI_INPUT_TOKENS] == 40 and ok[LF_OUTPUT] == '{"supported": true}'
+    assert ok[LF_TYPE] == "span" and ok[GEN_AI_REQUEST_MODEL] == "judge-m" and ok[LF_OUTPUT] == '{"supported": true}'
+    assert not any(key.startswith("gen_ai.usage.") for key in ok)
     assert spans["judge retry"].status.status_code is StatusCode.ERROR
 
 
-def test_each_judge_call_is_a_generation_under_the_current_metric(traced) -> None:
-    """A retried judge question is two generations inside its metric span, with the reported tokens."""
+def test_a_model_call_span_is_current_so_the_gateways_record_joins_it(traced) -> None:
+    """The traceparent the model port sends inside the block names this span as the parent."""
+    from opentelemetry import propagate
+
+    from wyld3rness.trace.spans import model_call
+
+    tracing, exporter = traced
+    headers: dict[str, str] = {}
+    with model_call(tracing.tracer(), "m", "prompt"):
+        propagate.inject(headers)
+    span = finished(tracing, exporter)["model m"]
+    assert headers["traceparent"][:-2] == f"00-{span.context.trace_id:032x}-{span.context.span_id:016x}-"
+
+
+def test_each_judge_call_is_a_span_under_the_current_metric(traced) -> None:
+    """A retried judge question is two unpriced spans inside its metric span."""
     from pydantic import BaseModel
 
     from wyld3rness.eval.judge import make_judge
@@ -289,4 +304,4 @@ def test_each_judge_call_is_a_generation_under_the_current_metric(traced) -> Non
     calls = [s for s in spans if s.name == "judge judge-m"]
     by = {s.context.span_id: s.name for s in spans}
     assert len(calls) == 2 and all(by[c.parent.span_id] == "faithfulness" for c in calls)
-    assert sorted(c.attributes[GEN_AI_INPUT_TOKENS] for c in calls) == [30, 50]
+    assert all(c.attributes[LF_TYPE] == "span" for c in calls)

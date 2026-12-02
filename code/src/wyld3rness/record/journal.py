@@ -203,6 +203,7 @@ class Journal:
         limit_usd: float,
         input_tokens: int | None = None,
         output_tokens: int | None = None,
+        cached_input_tokens: int | None = None,
     ) -> None:
         """Record one settled model call. Allowed at any point between open and close, inside a step or not."""
         self._append(
@@ -213,6 +214,7 @@ class Journal:
             limit_usd=limit_usd,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cached_input_tokens=cached_input_tokens,
         )
 
     def close(self, outcome: str) -> State:

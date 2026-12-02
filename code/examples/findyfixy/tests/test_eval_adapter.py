@@ -56,6 +56,8 @@ RECORD_KEYS = {
     "metrics",
     "run_error",
     "labels",
+    "model_calls",
+    "cost_usd",
 }
 AGGREGATE_KEYS = {"n", "n_run_errors", "scores", "twin_recall_rate", "median_latency_s"}
 

@@ -30,13 +30,18 @@ Failure modes
 
 Attribute names
     Model calls use the OpenTelemetry GenAI semantic conventions
-    (`gen_ai.request.model`, `gen_ai.usage.input_tokens`, ...), so any OTLP
+    (`gen_ai.request.model`, `gen_ai.response.model`, ...), so any OTLP
     backend reads them. Those conventions are still marked experimental and
     names have moved between releases (`gen_ai.system` became
     `gen_ai.provider.name`), so they are defined once, here. The `langfuse.*`
     names are the backend's own: the observation type that makes Langfuse
-    render a span as a generation or a tool, and the input and output it
+    render a span as a tool or a retriever, and the input and output it
     shows. Another backend ignores them.
+
+    A model call's token usage is never set here. The model gateway records
+    it on its own span of the call, which joins this trace (wyld3rness.model,
+    One trace per call) and is the one record the backend prices, so a call
+    is priced once. No span here is a generation, for the same reason.
 
 What changes at scale
     Prompts and replies are user data. Here the data is synthetic; with real
@@ -59,8 +64,6 @@ if TYPE_CHECKING:
 GEN_AI_OPERATION = "gen_ai.operation.name"
 GEN_AI_REQUEST_MODEL = "gen_ai.request.model"
 GEN_AI_RESPONSE_MODEL = "gen_ai.response.model"
-GEN_AI_INPUT_TOKENS = "gen_ai.usage.input_tokens"
-GEN_AI_OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
 GEN_AI_TOOL_NAME = "gen_ai.tool.name"
 
 # Langfuse's own attributes, read from OTLP spans.
@@ -73,10 +76,10 @@ LF_TRACE_NAME = "langfuse.trace.name"
 LF_TRACE_INPUT = "langfuse.trace.input"
 LF_TRACE_OUTPUT = "langfuse.trace.output"
 
-# What a span stands for, in Langfuse's vocabulary. "generation" is a model
-# call (shown with its model, tokens and latency), "tool" a tool call,
-# "retriever" a lookup, "span" anything else.
-SpanKind = Literal["span", "generation", "tool", "retriever"]
+# What a span stands for, in Langfuse's vocabulary: "tool" a tool call, "retriever" a lookup, "span"
+# anything else, model calls included. Not "generation": Langfuse prices a generation, and the
+# gateway's record is a call's one priced record.
+SpanKind = Literal["span", "tool", "retriever"]
 
 MAX_VALUE_CHARS = 20_000
 Attributes = Mapping[str, str | int | float | bool | None]
@@ -318,53 +321,41 @@ class SpanTree:
         span.end()
 
 
-class Generation:
-    """One model call in progress, made by `generation`. Call `done` with what came back."""
+class ModelCall:
+    """One model call in progress, made by `model_call`. Call `done` with what came back."""
 
     def __init__(self, span: Span) -> None:
         """Hold the span."""
         self._span = span
 
-    def done(
-        self,
-        output: Any,
-        *,
-        input_tokens: int | None = None,
-        output_tokens: int | None = None,
-        response_model: str | None = None,
-    ) -> None:
-        """Record the reply and what the server reported about it."""
-        self._span.set_attributes(
-            _clean(
-                {
-                    LF_OUTPUT: as_text(output),
-                    GEN_AI_INPUT_TOKENS: input_tokens,
-                    GEN_AI_OUTPUT_TOKENS: output_tokens,
-                    GEN_AI_RESPONSE_MODEL: response_model,
-                }
-            )
-        )
+    def done(self, output: Any, *, response_model: str | None = None) -> None:
+        """Record the reply and the model the server says answered; its usage is the gateway's record."""
+        self._span.set_attributes(_clean({LF_OUTPUT: as_text(output), GEN_AI_RESPONSE_MODEL: response_model}))
 
 
 @contextmanager
-def generation(tracer: Tracer, model: str, prompt: Any, *, name: str | None = None) -> Iterator[Generation]:
-    """A generation span for one model call, a child of the current span. Ends when the block ends.
+def model_call(tracer: Tracer, model: str, prompt: Any, *, name: str | None = None) -> Iterator[ModelCall]:
+    """A span for one model call, current while the block runs, so the gateway's priced record nests in it.
 
     For code that calls a model outside an app's event stream, such as the
-    harness's judge. An exception in the block marks the span as failed and
-    is re-raised.
+    harness's judge. It holds the prompt and the reply, not the usage: it is
+    a plain span, never a priced generation. An exception in the block marks
+    the span as failed and is re-raised.
     """
     span = tracer.start_span(
         name or f"model {model}",
         attributes={
-            LF_TYPE: "generation",
+            LF_TYPE: "span",
             GEN_AI_OPERATION: "chat",
             GEN_AI_REQUEST_MODEL: model,
             LF_INPUT: as_text(prompt),
         },
     )
+    from opentelemetry.trace import use_span
+
     try:
-        yield Generation(span)
+        with use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
+            yield ModelCall(span)
     except BaseException as err:
         mark_failed(span, f"{type(err).__name__}: {err}")
         raise

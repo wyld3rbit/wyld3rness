@@ -264,8 +264,10 @@ With the model port naming the current trace in each call, the app's and the jud
 - After the merge, when the gateway has reloaded its configuration: one on-call storm, `make oncall STORMS=1`, with the model as the decider and the gateway's `oncall` key, and `make eval` once more with the `eval` key. Both check the caller as well.
 
 ### Measures and what passes
-- **Priced once:** the backend holds exactly one priced record (a generation with a cost) per model call the report or the event log counts, and each sits in the same trace as the app's span of that case or incident step. Expected: 40 for the evaluation.
-- **Caller named:** each of those records carries its caller (`eval`, `oncall`). If none does, the gateway's attribute is not read, and the fallback in ADR 12-01 part 4 is built.
-- **Same total:** the backend's total for the evaluation's records equals the report's `spend.cost_usd`, and for the storm the sum of its `charged` events, within $0.000000001 (float rounding). Any larger gap is reported with the records that differ.
+Amended after the code review and before any run: the on-call loop opens no trace, so its calls carry no `traceparent`; the caller is an agent attribute, because the trace's user is already the person running the command; and the storm's total is the unrounded sum of its events.
+
+- **Priced once:** the backend holds exactly one priced record (a generation with a cost) per model call the report or the event log counts. For the evaluation, each sits in the same trace as the app's span of its case. Expected: 40 for the evaluation. The storm's records stand as traces of their own.
+- **Caller named:** each of those records carries its caller (`eval`, `oncall`) as `gen_ai.agent.name`. If none does, the gateway's attribute is not read, and the fallback in ADR 12-01 part 4 is built.
+- **Same total:** the backend's total for the evaluation's records equals the report's `spend.cost_usd`, and for the storm the sum of its `charged` events' `cost_usd`, within $0.000000001 (float rounding). A failed call is counted differently in each, so a run with one is reported with the difference it explains. Any larger gap is reported with the records that differ.
 - **Expected cost:** with the token counts of the 2026-12-02 run (59,789 input, of which 17,020 cache reads, and 2,231 output), $0.003116 at the reference prices; other counts are reported as measured, not forced.
 - **No answer changed:** the gate passes, with cause right 14 of 40 (35%) and fix right 15 of 40 (38%) as before.

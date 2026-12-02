@@ -8,7 +8,8 @@
 
 What it does
     `Gateway.complete` sends one chat request and returns a `Reply`: the text,
-    the model the server says answered, and the token counts it reported. With
+    the model the server says answered, and the token counts it reported,
+    with the prompt tokens read from the provider's prompt cache apart. With
     a JSON schema the request asks for structured output (`response_format`),
     which the gateway passes on: Ollama turns it into constrained decoding, a
     hosted provider into its own structured-output mode.
@@ -18,7 +19,23 @@ Why the harness owns the call
     every other client. With one door, the gateway enforces them for every
     caller, and an architecture test fails if any other module builds a model
     client (tests/test_harness_rules.py). The harness holds no provider key and
-    no provider client: plain HTTP from the standard library, nothing to install.
+    no provider client: plain HTTP from the standard library, plus
+    OpenTelemetry's API, a harness dependency, for the trace header.
+
+One trace per call
+    A request made inside a trace carries it in a W3C `traceparent` header, so
+    the gateway's record of the call joins the trace of the code that made it.
+    That record is the one the trace backend prices; the caller's own span of
+    the call carries no usage, so a call is never priced twice. With no span
+    current (tracing off, or a caller that opens no trace) no header is sent,
+    and the gateway's record is a trace of its own: still priced once.
+
+What each call used
+    Inside `recorded_usage()`, every call made on that thread (and in any
+    context copied from it) appends a `CallUsage`: the model asked for and
+    the tokens the reply reported. The evaluation runner wraps each case in
+    it, so an app's calls through this port are counted with no code of its
+    own; a call that does not go through this port is not counted.
 
 Where the key comes from
     `Gateway.from_env(key_file)` takes the URL from `MODEL_GATEWAY_URL` and the
@@ -41,6 +58,9 @@ What changes at scale
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import json
 import os
@@ -48,6 +68,8 @@ from pathlib import Path
 from typing import Any
 import urllib.error
 import urllib.request
+
+from opentelemetry import propagate
 
 DEFAULT_URL = "http://127.0.0.1:4000"  # the gateway as `make up` publishes it, on loopback only
 DEFAULT_TIMEOUT_S = 120.0  # covers a cold load of a 7B-8B local model
@@ -66,8 +88,9 @@ class Reply(str):
     """
 
     served_by: str | None
-    input_tokens: int | None
+    input_tokens: int | None  # every prompt token, cache reads included
     output_tokens: int | None
+    cached_input_tokens: int | None  # the prompt tokens read from the provider's prompt cache
 
     def __new__(
         cls,
@@ -75,10 +98,43 @@ class Reply(str):
         served_by: str | None = None,
         input_tokens: int | None = None,
         output_tokens: int | None = None,
+        cached_input_tokens: int | None = None,
     ) -> Reply:
         obj = super().__new__(cls, text)
         obj.served_by, obj.input_tokens, obj.output_tokens = served_by, input_tokens, output_tokens
+        obj.cached_input_tokens = cached_input_tokens
         return obj
+
+
+@dataclass(frozen=True)
+class CallUsage:
+    """What one call through the port used: the model asked for and the tokens its reply reported.
+
+    None means not reported, never zero. `input_tokens` counts every prompt
+    token; `cached_input_tokens` is the part read from the prompt cache.
+    """
+
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    cached_input_tokens: int | None
+
+
+# The calls of the block `recorded_usage` is running, or None outside one. A context variable, so
+# two cases answered on two threads never share a list; a context copied into a worker (as a graph
+# library does for its nodes) keeps the same list, so its calls are still counted.
+_RECORDING: ContextVar[list[CallUsage] | None] = ContextVar("wyld3rness_usage", default=None)
+
+
+@contextmanager
+def recorded_usage() -> Iterator[list[CallUsage]]:
+    """Collect the usage of every call made through the port inside the block, in call order."""
+    calls: list[CallUsage] = []
+    token = _RECORDING.set(calls)
+    try:
+        yield calls
+    finally:
+        _RECORDING.reset(token)
 
 
 @dataclass(frozen=True)
@@ -132,10 +188,21 @@ class Gateway:
         except (KeyError, IndexError, TypeError):
             raise ModelError(f"{model}: the gateway's answer has no message") from None
         usage = answer.get("usage") or {}
-        return Reply(text, answer.get("model"), usage.get("prompt_tokens"), usage.get("completion_tokens"))
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        counted = usage.get("prompt_tokens")
+        if cached is not None and not (isinstance(counted, int) and 0 <= cached <= counted):
+            # A server that counts cache reads outside the prompt total, or not at all, cannot be split
+            # safely: drop the cached count, so every input token is priced in full, an upper bound.
+            cached = None
+        reply = Reply(text, answer.get("model"), usage.get("prompt_tokens"), usage.get("completion_tokens"), cached)
+        recording = _RECORDING.get()
+        if recording is not None:
+            recording.append(CallUsage(model, reply.input_tokens, reply.output_tokens, reply.cached_input_tokens))
+        return reply
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {self._key()}", "Content-Type": "application/json"}
+        propagate.inject(headers)  # the current trace, if any, as traceparent (see One trace per call)
         req = urllib.request.Request(f"{self.url.rstrip('/')}{path}", json.dumps(body).encode(), headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as r:

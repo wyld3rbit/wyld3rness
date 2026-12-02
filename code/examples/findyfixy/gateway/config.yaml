@@ -27,11 +27,17 @@
 frontendPolicies:
   tracing:
     # Every call becomes an OpenTelemetry span in the local Langfuse, which prices it from the same
-    # price table the budget uses (registered by make up).
+    # price table the budget uses (registered by make up), a price per usage type. A caller that sends
+    # a traceparent gets this span in its own trace; this span is the call's one priced record.
     host: host.docker.internal:3000
     protocol: http
     path: /api/public/otel/v1/traces
     randomSampling: true
+    # The caller, from its key's metadata (oncall, eval or tools), under OpenTelemetry's name for an
+    # agent, so spend splits by agent. Not the trace's user: that is the person running the command,
+    # which the harness sets. Set only on the request span, the one Langfuse prices.
+    attributes:
+      gen_ai.agent.name: 'apiKey.user'
     policies:
       requestHeaderModifier:
         set:

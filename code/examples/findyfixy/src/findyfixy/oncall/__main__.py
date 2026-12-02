@@ -35,10 +35,10 @@ from typing import Any
 
 from findyfixy.diagnose import DEFAULT_EDGE, DEFAULT_LOG, RULE
 from findyfixy.gather import live_sources, signals_of
+from findyfixy.observability.prices import read_prices
 from findyfixy.oncall.decide import RunbookDecider, model_decider
 from findyfixy.oncall.env import CustomerScraper, SimprodEnv
 from findyfixy.oncall.rules import rules
-from findyfixy.paths import PRICES
 from findyfixy.triage.diagnosis import CAUSES
 from wyld3rness.gather import gather
 from wyld3rness.loop.actuator import ActuatorEnv, ActuatorSigns
@@ -47,7 +47,6 @@ from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import DEADLINE_S, DECIDED_BY, Decider, Fallthrough, LoopConfig, Outcome, run_incident
 from wyld3rness.record import Journal, SQLiteStore
 from wyld3rness.record import spend as incident_spend
-from wyld3rness.trace.prices import parse_prices
 
 BUDGET_USD = 0.005  # per incident, at the reference prices (ADR 11-29): about twice 12 worst-case small-model calls
 
@@ -164,7 +163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     decider: Decider = rulebook
     budget: Budget | None = None
     if args.decider in ("model", "chain"):
-        budget = Budget(args.budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
+        budget = Budget(args.budget_usd, read_prices())
         model = model_decider(budget, simprod.customers_rate)
         decider = model if args.decider == "model" else Fallthrough(rulebook, model, "runbook", "model")
     signer = ActuatorSigns()  # holds no key: the actuator signs
@@ -177,7 +176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if budget is not None:
                 limit = budget.limit_usd
                 budget.on_charge = lambda c: journal.charge(
-                    c.model, c.reserved_usd, c.cost_usd, limit, c.input_tokens, c.output_tokens
+                    c.model, c.reserved_usd, c.cost_usd, limit, c.input_tokens, c.output_tokens, c.cached_input_tokens
                 )
             policy = Policy(rules(args.edge, alert_unix=start_unix))
             out = run_incident(env, decider, config, policy, signer, journal, alert)

@@ -17,16 +17,28 @@ What a staff+ reader should notice
 
 from __future__ import annotations
 
+from dataclasses import replace
 import re
+from typing import Any
 
 import pytest
 
-from wyld3rness.trace.prices import ModelPrice, PriceConflict, PriceTableError, parse_prices, plan_sync, sync
+from wyld3rness.trace.prices import (
+    LangfuseModels,
+    ModelPrice,
+    PriceConflict,
+    PriceTableError,
+    call_cost,
+    parse_prices,
+    plan_sync,
+    sync,
+)
 
 ONE = """
 [[model]]
 name = "qwen3:4b"
 input_per_token = 0.00000005
+cache_read_per_token = 0.000000005
 output_per_token = 0.0000004
 reference = "gpt-5-nano"
 byte_level = true
@@ -35,13 +47,15 @@ byte_level = true
 
 def test_a_valid_table_parses() -> None:
     """Every field lands where it belongs."""
-    assert parse_prices(ONE) == [ModelPrice("qwen3:4b", 5e-8, 4e-7, "gpt-5-nano", True)]
+    assert parse_prices(ONE) == [ModelPrice("qwen3:4b", 5e-8, 4e-7, "gpt-5-nano", True, cache_read_per_token=5e-9)]
 
 
 @pytest.mark.parametrize(
     "change, message",
     [
         (("input_per_token = 0.00000005\n", ""), "missing"),
+        (("cache_read_per_token = 0.000000005\n", ""), "missing"),
+        (("0.000000005", "-1"), ">= 0"),
         (('reference = "gpt-5-nano"\n', 'reference = "gpt-5-nano"\nprice = 1\n'), "unknown"),
         (("0.00000005", "-1"), ">= 0"),
         (("0.00000005", "true"), ">= 0"),
@@ -74,7 +88,7 @@ def test_a_model_listed_twice_and_an_empty_table_are_rejected() -> None:
 
 def test_the_match_pattern_is_exact() -> None:
     """Anchored and escaped: the 4B price never matches the 4B-instruct model or a lookalike."""
-    pattern = ModelPrice("qwen2.5:7b", 0, 0, "x").match_pattern
+    pattern = ModelPrice("qwen2.5:7b", 0, 0, "x", cache_read_per_token=0).match_pattern
     assert re.fullmatch(pattern[4:], "qwen2.5:7b")  # strip (?i) for Python; Postgres reads it
     assert not re.fullmatch(pattern[4:], "qwen2x5:7b")
     assert not re.fullmatch(pattern[4:], "qwen2.5:7b-instruct")
@@ -87,14 +101,13 @@ def own(price: ModelPrice, id_: str, **changes: object) -> dict[str, object]:
         "modelName": price.name,
         "matchPattern": price.match_pattern,
         "unit": "TOKENS",
-        "inputPrice": price.input_per_token,
-        "outputPrice": price.output_per_token,
+        "prices": {usage: {"price": value} for usage, value in price.usage_prices.items()},
         "isLangfuseManaged": False,
         **changes,
     }
 
 
-PRICE = ModelPrice("qwen3:4b", 5e-8, 4e-7, "gpt-5-nano")
+PRICE = ModelPrice("qwen3:4b", 5e-8, 4e-7, "gpt-5-nano", cache_read_per_token=5e-9)
 
 
 def test_a_matching_definition_is_left_alone() -> None:
@@ -107,7 +120,10 @@ def test_a_matching_definition_is_left_alone() -> None:
     "definitions, deleted",
     [
         ([], []),
-        ([own(PRICE, "a", inputPrice=1e-6)], ["a"]),
+        ([own(replace(PRICE, input_per_token=1e-6), "a")], ["a"]),
+        ([own(replace(PRICE, cache_read_per_token=5e-8), "a")], ["a"]),
+        # A definition from before cache reads were priced: input and output only.
+        ([own(PRICE, "a", prices={"input": {"price": 5e-8}, "output": {"price": 4e-7}})], ["a"]),
         ([own(PRICE, "a", matchPattern="qwen3")], ["a"]),
         ([own(PRICE, "a"), own(PRICE, "b")], ["a", "b"]),
     ],
@@ -120,8 +136,8 @@ def test_a_missing_changed_or_duplicated_definition_is_replaced(definitions, del
 
 def test_built_in_and_unlisted_definitions_are_never_touched() -> None:
     """The backend's hosted-model prices and a hand-added definition for another model stay."""
-    managed = own(PRICE, "m", isLangfuseManaged=True, inputPrice=9.0)
-    other = own(ModelPrice("other", 1, 1, "x"), "o")
+    managed = own(replace(PRICE, input_per_token=9.0), "m", isLangfuseManaged=True)
+    other = own(ModelPrice("other", 1, 1, "x", cache_read_per_token=1), "o")
     plan = plan_sync([PRICE], [managed, other])
     assert plan.delete == [] and plan.create == [PRICE] and plan.conflicts == []
 
@@ -155,7 +171,44 @@ class FakeModels:
 
 def test_sync_creates_before_it_deletes_model_by_model() -> None:
     """A failure part-way leaves every model priced: old or new, never none."""
-    other = ModelPrice("qwen3:8b", 2.5e-7, 2e-6, "gpt-5-mini")
-    api = FakeModels([own(PRICE, "a", outputPrice=1.0), own(other, "b", inputPrice=1.0)])
+    other = ModelPrice("qwen3:8b", 2.5e-7, 2e-6, "gpt-5-mini", cache_read_per_token=2.5e-8)
+    api = FakeModels([own(replace(PRICE, output_per_token=1.0), "a"), own(replace(other, input_per_token=1.0), "b")])
     sync([PRICE, other], api)
     assert api.calls == ["create qwen3:4b", "delete a", "create qwen3:8b", "delete b"]
+
+
+def test_a_call_is_priced_uncached_input_cache_reads_and_output_each_at_its_own_price() -> None:
+    """1,449 prompt tokens of which 442 cached, 44 out: the numbers of one recorded evaluation call."""
+    assert call_cost(PRICE, 1449, 44, 442) == pytest.approx(1007 * 5e-8 + 442 * 5e-9 + 44 * 4e-7, abs=0)
+
+
+def test_unreported_cache_reads_are_priced_as_uncached_input_never_as_free() -> None:
+    assert call_cost(PRICE, 1449, 44, None) == call_cost(PRICE, 1449, 44, 0) == 1449 * 5e-8 + 44 * 4e-7
+
+
+def test_more_cache_reads_than_input_tokens_is_refused() -> None:
+    with pytest.raises(ValueError, match="between 0"):
+        call_cost(PRICE, 10, 1, 11)
+
+
+def test_a_definition_is_created_with_a_price_for_each_usage_type_the_gateway_reports() -> None:
+    """The legacy input and output prices cannot price cache reads, so one default tier carries all three."""
+    sent: list[tuple[str, str, Any]] = []
+
+    class Config:
+        def request(self, method: str, path: str, body: Any, *, timeout_s: float) -> Any:
+            sent.append((method, path, body))
+            return {}
+
+    LangfuseModels(Config()).create(PRICE)  # type: ignore[arg-type]
+    ((_, _, body),) = sent
+    assert body["pricingTiers"] == [
+        {
+            "name": "Standard",
+            "isDefault": True,
+            "priority": 0,
+            "conditions": [],
+            "prices": {"input": 5e-8, "input_cached_tokens": 5e-9, "output": 4e-7},
+        }
+    ]
+    assert "inputPrice" not in body and "outputPrice" not in body
