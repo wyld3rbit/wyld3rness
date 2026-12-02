@@ -37,10 +37,12 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from findyfixy.evals.golden import GoldenCase
-from findyfixy.triage.diagnosis import Diagnosis, fix_label
+from findyfixy.triage.diagnosis import CAUSES, Diagnosis, fix_label
 from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
+from findyfixy.triage.search import Searched, case_with_map, probabilities, search
 from wyld3rness.eval.case import Case
+from wyld3rness.eval.stats import brier, reliability
 from wyld3rness.eval.sut import Answer
 
 if TYPE_CHECKING:
@@ -65,6 +67,28 @@ class Invokable(Protocol):
         state class, which this pure module does not import.
         """
         ...
+
+
+class SearchGraph:
+    """A graph that answers a ranking, then the cause search on the case's own signals: an `Invokable`.
+
+    The case gets the service map and each service's health after it, the
+    graph ranks causes, and the search checks each against the same signals
+    the case was rendered from. The record in `triage` becomes the `Searched`
+    answer; the model's ranking stays in it with every check. Replay has no
+    service logs, so no read happens here: `read` only names the services a
+    live incident would read.
+    """
+
+    def __init__(self, graph: Invokable, signals: Mapping[str, Any]) -> None:
+        self._graph, self._signals = graph, signals
+
+    def invoke(self, state: Any, /) -> Mapping[str, Any]:
+        """Rank on the case with its map, then check; the graph's other state passes through."""
+        question = case_with_map(state["question"], self._signals)
+        out = dict(self._graph.invoke({**state, "question": question}))
+        out["triage"] = search(out["triage"], self._signals)
+        return out
 
 
 # ---- Golden rows into harness cases -----------------------------------------
@@ -136,6 +160,38 @@ def diagnosis_reading(diagnosis: Diagnosis) -> tuple[str, str | None, dict[str, 
     return f"Cause {diagnosis.cause}. Fix {fix}.", fix, {"cause": diagnosis.cause, "fix": fix}
 
 
+def search_reading(searched: Searched) -> tuple[str, str | None, dict[str, str]]:
+    """What the harness reads from a checked ranking: the top cause after the checks and its fix."""
+    fix = fix_label(searched.fix)
+    return f"Cause {searched.cause}. Fix {fix}.", fix, {"cause": searched.cause, "fix": fix}
+
+
+def search_meta(searched: Searched) -> dict[str, Any]:
+    """The whole ranking for the report: each cause's probabilities and checks, the root candidates, the read."""
+    return {"search": {"ranking": searched.ranking, "roots": searched.roots, "read": searched.read}}
+
+
+def calibration(records: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """Brier score and reliability of the rankings in `records`, before and after the checks. None with no ranking.
+
+    Scored over the cases that ran and carry a ranking; `expected_cause` is the truth.
+    """
+    ranked = [r for r in records if r.get("run_error") is None and r.get("search") and r.get("expected_cause")]
+    if not ranked:
+        return None
+    labels = list(CAUSES)
+    out: dict[str, Any] = {"n": len(ranked)}
+    for key, name in (("p_model", "model"), ("p", "checked")):
+        scores, points = [], []
+        for r in ranked:
+            probs = probabilities(r["search"]["ranking"], key)
+            scores.append(brier(probs, r["expected_cause"], labels))
+            top = max(probs, key=lambda c: probs[c])
+            points.append((probs[top], top == r["expected_cause"]))
+        out[name] = {"brier": round(sum(scores) / len(scores), 4), "reliability": reliability(points)}
+    return out
+
+
 def render_contexts(priors: Sequence[Prior]) -> list[str]:
     """One string per recalled incident, formatted and capped as in the prompt."""
     return [format_prior([p]) for p in priors]
@@ -157,7 +213,9 @@ def twin_recall_rate(records: Sequence[Mapping[str, Any]]) -> float | None:
 class FindyFixy:
     """The triage graph behind the `SystemUnderTest` seam.
 
-    `make_graph` compiles a graph with recall bound to one case. Compiling is
+    `make_graph(recall, case)` compiles a graph with recall bound to one case;
+    the case is passed too, so a graph that checks its answer against the
+    case's own recorded signals (the cause search) can read them. Compiling is
     cheap; the model calls are not. The negative control is the caller's
     choice of `make_graph` (one that ignores the recall it is given), so the
     adapter runs the same way in both cases.
@@ -166,7 +224,7 @@ class FindyFixy:
     def __init__(
         self,
         *,
-        make_graph: Callable[[Recall], Invokable],
+        make_graph: Callable[[Recall, Case], Invokable],
         candidates: Candidates,
         small_model: str,
         large_model: str,
@@ -174,12 +232,15 @@ class FindyFixy:
         threshold: float = THRESHOLD,
         run_tracer: RunTracer | None = None,
         reading: Callable[[Any], tuple[str, str | None, dict[str, str]]] = triage_reading,
+        meta_of: Callable[[Any], Mapping[str, Any]] = lambda _record: {},
     ) -> None:
         """Hold the wiring. Nothing runs until `answer`.
 
         `reading` turns the graph's record into the harness's answer: the
-        triage's (the default) or the diagnosis's, matching the contract the
-        graph was built with.
+        triage's (the default), the diagnosis's or the checked ranking's,
+        matching the contract the graph was built with. `meta_of` adds that
+        record's own fields to the case's record (the ranking's probabilities
+        and checks, which `summarise` scores for calibration).
 
         `run_tracer`, when tracing is on, opens a FindyFixy run trace around
         each case's graph run; it nests under the harness's case span. The
@@ -194,6 +255,7 @@ class FindyFixy:
         self._k = k
         self._threshold = threshold
         self._reading = reading
+        self._meta_of = meta_of
 
     def describe(self) -> dict[str, Any]:
         """The settings that shape an answer, for the report's provenance."""
@@ -223,7 +285,7 @@ class FindyFixy:
         twin_id = case.meta["twin_id"]
         recall = make_holdout_recall(self._candidates, case.meta["source_id"], self._k, seen)
         try:
-            state = self._make_graph(recall).invoke({"question": case.question})
+            state = self._make_graph(recall, case).invoke({"question": case.question})
             triage = state.get("triage")
             if triage is None:
                 raise ValueError("graph returned no triage")
@@ -245,9 +307,14 @@ class FindyFixy:
                 "recalled_ids": recalled,
                 "twin_recalled": twin_id is not None and twin_id in recalled,
                 "model_used": state.get("model_used"),
+                **self._meta_of(triage),
             },
         )
 
     def summarise(self, records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """FindyFixy's extra aggregate: how often the twin was recalled."""
-        return {"twin_recall_rate": twin_recall_rate(records)}
+        out: dict[str, Any] = {"twin_recall_rate": twin_recall_rate(records)}
+        scored = calibration(records)
+        if scored is not None:
+            out["calibration"] = scored
+        return out

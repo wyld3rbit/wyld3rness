@@ -185,3 +185,59 @@ def aggregate(
         "scores": scores,
         "median_latency_s": statistics.median(c["latency_s"] for c in ran) if ran else None,
     }
+
+
+# ---- Calibration of ranked probabilities --------------------------------------
+# A system that ranks a closed set of labels with probabilities (the cause
+# search, wyld3rness/loop/search.py) is scored on how far its probabilities are
+# from what happened, not only on whether its top label was right: a model that
+# says 0.9 and is right half the time misleads whoever acts on it.
+
+
+def spread(probs: Mapping[str, float], labels: Sequence[str]) -> dict[str, float]:
+    """`probs` over every label: the probability not given to any named label is shared equally by the rest. Pure.
+
+    A ranking names a few labels; the others are not impossible, so the mass
+    it left over (1 minus its sum, never below 0) is spread evenly over them.
+    A ranking that sums to more than 1 is rescaled to 1 first.
+    """
+    named = {k: max(0.0, v) for k, v in probs.items() if k in labels}
+    total = sum(named.values())
+    if total > 1:
+        named = {k: v / total for k, v in named.items()}
+        total = 1.0
+    rest = [label for label in labels if label not in named]
+    share = (1.0 - total) / len(rest) if rest else 0.0
+    return {label: named.get(label, share) for label in labels}
+
+
+def brier(probs: Mapping[str, float], truth: str, labels: Sequence[str]) -> float:
+    """The multi-class Brier score of one ranking: the sum over labels of (p - outcome)^2. Pure.
+
+    0 is a ranking that put all its probability on the truth; 2 is one that put
+    it all on one wrong label. Saying 1/n to each of n labels scores 1 - 1/n.
+    """
+    full = spread(probs, labels)
+    return sum((p - (1.0 if label == truth else 0.0)) ** 2 for label, p in full.items())
+
+
+def reliability(points: Sequence[tuple[float, bool]], bins: int = 5) -> list[dict[str, Any]]:
+    """The top label's stated probability against how often it was right, in `bins` equal-width bins. Pure.
+
+    Each point is (stated probability, was right). A bin with no point is left
+    out. A calibrated system's bins sit on the diagonal: said 0.7, right 70%.
+    """
+    out = []
+    for i in range(bins):
+        lo, hi = i / bins, (i + 1) / bins
+        inside = [(p, ok) for p, ok in points if lo <= p < hi or (i == bins - 1 and p == hi)]
+        if inside:
+            out.append(
+                {
+                    "bin": f"{lo:.1f}-{hi:.1f}",
+                    "n": len(inside),
+                    "stated": round(statistics.fmean(p for p, _ in inside), 3),
+                    "right": round(sum(ok for _, ok in inside) / len(inside), 3),
+                }
+            )
+    return out

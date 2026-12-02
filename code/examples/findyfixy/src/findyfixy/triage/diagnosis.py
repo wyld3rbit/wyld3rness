@@ -149,7 +149,8 @@ def fix_label(actions: Sequence[TargetedAction | PlainAction]) -> str:
     return ",".join(sorted(a.label() for a in actions))
 
 
-def _catalogue(entries: dict[str, str]) -> str:
+def catalogue(entries: dict[str, str]) -> str:
+    """A prompt list: one `- name: text` line per entry, in order. Pure."""
     return "\n".join(f"- {name}: {text}" for name, text in entries.items())
 
 
@@ -158,11 +159,11 @@ PROMPT = (
     "every service's metrics and the recent deploys. Reply with one JSON object: cause, fix, and "
     + CONFIDENCE_RULE
     + ".\n\ncause is exactly one of:\n"
-    + _catalogue(CAUSES)
+    + catalogue(CAUSES)
     + "\n\nfix is a list of the actions that end the incident, "
     'each {{"action": ...}} or {{"action": ..., "target": ...}}. '
     "action is one of:\n"
-    + _catalogue(ACTIONS)
+    + catalogue(ACTIONS)
     + "\nA target is given for "
     + ", ".join(f"{a} ({t})" for a, t in TARGETS.items())
     + ", and only for those. Read targets from the metrics and the deploys."

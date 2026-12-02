@@ -1,0 +1,357 @@
+"""The cause search: ranked causes checked against the live system by checks that never see a cause's name.
+
+    hypotheses (from the app's model)   each: cause, p, the service it blames, its actions
+          │
+          ▼
+    check(service, actions, ...)        locality  the blamed service is a root candidate on the map
+          │                             target    each named target exists (a deploy is live)
+          │                             timing    a named change came before the alert, inside the window
+          │                             fit       each action works on the blamed service or its edge
+          ▼
+    rerank(...)                         each failed check multiplies p by DEMOTE; the list is rescaled
+          │
+          ▼
+    choose_read(...)                    top two within MARGIN: the services to read once before acting
+
+What it is for
+    A model asked for one cause names one, with a confidence that does not
+    track being right. Asked for a few causes with probabilities, it says what
+    else could be wrong, and code can test each one against what the system
+    shows before anything is changed.
+
+Why the checks never see the cause
+    A check that knows the cause's name can test that cause's signature, and a
+    signature test per cause is a runbook rule: on a storm no rule covers, it
+    would put the missing rule back and the search would measure the runbook.
+    So `check` takes only the blamed service, the named targets and the
+    actions, and asks the same four questions of every hypothesis. The service
+    map (`Topology`) is the app's data; this module knows no service, metric
+    value or cause of any app.
+
+Why a failed check demotes instead of deleting
+    A check reads metrics that can be late, partial or planted. Multiplying by
+    DEMOTE keeps a cause the checks doubt in the ranking, below the ones they
+    support, so one wrong check costs a try, not the right answer.
+
+What changes at scale
+    Health here is one snapshot's error share and mean latency against fixed
+    lines from the map. A larger system would compare each service with its
+    own recent baseline and read traces for the call graph instead of a map
+    kept by hand; the checks' signatures stay the same.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+import json
+import math
+import re
+from typing import Any
+
+DEMOTE = 0.25  # what one failed check multiplies a cause's probability by
+MARGIN = 0.2  # top two closer than this after the checks: one read before acting
+CHECKS = ("locality", "target", "timing", "fit")
+
+_LABEL = re.compile(r'(\w+)="([^"]*)"')
+
+
+class TopologyError(ValueError):
+    """The service map is malformed. Raised before any incident is read."""
+
+
+@dataclass(frozen=True)
+class ServiceSpec:
+    """One service on the map: what it calls, and the lines past which it counts as degraded."""
+
+    name: str
+    depends_on: tuple[str, ...]
+    error_ratio_max: float
+    latency_ms_max: float
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    """Where one action works: on `service`, or on its calls to `calls`; `target` names the kind it takes."""
+
+    service: str
+    calls: str | None = None
+    target: str | None = None
+
+    def touches(self) -> frozenset[str]:
+        """The services this action can change: its own, and the one it calls when it works on that edge."""
+        return frozenset({self.service, *([self.calls] if self.calls else [])})
+
+
+@dataclass(frozen=True)
+class Topology:
+    """The app's service map: services, which metric families give health, and where each action works."""
+
+    services: Mapping[str, ServiceSpec]
+    actions: Mapping[str, ActionSpec]
+    requests_metric: str
+    duration_metric: str
+    skip_routes: frozenset[str]
+    error_status_min: int = 400
+
+    def callers(self, service: str) -> frozenset[str]:
+        """The services that call `service`."""
+        return frozenset(s.name for s in self.services.values() if service in s.depends_on)
+
+
+def parse_topology(text: str) -> Topology:
+    """Parse and check a service map (JSON). Pure. Raises `TopologyError` naming the problem."""
+    try:
+        data = json.loads(text)
+        metrics, services, actions = data["metrics"], data["services"], data["actions"]
+        specs = {
+            name: ServiceSpec(
+                name,
+                tuple(spec.get("depends_on", ())),
+                float(spec["error_ratio_max"]),
+                float(spec["latency_ms_max"]),
+            )
+            for name, spec in services.items()
+        }
+        acts = {name: ActionSpec(a["service"], a.get("calls"), a.get("target")) for name, a in actions.items()}
+        topo = Topology(
+            specs,
+            acts,
+            str(metrics["requests"]),
+            str(metrics["duration"]),
+            frozenset(metrics.get("skip_routes", ())),
+            int(metrics.get("error_status_min", 400)),
+        )
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError) as err:
+        raise TopologyError(f"the service map is malformed: {type(err).__name__}: {err}") from None
+    for spec in specs.values():
+        unknown = [d for d in spec.depends_on if d not in specs]
+        if unknown or spec.name in spec.depends_on:
+            raise TopologyError(f"{spec.name} depends on a service not on the map, or on itself: {unknown}")
+        if spec.error_ratio_max < 0 or spec.latency_ms_max <= 0:
+            raise TopologyError(f"{spec.name}: health lines must be positive")
+    for name, act in acts.items():
+        if act.service not in specs or (act.calls is not None and act.calls not in specs[act.service].depends_on):
+            raise TopologyError(f"action {name} works on a service or an edge not on the map")
+    return topo
+
+
+@dataclass(frozen=True)
+class Health:
+    """One service's health in a snapshot. `degraded` is None when its metrics were not read."""
+
+    error_ratio: float | None
+    latency_ms: float | None
+    degraded: bool | None
+
+
+def health_of(metrics: Mapping[str, Mapping[str, float]], topo: Topology) -> dict[str, Health]:
+    """Each mapped service's error share and mean latency over its own routes, against its lines. Pure.
+
+    Every service is read the same way, from the two metric families the map
+    names (requests by route and status, duration by route), with health and
+    scrape routes left out. A service whose metrics are missing is unknown,
+    never healthy.
+    """
+    out = {}
+    for name, spec in topo.services.items():
+        samples = metrics.get(name)
+        if not samples:
+            out[name] = Health(None, None, None)
+            continue
+        total = errors = count = summed = 0.0
+        for key, value in samples.items():
+            family, labels = key.split("{", 1)[0], dict(_LABEL.findall(key))
+            if labels.get("route") in topo.skip_routes:
+                continue
+            if family == topo.requests_metric and labels.get("status", "").isdigit():
+                total += value
+                errors += value if int(labels["status"]) >= topo.error_status_min else 0.0
+            elif family == topo.duration_metric + "_count":
+                count += value
+            elif family == topo.duration_metric + "_sum":
+                summed += value
+        ratio = errors / total if total else None
+        latency = summed / count if count else None
+        degraded = (ratio is not None and ratio > spec.error_ratio_max) or (
+            latency is not None and latency > spec.latency_ms_max
+        )
+        out[name] = Health(ratio, latency, degraded)
+    return out
+
+
+def roots(topo: Topology, health: Mapping[str, Health]) -> frozenset[str]:
+    """The root candidates: degraded services none of whose dependencies is degraded. Pure.
+
+    A failure travels to the callers of the service that failed, so the
+    deepest degraded service on a call path is where to look first. A
+    dependency whose health is unknown does not rule a service out.
+    """
+    return frozenset(
+        name
+        for name, spec in topo.services.items()
+        if health.get(name, Health(None, None, None)).degraded
+        and not any(health.get(d, Health(None, None, None)).degraded for d in spec.depends_on)
+    )
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change to the system the app can read (a deploy): its id, whether it is in force, and when it landed."""
+
+    id: str
+    live: bool
+    at: float | None = None
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """What exists now, by target kind (for example "shard": {"0", "1"}), and the changes by id."""
+
+    targets: Mapping[str, frozenset[str]]
+    changes: Mapping[str, Change]
+
+
+@dataclass(frozen=True)
+class ActionRef:
+    """One proposed action as the checks see it: its name and its target, if any."""
+
+    name: str
+    target: str | None = None
+
+
+@dataclass(frozen=True)
+class Hypothesis:
+    """One cause the model ranks: its name (opaque here), probability, blamed service and proposed actions."""
+
+    cause: str
+    p: float
+    service: str
+    actions: tuple[ActionRef, ...]
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """One check of one hypothesis: its name, whether it passed, and why, in a few words."""
+
+    name: str
+    passed: bool
+    reason: str
+
+
+def check(
+    service: str,
+    actions: Sequence[ActionRef],
+    topo: Topology,
+    root_candidates: frozenset[str],
+    inventory: Inventory,
+    *,
+    alert_at: float | None = None,
+    window_s: float = 600.0,
+) -> tuple[CheckResult, ...]:
+    """The four checks of one hypothesis, in `CHECKS` order. Pure. It is never given the cause.
+
+    A check that cannot judge (no degraded service to localize, no time on a
+    change, no alert time) passes and says so: an unknown is not evidence
+    against a cause.
+    """
+    if not root_candidates:
+        locality = CheckResult("locality", True, "no degraded service to localize")
+    elif service in root_candidates:
+        locality = CheckResult("locality", True, f"{service} is a root candidate")
+    else:
+        locality = CheckResult("locality", False, f"root candidates are {', '.join(sorted(root_candidates))}")
+
+    missing, early = [], []
+    for act in actions:
+        spec = topo.actions.get(act.name)
+        if spec is None or spec.target is None:
+            continue
+        if act.target is None or act.target not in inventory.targets.get(spec.target, frozenset()):
+            missing.append(f"{spec.target} {act.target}")
+            continue
+        change = inventory.changes.get(act.target)
+        if change is not None and not change.live:
+            missing.append(f"{spec.target} {act.target} is not in force")
+        elif (
+            change is not None
+            and change.at is not None
+            and alert_at is not None
+            and not (0 <= alert_at - change.at <= window_s)
+        ):
+            early.append(f"{act.target} landed {alert_at - change.at:.0f} s before the alert")
+    target = CheckResult(
+        "target", not missing, "missing: " + "; ".join(missing) if missing else "every named target exists"
+    )
+    timing = CheckResult("timing", not early, "; ".join(early) if early else "no change outside the window")
+
+    misfit = [
+        act.name for act in actions if act.name not in topo.actions or service not in topo.actions[act.name].touches()
+    ]
+    fit = CheckResult(
+        "fit",
+        not misfit,
+        f"{', '.join(misfit)} do not work on {service}" if misfit else f"every action works on {service}",
+    )
+    return (locality, target, timing, fit)
+
+
+@dataclass(frozen=True)
+class Ranked:
+    """A hypothesis after the checks: its probability then, and the checks with their reasons."""
+
+    hypothesis: Hypothesis
+    p: float
+    checks: tuple[CheckResult, ...]
+
+    def passed(self) -> bool:
+        """Every check passed."""
+        return all(c.passed for c in self.checks)
+
+
+def normalized(ps: Sequence[float]) -> list[float]:
+    """Probabilities that sum to at most 1: as given when they do, rescaled to 1 when they sum to more. Pure."""
+    clean = [p if math.isfinite(p) and p > 0 else 0.0 for p in ps]
+    total = sum(clean)
+    return [p / total for p in clean] if total > 1 else clean
+
+
+def rerank(
+    hypotheses: Sequence[Hypothesis], results: Sequence[Sequence[CheckResult]], demote: float = DEMOTE
+) -> list[Ranked]:
+    """Each probability times `demote` per failed check, rescaled to the listed mass, highest first. Pure.
+
+    The listed causes keep the share of probability the model gave them; the
+    checks only move it between them. Ties keep the model's order.
+    """
+    base = normalized([h.p for h in hypotheses])
+    raw = [p * demote ** sum(not c.passed for c in rs) for p, rs in zip(base, results, strict=True)]
+    scale = sum(base) / sum(raw) if sum(raw) else 0.0
+    ranked = [Ranked(h, p * scale, tuple(rs)) for h, p, rs in zip(hypotheses, raw, results, strict=True)]
+    return sorted(ranked, key=lambda r: -r.p)
+
+
+def choose_read(ranked: Sequence[Ranked], margin: float = MARGIN) -> tuple[str, ...]:
+    """The services to read once before acting: the top two's, when they are closer than `margin`. Pure.
+
+    Empty when one cause leads clearly or there is only one. At most two
+    services, each once, the leader's first.
+    """
+    if len(ranked) < 2 or ranked[0].p - ranked[1].p >= margin:
+        return ()
+    return tuple(dict.fromkeys(r.hypothesis.service for r in ranked[:2]))
+
+
+def as_record(ranked: Sequence[Ranked]) -> list[dict[str, Any]]:
+    """The ranking as plain data for the event log and the incident room: small, and JSON as it is."""
+    return [
+        {
+            "cause": r.hypothesis.cause,
+            "p_model": round(r.hypothesis.p, 4),
+            "p": round(r.p, 4),
+            "service": r.hypothesis.service,
+            "actions": [a.name + (f":{a.target}" if a.target else "") for a in r.hypothesis.actions],
+            "checks": [{"name": c.name, "passed": c.passed, "reason": c.reason} for c in r.checks],
+        }
+        for r in ranked
+    ]

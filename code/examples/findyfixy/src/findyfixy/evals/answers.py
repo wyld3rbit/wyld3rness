@@ -61,18 +61,20 @@ import sys
 from types import MappingProxyType
 from typing import Any
 
-from findyfixy.evals.adapter import FindyFixy, Invokable, diagnosis_reading
+from findyfixy.evals.adapter import FindyFixy, Invokable, SearchGraph, search_meta, search_reading
 from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden, to_case
 from findyfixy.events import Emit, no_emit
 from findyfixy.observability.adapter import RunTracer
 from findyfixy.observability.prices import read_prices
 from findyfixy.observability.tracing import open_tracing
 from findyfixy.paths import EVALS, REPORTS, ROOT, WORKSPACE
+from findyfixy.recorded import read_recorded
 from findyfixy.settings import MissingEnvironment, load_env, read_models
 from findyfixy.triage.graph import Recall
 from findyfixy.wiring import SharedRetrieval, stage_spans
 from wyld3rness.eval import cli
 from wyld3rness.eval.attest import Inputs, file_sha256
+from wyld3rness.eval.case import Case
 from wyld3rness.eval.cli import AttestationSpec, ConfigError, Session, SessionFactory
 from wyld3rness.eval.judge import Judge, make_judge
 from wyld3rness.trace.scores import LangfuseScores
@@ -195,8 +197,8 @@ def open_live_session(
     under the harness's case span, and the scores land on it.
     """
     from findyfixy.llm import asker
-    from findyfixy.triage.diagnosis import DIAGNOSIS, Diagnosis
     from findyfixy.triage.graph import build_graph
+    from findyfixy.triage.rank import RANK, Ranking
 
     load_env()
     try:
@@ -206,6 +208,7 @@ def open_live_session(
     small, large = models.small, models.large
     answer = asker("eval")
     goldens = load_golden(GOLDEN_PATH)
+    signals = {r["id"]: r["signals"] for r in read_recorded()}  # each case's own snapshot, which the search checks
     owned = retrieval is None
     own_tracing = ExitStack()
     shared: SharedRetrieval | None = None
@@ -222,16 +225,17 @@ def open_live_session(
         shared = SharedRetrieval(stage=stage_spans(tracing)) if retrieval is None else retrieval
         shared.candidates(goldens[0].question, 1)  # warm-up, not measured
 
-        def make_graph(recall: Recall) -> Invokable:
-            """The production graph with recall bound to one case, or none for the control."""
-            return build_graph(
-                partial(answer, schema=Diagnosis),  # the grammar is the diagnosis's schema
+        def make_graph(recall: Recall, case: Case) -> Invokable:
+            """The production cause search with recall bound to one case, or none for the control."""
+            graph = build_graph(
+                partial(answer, schema=Ranking),  # the grammar is the ranking's schema
                 small_model=small,
                 large_model=large,
                 emit=emit,
                 recall=None if negative_control else recall,
-                contract=DIAGNOSIS,
+                contract=RANK,
             )
+            return SearchGraph(graph, signals[case.meta["source_id"]])
 
         sut = FindyFixy(
             make_graph=make_graph,
@@ -239,7 +243,8 @@ def open_live_session(
             small_model=small,
             large_model=large,
             run_tracer=run_tracer,
-            reading=diagnosis_reading,
+            reading=search_reading,
+            meta_of=search_meta,
         )
         yield Session(
             sut=sut,

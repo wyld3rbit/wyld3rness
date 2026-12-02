@@ -1,0 +1,22 @@
+{
+  "metrics": {
+    "requests": "http_requests_total",
+    "duration": "http_request_duration_ms",
+    "skip_routes": ["/healthz", "/metrics"],
+    "error_status_min": 400
+  },
+  "services": {
+    "gateway": {"depends_on": ["ledger", "notifications"], "error_ratio_max": 0.02, "latency_ms_max": 50},
+    "ledger": {"depends_on": [], "error_ratio_max": 0.02, "latency_ms_max": 50},
+    "notifications": {"depends_on": [], "error_ratio_max": 0.02, "latency_ms_max": 30}
+  },
+  "actions": {
+    "backoff_on": {"service": "gateway", "calls": "ledger"},
+    "rate_cap": {"service": "gateway", "calls": "ledger", "target": "key"},
+    "rotate_credential": {"service": "gateway", "calls": "ledger"},
+    "raise_pool": {"service": "gateway", "calls": "ledger"},
+    "notify_async": {"service": "gateway", "calls": "notifications"},
+    "rollback": {"service": "gateway", "target": "deploy"},
+    "raise_quota": {"service": "ledger", "target": "shard"}
+  }
+}
