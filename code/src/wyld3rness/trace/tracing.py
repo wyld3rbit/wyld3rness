@@ -51,6 +51,8 @@ MAX_QUEUE = 2048
 EXPORT_TIMEOUT_S = 5.0
 # Langfuse's OTLP path. OTLP/HTTP appends nothing: this is the full traces URL.
 LANGFUSE_OTLP_PATH = "/api/public/otel/v1/traces"
+API_TIMEOUT_S = 10.0  # one REST call to the backend (prices, dashboards): an operator command, so it may wait
+API_PAGE_SIZE = 100  # items per page of a paged list (`request_all`)
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,7 @@ class TraceConfig:
     a credential: it travels only in the Authorization header and is never
     printed. `repr` hides it, so a config in a traceback or a log line leaks
     nothing. `project_id` is the backend project the keys belong to; it is
-    only needed to link to a trace in the backend's web page (`trace_url`).
+    only needed to link to the backend's web page (`page_url`).
     """
 
     host: str
@@ -79,19 +81,24 @@ class TraceConfig:
             f"project_id={self.project_id!r})"
         )
 
-    def trace_url(self, trace_id: str) -> str | None:
-        """Where the backend's web page shows one trace, or None when the project is not known."""
+    def page_url(self, *parts: str) -> str | None:
+        """The backend's page at `/project/<project>/<parts...>`, each part quoted; None if the project is unknown."""
         if not self.project_id:
             return None
         from urllib.parse import quote
 
-        return f"{self.host.rstrip('/')}/project/{quote(self.project_id, safe='')}/traces/{quote(trace_id, safe='')}"
+        path = "/".join(quote(p, safe="") for p in (self.project_id, *parts))
+        return f"{self.host.rstrip('/')}/project/{path}"
+
+    def trace_url(self, trace_id: str) -> str | None:
+        """Where the backend's web page shows one trace, or None when the project is not known."""
+        return self.page_url("traces", trace_id)
 
     def request(self, method: str, path: str, body: object = None, *, timeout_s: float) -> Any:
         """One authenticated call to the backend's API at `path`; the JSON reply, or None if empty.
 
         The one place the harness talks HTTP to the backend outside OTLP
-        (scores, model prices), so auth headers and the call shape change in
+        (scores, model prices, dashboards), so auth headers and the call shape change in
         one place. HTTP and network errors propagate: each caller decides
         whether to drop (scores, during a run) or fail loudly (an operator
         command).
@@ -105,6 +112,18 @@ class TraceConfig:
         with urllib.request.urlopen(request, timeout=timeout_s) as response:
             raw = response.read()
         return json.loads(raw) if raw else None
+
+    def request_all(self, path: str, *, timeout_s: float) -> list[Any]:
+        """Every item of a paged list at `path` (Langfuse's `data` and `meta.totalPages`), page by page."""
+        sep = "&" if "?" in path else "?"
+        items: list[Any] = []
+        page = 1
+        while True:
+            reply = self.request("GET", f"{path}{sep}limit={API_PAGE_SIZE}&page={page}", timeout_s=timeout_s)
+            items.extend(reply["data"])
+            if page >= reply["meta"]["totalPages"]:
+                return items
+            page += 1
 
     @property
     def endpoint(self) -> str:

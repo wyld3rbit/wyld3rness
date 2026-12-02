@@ -305,3 +305,20 @@ def test_each_judge_call_is_a_span_under_the_current_metric(traced) -> None:
     by = {s.context.span_id: s.name for s in spans}
     assert len(calls) == 2 and all(by[c.parent.span_id] == "faithfulness" for c in calls)
     assert all(c.attributes[LF_TYPE] == "span" for c in calls)
+
+
+def test_a_paged_list_is_read_to_its_last_page() -> None:
+    """`request_all` follows Langfuse's `meta.totalPages`, keeping the path's own query."""
+    from wyld3rness.trace.tracing import TraceConfig
+
+    asked: list[str] = []
+
+    class Paged(TraceConfig):
+        def request(self, method: str, path: str, body: object = None, *, timeout_s: float) -> dict[str, object]:
+            asked.append(path)
+            page = int(path.rsplit("page=", 1)[1])
+            return {"data": [f"item {page}"], "meta": {"totalPages": 2}}
+
+    config = Paged("http://h", "pk", "sk", "svc")
+    assert config.request_all("/api/x?type=y", timeout_s=1) == ["item 1", "item 2"]
+    assert asked == ["/api/x?type=y&limit=100&page=1", "/api/x?type=y&limit=100&page=2"]

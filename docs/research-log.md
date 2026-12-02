@@ -334,3 +334,15 @@ Does a dashboard made from a committed file show, for a measured run, the same c
 - **By token type:** over run 4's window, uncached input $0.0021165, cache reads $0.000087295 and output $0.0008924, and tokens 42,330, 17,459 and 2,231.
 - **By model:** one row, `qwen3:4b-instruct`, with 40 calls and the same total.
 - Each within $0.000000001. A tile whose query the backend refuses, or reads otherwise, is reported with its query.
+
+### Results: the cost dashboard
+Evidence: `2026-12-02-d8-dashboard-sync`, `2026-12-02-d8-dashboard-sync-again`, `2026-12-02-d8-dashboard-readout`.
+
+- **Same dashboard: passes.** The first sync created "FindyFixy · model cost" with 9 tiles; the second kept the same dashboard id, removed its 9 widgets and placed 9 new ones.
+- **Totals: pass.** Each stored tile's own query, run through the metrics API: over run 4's window, total $0.003096195 and 40 calls, `eval` the same, `oncall` and `tools` nothing; over run 3's window, `oncall` $0.00010115, equal to the total, and 1 call. The backend's sums carry float noise of $0.000000000003, inside the tolerance.
+- **By token type: passes.** Run 4: uncached input $0.0021165, cache reads $0.000087295, output $0.0008924; tokens 42,330, 17,459 and 2,231. The by-type measures add a `total` row beside the three types, so each by-type chart shows the total as a fourth bar.
+- **By model: passes.** One row, `qwen3:4b-instruct`, 40 calls, 59,789 input and 2,231 output tokens, $0.003096195, and a p95 latency of 5.2 s for the evaluation's calls.
+
+After the code review the sync was changed to build first: it creates the file's widgets, swaps the dashboard's tiles in one update (with placement ids it generates, which the backend accepted), and deletes the old widgets last. Run live (`2026-12-02-d8-dashboard-sync-swap`), it kept the same dashboard and replaced its 9 tiles, and the tiles read back the same numbers. A copy of the file with one bad widget (`2026-12-02-d8-dashboard-bad-widget`) was refused by the backend with HTTP 400, and the dashboard kept its tiles and the widget library its 9 widgets, so a broken file leaves the working dashboard alone and nothing behind. Before the change, the same file would have left the dashboard with 8 of its 9 tiles and the old ones deleted.
+
+The dashboard counts what the gateway priced, so it agrees with the event log and the evaluation report for the same window. It cannot show cost per case or per incident, because the gateway's records in a joined trace carry no trace name, and it cannot split by caller in one chart; those stay in the report and the event log.

@@ -1,0 +1,42 @@
+<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 -36 1120 456" width="1120" height="456" role="img" aria-label="Day 8, part 5: FindyFixy&#x27;s dashboard file is synced to Langfuse by make up, and every tile reads only the gateway&#x27;s priced records, the one record per model call. Solid is built, dashed is planned.">
+<style>
+.dg-zone { fill: #0d1729; stroke: #2a3a5c; stroke-width: 1; }
+.dg-zone.harness { stroke: #c084fc; stroke-opacity: .45; }
+.dg-zone.human { stroke: #e07a5f; stroke-opacity: .6; }
+.dg-zone-label { fill: #8da2c8; font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+.dg-zone-label.harness { fill: #c084fc; }
+.dg-zone-label.human { fill: #e07a5f; }
+.dg-box rect { fill: #0b1220; stroke: #5cc8ff; stroke-width: 1.5; }
+.dg-box .dg-t { fill: #dbe6ff; font-size: 14px; font-weight: 600; text-anchor: middle; }
+.dg-box .dg-s { fill: #8da2c8; font-size: 11px; text-anchor: middle; }
+.dg-box.planned rect { stroke: #7f8fb0; stroke-dasharray: 5 4; }
+.dg-box.planned .dg-t, .dg-box.planned .dg-s { fill: #7f8fb0; }
+.dg-box .i { fill: none; stroke: #e07a5f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dg-box.planned .i { stroke: #7f8fb0; }
+.dg-edge { fill: none; stroke: #5b6f99; stroke-width: 2; marker-end: url(#dg-arrow); }
+.dg-edge.planned { stroke: #7f8fb0; stroke-width: 1.5; stroke-dasharray: 5 5; marker-end: url(#dg-arrow-planned); }
+.dg-edge-label { fill: #8da2c8; font-size: 11px; }  /* each label sets its own text-anchor */
+.dg-caption { fill: #dbe6ff; font-size: 14px; font-weight: 600; }
+.dg text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+</style>
+<defs><marker id="dg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#5b6f99"/></marker><marker id="dg-arrow-planned" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#7f8fb0"/></marker></defs>
+<rect x="0" y="-36" width="1120" height="456" fill="#0b1220"/>
+<text class="dg-caption" x="14" y="-12">Day 8, part 5: FindyFixy&#x27;s dashboard file is synced to Langfuse by make up, and every tile reads only the gateway&#x27;s priced records, the one record per model call. Solid is built, dashed is planned.</text>
+<rect class="dg-zone harness" x="20" y="20" width="560" height="380" rx="10"/>
+<text class="dg-zone-label harness" x="32" y="38">harness and app</text>
+<rect class="dg-zone" x="600" y="20" width="500" height="380" rx="10"/>
+<text class="dg-zone-label" x="612" y="38">trace backend</text>
+<path class="dg-edge" d="M210,92 L330,92"/>
+<text class="dg-edge-label" x="270" y="86" text-anchor="middle">read</text>
+<path class="dg-edge" d="M480,92 L640,92"/>
+<text class="dg-edge-label" x="560" y="86" text-anchor="middle">match</text>
+<path class="dg-edge" d="M480,282 L640,282"/>
+<text class="dg-edge-label" x="560" y="276" text-anchor="middle">usage, cost</text>
+<path class="dg-edge" d="M715,250 L715,124"/>
+<text class="dg-edge-label" x="723" y="191" text-anchor="start">metrics</text>
+<g class="dg-box"><rect x="60" y="60" width="150" height="64" rx="8"/><g transform="translate(65 64) scale(.56)"><path class="i" d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path class="i" d="m9 12 2 2 4-4"/></g><text class="dg-t" x="145" y="86">Dashboard file</text><text class="dg-s" x="145" y="104">tiles in Langfuse&#x27;s own shape</text></g>
+<g class="dg-box"><rect x="330" y="60" width="150" height="64" rx="8"/><g transform="translate(335 64) scale(.56)"><circle class="i" cx="12" cy="12" r="10"/><path class="i" d="m9 12 2 2 4-4"/></g><text class="dg-t" x="415" y="86">Dashboard sync</text><text class="dg-s" x="415" y="104">run by make up</text></g>
+<g class="dg-box"><rect x="330" y="250" width="150" height="64" rx="8"/><g transform="translate(335 254) scale(.56)"><path class="i" d="M16 3h5v5"/><path class="i" d="M8 3H3v5"/><path class="i" d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path class="i" d="m15 9 6-6"/></g><text class="dg-t" x="415" y="276">Gateway record</text><text class="dg-s" x="415" y="294">the one priced record; caller</text></g>
+<g class="dg-box"><rect x="640" y="60" width="150" height="64" rx="8"/><g transform="translate(645 64) scale(.56)"><path class="i" d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></g><text class="dg-t" x="725" y="86">Cost dashboard</text><text class="dg-s" x="725" y="104">total, caller, model, token type</text></g>
+<g class="dg-box"><rect x="640" y="250" width="150" height="64" rx="8"/><g transform="translate(645 254) scale(.56)"><path class="i" d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path class="i" d="M9 18h6"/><path class="i" d="M10 22h4"/></g><text class="dg-t" x="725" y="276">Langfuse</text><text class="dg-s" x="725" y="294">priced generations</text></g>
+</svg>
