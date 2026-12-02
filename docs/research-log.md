@@ -260,8 +260,8 @@ Committed before the runs. The design is ADR 12-01, part 4; this entry fixes wha
 With the model port naming the current trace in each call, the app's and the judge's spans of a call unpriced, and cache reads priced at their own price, is each call priced exactly once, does the gateway's record name its caller, and does one run cost the same in the trace backend, in the evaluation report and in an incident's event log?
 
 ### Runs
-- The evaluation's 40 golden cases, through the gated commit of the change (labels only, no judge), with the gateway's `eval` key.
-- One on-call storm, `make oncall STORMS=1`, with the model as the decider and the gateway's `oncall` key.
+- The evaluation's 40 golden cases, through the gated commit of the change (labels only, no judge), with the gateway's `eval` key. The running gateway reads its configuration from the merged tree, so this run checks pricing, trace joining and totals, not the caller.
+- After the merge, when the gateway has reloaded its configuration: one on-call storm, `make oncall STORMS=1`, with the model as the decider and the gateway's `oncall` key, and `make eval` once more with the `eval` key. Both check the caller as well.
 
 ### Measures and what passes
 - **Priced once:** the backend holds exactly one priced record (a generation with a cost) per model call the report or the event log counts, and each sits in the same trace as the app's span of that case or incident step. Expected: 40 for the evaluation.
