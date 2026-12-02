@@ -153,7 +153,7 @@ def test_another_definition_that_also_matches_a_table_model_is_a_conflict() -> N
 
 
 class FakeModels:
-    """A `ModelsApi` in memory that records the order of calls."""
+    """A `ModelsApi` in memory that records the order of calls and, like Langfuse, holds one definition per name."""
 
     def __init__(self, definitions: list[dict[str, object]]) -> None:
         self.definitions = definitions
@@ -163,18 +163,23 @@ class FakeModels:
         return list(self.definitions)
 
     def create(self, price: ModelPrice) -> None:
+        if any(d["modelName"] == price.name for d in self.definitions):
+            raise RuntimeError(f"Model name '{price.name}' already exists in project")
         self.calls.append(f"create {price.name}")
+        self.definitions.append(own(price, f"new-{price.name}"))
 
     def delete(self, definition_id: str) -> None:
         self.calls.append(f"delete {definition_id}")
+        self.definitions = [d for d in self.definitions if d["id"] != definition_id]
 
 
-def test_sync_creates_before_it_deletes_model_by_model() -> None:
-    """A failure part-way leaves every model priced: old or new, never none."""
+def test_sync_replaces_a_price_by_deleting_the_old_definition_first_model_by_model() -> None:
+    """The backend refuses a second definition under a name it holds, so a replace must delete first."""
     other = ModelPrice("qwen3:8b", 2.5e-7, 2e-6, "gpt-5-mini", cache_read_per_token=2.5e-8)
     api = FakeModels([own(replace(PRICE, output_per_token=1.0), "a"), own(replace(other, input_per_token=1.0), "b")])
     sync([PRICE, other], api)
-    assert api.calls == ["create qwen3:4b", "delete a", "create qwen3:8b", "delete b"]
+    assert api.calls == ["delete a", "create qwen3:4b", "delete b", "create qwen3:8b"]
+    assert plan_sync([PRICE, other], api.list()).create == []  # a second run changes nothing
 
 
 def test_a_call_is_priced_uncached_input_cache_reads_and_output_each_at_its_own_price() -> None:

@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-12-02T19:55:51+00:00",
+  "created_utc": "2026-12-02T20:06:49+00:00",
   "files": {
     "examples/findyfixy/config/prices.toml": "7636cabba54451ae4273554a259b95dde1909a7e7c6dad2551fdd7d69ce50acf",
     "examples/findyfixy/data/deploys.json": "c1c9fa59e3c07706a618dc5d65a461b34a08c71b50491cfb537713e135e9b2f8",
@@ -64,13 +64,13 @@
     "src/wyld3rness/record/store.py": "9fc50779b1f7fe965c8d389adcd8232cb28c34f131d46bc1d9f8e9745a8c7241",
     "src/wyld3rness/trace/__init__.py": "4459f1bed198c5dd7b0e1ae42cdace4fd61ad3210aec125c2982767c3e2fddc7",
     "src/wyld3rness/trace/command.py": "d13cb87397dd5c17e237b165f3a8c8f5f3b4c4e501a686aeb4c829be51462711",
-    "src/wyld3rness/trace/prices.py": "e504ea1ff5db32bce630f3f84b0c17c4799d6375b03d552841c638d38545490a",
+    "src/wyld3rness/trace/prices.py": "b20bd9c4add9080a6dc334b282969a1fd23717db3dabc9c0537a19f5dc983514",
     "src/wyld3rness/trace/scores.py": "afdcf4b6cd99125b22b7b82f1eda0a387a63c15600f6d805c2de3d7bfe237310",
     "src/wyld3rness/trace/spans.py": "64f1a5e7398acec4be287c2d157e6e5232b34bcaa4a729afdc5cce9c707950ea",
     "src/wyld3rness/trace/tracing.py": "835850ae71fe44a5bda840ee0c50bf7928fc88d222abd499238c9f1b61421cd4",
     "uv.lock": "08348cf5f3fcbf5b93d252e914090748f20fd12eed3b85685081de785b1323c9"
   },
-  "fingerprint": "49b6fbaaa49903f4c3028c616e43edcc721237cf10beb5f7a3d8488bd5a8e8e2",
+  "fingerprint": "e148c1a034b178a5d4bccfd40c43392614721120c82f41b74cdec734b50c0e1b",
   "inputs": {
     "entry_modules": [
       "findyfixy.evals.answers"
@@ -89,16 +89,16 @@
     ]
   },
   "report": {
-    "name": "eval-20261202T195551Z.json",
-    "sha256": "78fb85d93eedc3f80a7b6c26946109ac64dfa5d146b651da39d96c4e45aa260d"
+    "name": "eval-20261202T200649Z.json",
+    "sha256": "7afb93711807d1ecb69b24e22a8df19f3f0b715a869d053acdfd8c2d865c0dd3"
   },
   "run": {
-    "git_sha": "tree-312985c376c7",
+    "git_sha": "tree-b45738e2ec4c",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
     "small_model": "qwen3:4b-instruct",
-    "timestamp_utc": "2026-12-02T19:50:56+00:00"
+    "timestamp_utc": "2026-12-02T20:01:56+00:00"
   },
   "verdict": "pass",
   "version": 2

@@ -27,9 +27,11 @@ Failure model
     table raises `PriceTableError` naming the problem before anything is
     sent; a definition already in the backend whose pattern would also price
     a table model raises `PriceConflict` before anything changes; an HTTP
-    error from the backend propagates. Each model's new definition is created
-    before its old one is deleted, so a failure part-way leaves every model
-    with at least one price. A run never waits on this and never depends on it.
+    error from the backend propagates. The backend allows one definition per
+    model name, so a model's old definition is deleted before its new one is
+    created: a failure between the two leaves that model unpriced until the
+    command runs again, and its calls in that gap carry no cost. A run never
+    waits on this and never depends on it.
 
 What changes at scale
     Real per-token prices vary by tier, region and contract. A larger system
@@ -342,17 +344,18 @@ def sync(prices: list[ModelPrice], api: ModelsApi) -> SyncPlan:
     """Make the backend's definitions match the table, and return what was done.
 
     Refuses with `PriceConflict`, changing nothing, when another definition
-    would also price a table model. Otherwise, model by model, it creates
-    the new definition, then deletes the old ones. A failure part-way leaves
-    every model priced (old or new, never none); in the moment between
-    create and delete a model has two definitions, which an operator command
-    run between eval runs can afford, and a re-run converges.
+    would also price a table model. Otherwise, model by model, it deletes
+    the old definitions, then creates the new one: Langfuse refuses a second
+    definition with a model name it already holds (measured on v4.72.0, HTTP
+    400 "already exists in project"), so create-then-delete cannot replace a
+    price. A failure between the two leaves that one model unpriced, and the
+    error says so; a re-run converges, since a missing definition is created.
     """
     plan = plan_sync(prices, api.list())
     if plan.conflicts:
         raise PriceConflict("; ".join(plan.conflicts))
     for price in plan.create:
-        api.create(price)
         for definition_id in plan.replace[price.name]:
             api.delete(definition_id)
+        api.create(price)
     return plan
