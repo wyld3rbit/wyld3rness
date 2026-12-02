@@ -39,14 +39,13 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from typing import Any, Literal
-import urllib.error
-import urllib.request
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -82,15 +81,18 @@ DRIVER_ACTIONS = {path: name for name, path in PATHS.items()}  # /gateway/action
 _SETTING_PREFIXES = ("gateway_backoff_enabled", "gateway_notify_async", "gateway_pool_size", "gateway_rate_caps")
 
 
-def gateway_up(url: str = "http://127.0.0.1:4000") -> bool:
-    """Whether the model gateway answers at all: any HTTP reply, even a refusal, means it is up."""
+def gateway_up(host: str = "127.0.0.1", port: int = 4000) -> bool:
+    """Whether the model gateway accepts a connection on its port.
+
+    A connection, not a request: the gateway traces every request to Langfuse,
+    so a request without a key, made every few seconds, filled Langfuse with
+    401 traces that read as authentication failures.
+    """
     try:
-        urllib.request.urlopen(url, timeout=2)
-    except urllib.error.HTTPError:
-        return True
+        with socket.create_connection((host, port), timeout=2):
+            return True
     except OSError:
         return False
-    return True
 
 
 class StartRequest(BaseModel):
