@@ -393,3 +393,26 @@ What the model did:
 - The probabilities are a template: the top cause was given 0.65 on 32 of 40 cases. The Brier score was 0.93 before the checks and 0.97 after; giving each of the 8 causes 1/8 scores 0.875, so the stated probabilities carry less than no information.
 
 What it means: on these cases the generic checks plus the nearest past incident (50%) beat the model's ranking (33%) with no model call. The 4B model reads the map's conclusion but not the evidence that separates causes within a service. The gate passed at its floors (cause 0.325 against 0.30, fix 0.325 against 0.325) because the floors measure answer quality, not which path answered; the 13 of 40 is inside the noise of Day 7's 14 of 40.
+
+## 2026-12-02 · Protocol: does the model add anything once code has narrowed the causes? (Day 8, step 3, part 1)
+
+Committed before the runs below. The design is ADR 12-01, Part 7. Part 0 stopped at its line: the model's ranking of all 8 causes got 13 of 40, below a no-model pick among the causes the checks let through. This retest asks whether the model adds anything once code has done the narrowing, on the same 40 cases.
+
+### Question
+Code checks every cause's usual fix, on its usual service, with Part 6's generic checks, and the model ranks only the causes that pass (by a grammar built for the case; all 8 when none pass). The case also carries each service's failed answers by status code and the 3 past incidents nearest by their metric numbers, the case's own held out. On the 40 recorded gate cases, is the cause right more often than the best pick with no model? And does each retrieval bring the true cause into the context at all (context recall, exact match)?
+
+### Environment and fixed settings
+- The same 40 cases, memory, service map, `DEMOTE` 0.25, model `qwen3:4b-instruct` in both tiers and `eval` caller as part 0. The prompt for all 8 causes is byte for byte part 0's `RANK_PROMPT`; with fewer causes it lists only those (`rank_prompt` in `code/examples/findyfixy/src/findyfixy/triage/rank.py`).
+- Numeric recall (`code/examples/findyfixy/src/findyfixy/retrieval/numeric.py`): each incident's metrics as log(1 + value) per service and series, each series scaled by its spread over the 113 recorded incidents, Euclidean distance, the 3 nearest kept.
+- Each cause's usual service and fix: the catalog in `code/examples/findyfixy/src/findyfixy/triage/diagnosis.py`, unchanged from part 0's baselines; a target is the first thing of its kind that exists, so a no-model fix names the right key, shard or deploy only by chance.
+
+### Runs
+1. `make eval-baselines`: the four earlier baselines, the leave-one-out line for numeric recall over the memory, and two new no-model baselines: `nearest_numeric` (the nearest incident by numbers, its cause and that cause's usual fix) and `checks_numeric` (the nearest of the 3 by numbers whose cause passes the checks).
+2. `make eval`: the narrowed cause search on the 40 cases.
+
+### Measures and what passes
+- Cause right: at least 24 of 40 (60%), more than 3 above `checks_nn`'s 20 of 40 from part 0.
+- Against the best no-model pick of run 1 (the highest cause score of `checks_only`, `checks_nn`, `nearest_numeric` and `checks_numeric`): the model's cause score more than 3 cases above it. If not, the step comes back to the learner before anything live is built.
+- Valid replies: at least 38 of 40 (95%).
+- Reported, not gated: the fix score against the no-model baselines' fix scores (the model reads targets; the baselines guess them), context recall of the text recall, the numeric recall and the checks, and the Brier score and reliability.
+- Known limits, stated before the run. The memory holds about 14 incidents of each kind with the case's own held out, and on Day 7 a numeric nearest neighbor told the kinds apart in 99 of 100 snapshots; if `nearest_numeric` is near 40 of 40, no model can clear the second line on these cases, and only the held-out storms, recorded after the memory, can tell lookup from reading. The empty deploy log of every recorded storm still points a live deploy at config push.
