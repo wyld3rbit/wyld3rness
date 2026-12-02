@@ -94,3 +94,18 @@ def test_an_unsealed_vault_without_its_root_token_stops_with_how_to_start_over(
     monkeypatch.setattr(vault, "_call", FakeBao(has_key=True))
     with pytest.raises(RuntimeError, match="down -v"):
         vault.setup(vault.Folder(bao_dir))
+
+
+def test_set_up_waits_until_the_vault_is_active_before_its_next_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Raft elects itself leader a moment after unseal; a call before that fails, so setup waits for it."""
+    answers = iter([{"initialized": True, "sealed": False, "standby": True}] * 2 + [{"initialized": True}])
+    monkeypatch.setattr(vault, "_health", lambda: next(answers))
+    slept: list[float] = []
+    vault._await_active(sleep=slept.append)
+    assert slept == [0.5, 0.5]
+
+
+def test_a_vault_that_never_becomes_active_stops_set_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vault, "_health", lambda: {"initialized": True, "sealed": False, "standby": True})
+    with pytest.raises(RuntimeError, match="did not become active"):
+        vault._await_active(timeout_s=0, sleep=lambda s: None)

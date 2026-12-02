@@ -10,7 +10,7 @@
 # the edge reaches the services' fault ports or action routes this way. The other
 # compose files join it as an external network, so `make up` starts this one first.
 #
-# Storage. A file on the named volume `baodata` (openbao.hcl): a restart keeps every
+# Storage. Raft, as one node, on the named volume `baodata` (openbao.hcl): a restart keeps every
 # key and starts sealed, and `make up` unseals it. `docker compose ... down -v`
 # deletes the volume, and with it the signing key and every stored secret; delete
 # .bao/ with it, since its unseal key and passes belong to the old vault.

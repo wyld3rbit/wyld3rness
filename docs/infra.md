@@ -13,7 +13,7 @@ One OpenBao holds every credential the harness hands out: the Ed25519 key that s
 
 - `make up` runs `wyld3rness-vault init`, starts `code/infra/openbao/docker-compose.yml`, then `wyld3rness-vault setup`: it initialises an empty vault or unseals a sealed one, makes the signing key once, and issues fresh passes, revoking the ones they replace. The root token, the unseal key and the passes go to `code/infra/openbao/.bao/` (0700, git-ignored, never printed).
 - `wyld3rness-vault check` signs a probe and compares the host's clock with the VM's; every experiment runs it first.
-- Storage persists on the `baodata` volume, so a restart of the VM or the machine keeps the key and starts sealed. `docker compose -f code/infra/openbao/docker-compose.yml down -v` deletes it; delete the vault folder with it, since its unseal key and passes belong to the old vault.
+- Storage is OpenBao's integrated storage (Raft) as one node on the `baodata` volume, so a restart of the VM or the machine keeps the key and starts sealed. `docker compose -f code/infra/openbao/docker-compose.yml down -v` deletes it; delete the vault folder with it, since its unseal key and passes belong to the old vault.
 
 The trade-off: the unseal key and the root token sit on the host's disk, readable by the host's user, so anything that must not reach them does not run as that user's process. Production unseals from a key service and revokes the root token after set-up. The image is OpenBao 2.7.2 pinned by digest, with Alpine fixes at pinned versions ([Dockerfile](../code/infra/openbao/Dockerfile)); the code is `code/src/wyld3rness/vault.py`.
 

@@ -3,7 +3,7 @@
     make up
       1. wyld3rness-vault init   the vault folder, `--dir` (here code/infra/openbao/.bao/), 0700,
                                  with empty pass files, so compose can mount them
-      2. docker compose up       OpenBao starts as a server with storage on a named volume
+      2. docker compose up       OpenBao starts as a server with Raft storage on a named volume
                                  (infra/openbao/), sealed: empty the first time, keeping
                                  everything after
       3. wyld3rness-vault setup  initialise it if it is empty and unseal it if sealed, through the
@@ -38,6 +38,7 @@ checked there and a skew past their lifetime refuses every action.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -126,6 +127,23 @@ def _health() -> dict[str, object]:
     return _call("GET", "sys/health?uninitcode=200&sealedcode=200&standbycode=200", None)
 
 
+def _await_active(timeout_s: float = 30.0, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Wait until OpenBao is unsealed and active, not standby.
+
+    Its integrated storage (Raft) elects itself leader a moment after init or
+    unseal; until then every other call fails. A single node wins in about a
+    second; `timeout_s` only stops a vault that never becomes active.
+    """
+    deadline = time.monotonic() + timeout_s
+    while True:
+        health = _health()
+        if health.get("initialized") and not health.get("sealed") and not health.get("standby"):
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"OpenBao did not become active within {timeout_s:.0f} s: {health}")
+        sleep(0.5)
+
+
 def _unsealed_root(folder: Folder) -> str:
     """Initialise OpenBao if it is empty and unseal it if sealed; return the root token."""
     if not _health().get("initialized"):
@@ -142,6 +160,7 @@ def _unsealed_root(folder: Folder) -> str:
                 "To start over, delete the vault's storage volume (`docker compose down -v` on its compose file)"
             )
         _call("PUT", "sys/unseal", {"key": folder.unseal.read_text().strip()})
+    _await_active()
     if not folder.root.exists() or not folder.root.read_text().strip():
         raise RuntimeError(
             f"OpenBao keeps its data but {folder.root} is missing. "
