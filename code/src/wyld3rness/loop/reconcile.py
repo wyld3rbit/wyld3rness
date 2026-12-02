@@ -28,10 +28,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import json
 from typing import Any
 
-from wyld3rness.loop.env import Action
+from wyld3rness.loop.env import Action, canonical
 
 
 @dataclass(frozen=True)
@@ -64,8 +63,8 @@ class Reconciled:
 
 
 def _key(name: str, args: Mapping[str, Any]) -> str:
-    """An action as one comparable string: its name and its arguments in canonical JSON. Pure."""
-    return name + json.dumps(dict(args), sort_keys=True, separators=(",", ":"))
+    """An action as one comparable string (`canonical`): 10 and 10.0 are the same argument. Pure."""
+    return canonical(Action(name, dict(args)))
 
 
 def acts_in(events: Sequence[Any]) -> list[tuple[str, Action]]:
