@@ -79,5 +79,53 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
+  # The actuator (wyld3rness/loop/actuator.py, FindyFixy's rules in findyfixy/oncall/actuator.py): the
+  # one place an action is checked, signed and carried out, and its undo kept. The agent asks it with
+  # its own token and never holds a signing pass.
+  #
+  #   agent ──► 127.0.0.1:8400 ──► actuator ──► openbao (wyld3rness-bao) signs
+  #                                         └─► simprod's edge (wyld3rness-agents) carries it out
+  #
+  # It mounts two folders of the vault's: actuator/ (the sign pass and the operator's token, with
+  # which the driver opens each incident) and callers/ (each agent's token). Folders, not files, so
+  # a pass that `make up` renews reaches the running container (src/wyld3rness/vault.py, Layout). The image holds the harness and FindyFixy's code with
+  # the harness's dependencies only, installed from uv.lock with hashes (Dockerfile). `make up`
+  # builds it.
+  actuator:
+    build:
+      context: ../..
+      dockerfile: examples/findyfixy/Dockerfile
+    image: findyfixy-actuator:local
+    command: ["python", "-m", "findyfixy.oncall.actuator", "--callers", "oncall"]
+    volumes:
+      - ../../infra/openbao/.bao/actuator:/run/bao/actuator:ro
+      - ../../infra/openbao/.bao/callers:/run/bao/callers:ro
+    networks: [default, bao, agents]
+    ports:
+      - "127.0.0.1:8400:8400"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8400/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
+
+networks:
+  default: {}
+  # The vault's network (code/infra/openbao/docker-compose.yml), made by `make up` first.
+  bao:
+    name: wyld3rness-bao
+    external: true
+  # The agents' network: internal, no route out. It holds the actuator and simprod's edge, and in
+  # the next step the agent; simprod joins it as an external network, so `make up` starts this file
+  # before simprod's.
+  agents:
+    name: wyld3rness-agents
+    internal: true

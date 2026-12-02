@@ -339,12 +339,16 @@ class _InForce:
     applied: Applied
 
 
+# The start of an action's detail when it never reached the system: nothing to undo, nothing in force.
+NOT_SENT = "not signed, not sent"
+
+
 def _sign(signer: Signer, action: Action) -> str | Applied:
     """The action's credential, or a failed `Applied` when the signer cannot make one: then nothing is sent."""
     try:
         return signer.sign(action)
     except Exception as exc:
-        return Applied(action, False, f"not signed, not sent: {type(exc).__name__}: {exc}", None)
+        return Applied(action, False, f"{NOT_SENT}: {type(exc).__name__}: {exc}", None)
 
 
 def _apply(env: Environment, action: Action, credential: str) -> Applied:
@@ -368,7 +372,7 @@ def _send(env: Environment, signer: Signer, action: Action) -> Applied:
 
 def _sent(applied: Applied) -> bool:
     """Whether the action may have reached the system: everything but a signing failure."""
-    return not applied.detail.startswith("not signed, not sent")
+    return not applied.detail.startswith(NOT_SENT)
 
 
 def _undo_try(steps: _Steps, env: Environment, signer: Signer, in_force: list[_InForce], count: int) -> list[Applied]:

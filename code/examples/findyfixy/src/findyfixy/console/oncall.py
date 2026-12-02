@@ -152,6 +152,7 @@ def service_record(line: str) -> dict[str, Any] | None:
         "status": entry.get("status", 403 if entry["event"] == "action_refused" else 0),
         "credential": entry.get("credential") or "",
         "actor": entry.get("actor", ""),
+        "signed_for": entry.get("signed_for") or "",
         "refused": entry["event"] == "action_refused",
         "reason": entry.get("reason", ""),
         "ts": entry.get("ts", 0.0),

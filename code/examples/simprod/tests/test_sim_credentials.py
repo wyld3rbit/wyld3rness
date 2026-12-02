@@ -13,10 +13,15 @@ from wyld3rness.loop.env import Action
 NOW = 1_000_000.0
 
 
-def harness_token(action: Action, ttl_s: int = 60, signature: str = "good") -> str:
+def harness_token(action: Action, ttl_s: int = 60, signature: str = "good", caller: str = "oncall") -> str:
     """A token made by the harness's own signer, with a fake vault that signs everything `signature`."""
     return TransitSigner(
-        "http://bao", "p", ttl_s=ttl_s, clock=lambda: NOW, post=lambda u, b, t: {"data": {"signature": signature}}
+        "http://bao",
+        "p",
+        caller=caller,
+        ttl_s=ttl_s,
+        clock=lambda: NOW,
+        post=lambda u, b, t: {"data": {"signature": signature}},
     ).sign(action)
 
 
@@ -100,6 +105,14 @@ def test_the_service_runs_an_action_only_with_a_valid_credential() -> None:
     assert ok.status == 200 and calls == [1]
 
 
+def test_the_action_log_names_whom_the_pass_was_signed_for(capsys: pytest.CaptureFixture[str]) -> None:
+    svc, _ = _service(guard())
+    token = harness_token(Action("backoff", {"enabled": True}), caller="operator")
+    svc.dispatch("POST", "/actions/backoff", json.dumps({"enabled": True}).encode(), {"x-action-token": token})
+    entry = next(json.loads(line) for line in capsys.readouterr().out.splitlines() if '"event": "action"' in line)
+    assert entry["signed_for"] == "operator"
+
+
 def test_the_spec_says_an_action_needs_a_credential() -> None:
     op = _service(guard())[0].openapi()["paths"]["/actions/backoff"]["post"]
     assert op["parameters"][0]["name"] == "X-Action-Token" and op["parameters"][0]["required"] is True
@@ -117,7 +130,8 @@ def test_every_service_with_actions_is_deployed_with_its_guard() -> None:
         block = re.search(rf"\n  {service}:\n(.*?)(?=\n  [a-z#]|\Z)", compose, re.S)
         assert block, service
         assert "BAO_ADDR: http://openbao:8200" in block.group(1), service
-        assert "/run/bao/verify.token:ro" in block.group(1), service
+        assert ".bao/verify:/run/bao:ro" in block.group(1), service
+        assert "ACTION_CALLERS: operator oncall" in block.group(1), service
 
 
 def test_the_token_header_is_the_one_the_harness_sends() -> None:
@@ -125,3 +139,11 @@ def test_the_token_header_is_the_one_the_harness_sends() -> None:
     from wyld3rness.loop.credential import HEADER
 
     assert credentials.HEADER == HEADER
+
+
+def test_a_pass_signed_for_a_caller_the_service_does_not_know_is_refused() -> None:
+    g = Guard(lambda signed, signature: signature == "good", clock=lambda: NOW, callers=frozenset({"oncall"}))
+    _, refused = g.check(harness_token(CAP, caller="intruder"), "rate_cap", {"key": "acct-0640", "rps": 10})
+    assert refused == "credential was signed for 'intruder', not a caller this service knows"
+    jti, refused = g.check(harness_token(CAP), "rate_cap", {"key": "acct-0640", "rps": 10})
+    assert refused is None and jti
