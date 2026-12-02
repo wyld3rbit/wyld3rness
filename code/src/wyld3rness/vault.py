@@ -83,8 +83,14 @@ LLM_KEYS = "kv/data/llm"  # each provider's key at kv/data/llm/<provider>, field
 POLICIES = {
     "sign": f'path "transit/sign/{KEY}" {{ capabilities = ["update"] }}',
     "verify": f'path "transit/verify/{KEY}" {{ capabilities = ["update"] }}',
-    # The key writer beside the model gateway reads provider keys and nothing else.
-    "llm-keys": f'path "{LLM_KEYS}/*" {{ capabilities = ["read"] }}',
+    # The key writer beside the model gateway reads provider keys and nothing else, plus its own
+    # token: OpenBao Agent looks up a token from a file before it uses it and renews it while it
+    # runs, and a pass made without the default policy is refused both (403, measured).
+    "llm-keys": (
+        f'path "{LLM_KEYS}/*" {{ capabilities = ["read"] }}\n'
+        'path "auth/token/lookup-self" { capabilities = ["read"] }\n'
+        'path "auth/token/renew-self" { capabilities = ["update"] }'
+    ),
 }
 
 

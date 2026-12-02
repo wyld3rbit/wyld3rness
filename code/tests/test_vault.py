@@ -214,3 +214,20 @@ def test_put_key_stores_the_key_in_the_vault_and_refuses_an_empty_one(
     assert not any(p.is_file() and "sk-test" in p.read_text() for p in bao_dir.rglob("*"))  # never on disk
     with pytest.raises(RuntimeError, match="no key given"):
         vault.put_key(vault.Folder(bao_dir), "anthropic", "  ")
+
+
+def test_the_key_writers_pass_reads_provider_keys_and_its_own_token_only(
+    bao_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OpenBao Agent looks up and renews the token it is given; without these two paths it never starts.
+    bao = FakeBao(has_key=True)
+    monkeypatch.setattr(vault, "_call", bao)
+    vault.setup(vault.Folder(bao_dir))
+    rules = next(b["policy"] for m, p, b in bao.calls if p == "sys/policies/acl/llm-keys")
+    assert rules.splitlines() == [
+        'path "kv/data/llm/*" { capabilities = ["read"] }',
+        'path "auth/token/lookup-self" { capabilities = ["read"] }',
+        'path "auth/token/renew-self" { capabilities = ["update"] }',
+    ]
+    created = [b for m, p, b in bao.calls if p == "auth/token/create" and b["policies"] == ["llm-keys"]]
+    assert created == [{"policies": ["llm-keys"], "no_default_policy": True, "ttl": vault.PASS_TTL}]
