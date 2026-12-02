@@ -251,3 +251,21 @@ The two records of each call sit in separate traces (0 of 40 shared), so a summe
 - The app's record stores the full prompt (about 4,900 characters for an evaluation case); the gateway's stores none. A hosted model's exact token count can therefore be recounted from stored prompts with that model's own tokenizer.
 
 Evidence: `2026-12-02-d8-langfuse-cost-fields`, `2026-12-02-d8-cost-probe`.
+
+## 2026-12-02 · Protocol: one priced record per model call (Day 8, step 2)
+
+Committed before the runs. The design is ADR 12-01, part 4; this entry fixes what will be measured and what counts as passing.
+
+### Question
+With the model port naming the current trace in each call, the app's and the judge's spans of a call unpriced, and cache reads priced at their own price, is each call priced exactly once, does the gateway's record name its caller, and does one run cost the same in the trace backend, in the evaluation report and in an incident's event log?
+
+### Runs
+- The evaluation's 40 golden cases, through the gated commit of the change (labels only, no judge), with the gateway's `eval` key.
+- One on-call storm, `make oncall STORMS=1`, with the model as the decider and the gateway's `oncall` key.
+
+### Measures and what passes
+- **Priced once:** the backend holds exactly one priced record (a generation with a cost) per model call the report or the event log counts, and each sits in the same trace as the app's span of that case or incident step. Expected: 40 for the evaluation.
+- **Caller named:** each of those records carries its caller (`eval`, `oncall`). If none does, the gateway's attribute is not read, and the fallback in ADR 12-01 part 4 is built.
+- **Same total:** the backend's total for the evaluation's records equals the report's `spend.cost_usd`, and for the storm the sum of its `charged` events, within $0.000000001 (float rounding). Any larger gap is reported with the records that differ.
+- **Expected cost:** with the token counts of the 2026-12-02 run (59,789 input, of which 17,020 cache reads, and 2,231 output), $0.003116 at the reference prices; other counts are reported as measured, not forced.
+- **No answer changed:** the gate passes, with cause right 14 of 40 (35%) and fix right 15 of 40 (38%) as before.
