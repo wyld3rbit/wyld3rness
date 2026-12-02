@@ -1,7 +1,7 @@
 """Tests for the Langfuse secrets writer (infra/langfuse/new_env.py) against its compose file.
 
 What these tests cover
-    That every secret the compose file requires is generated, so `obs-up`
+    That every secret the compose file requires is generated, so `make up`
     never stops on a missing value; that the file is private and never
     overwritten; and that nothing secret is printed.
 

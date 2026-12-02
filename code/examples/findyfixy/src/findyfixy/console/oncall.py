@@ -51,6 +51,7 @@ import urllib.request
 from pydantic import BaseModel, ConfigDict, Field
 
 from findyfixy.oncall.env import PATHS, customer_counts
+from wyld3rness import vault
 from wyld3rness.gather import http_get, samples
 from wyld3rness.loop.env import Action
 from wyld3rness.loop.reconcile import SystemRecord, reconcile
@@ -300,7 +301,7 @@ class Room:
             self.publish(
                 "health",
                 simprod=up(f"{self.edge}/gateway/healthz"),
-                vault=up("http://127.0.0.1:8200/v1/sys/health"),
+                vault=up(f"{vault.HOST_ADDR}/v1/sys/health"),
                 ollama=up("http://127.0.0.1:11434/api/tags"),
                 gateway=gateway_up(),
                 driving=self.driving,

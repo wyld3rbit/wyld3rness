@@ -144,7 +144,7 @@ def test_the_events_name_each_runs_arm(driven: dict[str, Any], capsys: pytest.Ca
     ],
 )
 def test_the_experiment_refuses_before_starting_anything(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(controls.vault, "check", lambda: pytest.fail("checked the vault: it was about to run"))
+    monkeypatch.setattr(controls.vault, "check", lambda folder: pytest.fail("checked the vault: it was about to run"))
     assert controls.main(argv) == 2
 
 

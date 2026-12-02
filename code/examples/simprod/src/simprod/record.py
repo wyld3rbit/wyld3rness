@@ -25,7 +25,7 @@ ends, or when it cannot be judged (a warm-up that was not clean, a counter
 reset, a scrape gap: controls.py `invalid`). One that cannot be judged is run
 once more, both tries kept, as in the controls. Nothing is dropped silently.
 
-Run with `make record-incidents` (simprod running: `make sim-up`). It needs the
+Run with `make record-incidents` (the vault and simprod running: `make up`). It needs the
 pilot's WAIT_S and HOLD_S (controls.py), like the controls.
 """
 
@@ -40,8 +40,9 @@ import time
 from typing import Any
 import urllib.request
 
-from simprod import controls, loadtest, vault
+from simprod import controls, loadtest
 from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
+from wyld3rness import vault
 from wyld3rness.gather import samples  # one parser for the recorded snapshot and the live gather
 from wyld3rness.loop.impact import ALERT_BURN, IMPACT_VERSION, SEV1_SHARE, SEV2_SHARE, alert_at, impact
 from wyld3rness.loop.verdict import Second
@@ -177,9 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     if controls.WAIT_S is None or controls.HOLD_S is None:
         return record(n, seed, args.partial)  # refuses with its message before anything is started or restored
     try:
-        vault.check()
+        vault.check(controls.BAO)
     except Exception as exc:
-        print(f"the vault is not ready ({exc}): run `make sim-up`", file=sys.stderr)
+        print(f"the vault is not ready ({exc}): run `make up`", file=sys.stderr)
         return 2
     try:
         return record(n, seed, args.partial)

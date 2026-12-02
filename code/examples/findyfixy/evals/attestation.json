@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-12-01T01:18:38+00:00",
+  "created_utc": "2026-12-01T23:59:02+00:00",
   "files": {
     "examples/findyfixy/data/deploys.json": "c1c9fa59e3c07706a618dc5d65a461b34a08c71b50491cfb537713e135e9b2f8",
     "examples/findyfixy/data/golden.jsonl": "2d005967149bbc1fc3e9572ba042a5edbac13e471f3b4ffc9cbbb4a7d1d22a1f",
@@ -23,14 +23,14 @@
     "examples/findyfixy/src/findyfixy/observability/__init__.py": "b79bb0b0dfddabb2264d5d7ffb397160755fb499fab0a128243a2e1711ad0f6f",
     "examples/findyfixy/src/findyfixy/observability/adapter.py": "495c6a8691740301e91404b5690632362980d45524f5d7d8b6d438848b6ef3a7",
     "examples/findyfixy/src/findyfixy/observability/tracing.py": "cec9ca98905a0bcd7781c3d174b5fcf8f12af6e949e14972054d58f7a465b875",
-    "examples/findyfixy/src/findyfixy/paths.py": "d5124f4e7741767f1d7511cfe097af91d8fec123d6b6a134d8ab378a29643843",
+    "examples/findyfixy/src/findyfixy/paths.py": "650ca10c845aa3710000343fd1a5939e382ffa47d1ada784c07cc0929c196bb0",
     "examples/findyfixy/src/findyfixy/recorded.py": "dc46be93239cf54146837cb9007a53b96f33f5318bb669b5342ed3c1627b12e3",
     "examples/findyfixy/src/findyfixy/retrieval/__init__.py": "c225ffeedeea1d14646e379ecf9c677731eaffdc9bf7a650688991214b2960b4",
     "examples/findyfixy/src/findyfixy/retrieval/corpus.py": "9a1ad4d3801ccec0f47d988a7450925d4303f4096f7fb96c047fe3997085a249",
     "examples/findyfixy/src/findyfixy/retrieval/ingest.py": "bcf386db76e8fa7ddfeebe623ec607c3e3ccf1a674847679d6bb216f5ead81a6",
     "examples/findyfixy/src/findyfixy/retrieval/retrieve.py": "00a46fd37df4831e2f3c713cc3d0066d8ca1768df7f56e94435be3695c1d869f",
     "examples/findyfixy/src/findyfixy/retrieval/search.py": "75fb7131cb5ba5f4312251a7687b0c2554a85f5261f01f54283a1941ab6ae065",
-    "examples/findyfixy/src/findyfixy/settings.py": "a861027ba5d4fc65c5758a22961c38bd6b130cfda87ffa574508dbbad2284789",
+    "examples/findyfixy/src/findyfixy/settings.py": "910bf1621184acf17f7fd88f4ae2b1ff62e7525a50a2cda9c638699fbda76571",
     "examples/findyfixy/src/findyfixy/tools/__init__.py": "f5e9b3d3083d0c45f18fbac13f86a0c8a575dec3a62f5220fb343d9aa99f5af1",
     "examples/findyfixy/src/findyfixy/tools/deploys.py": "ceae99370a505e1dd25130ed81bc13b558cc080013cc6580c0d0629763bc3b48",
     "examples/findyfixy/src/findyfixy/tools/investigate.py": "79e55ff0a3b0de497f4953e1f17094f025244d9b9362236921ea6d8a14d872e3",
@@ -67,7 +67,7 @@
     "src/wyld3rness/trace/tracing.py": "835850ae71fe44a5bda840ee0c50bf7928fc88d222abd499238c9f1b61421cd4",
     "uv.lock": "08348cf5f3fcbf5b93d252e914090748f20fd12eed3b85685081de785b1323c9"
   },
-  "fingerprint": "f0f52637df1dacd0d8a67286173da6d448331f374d9ed44d5f59b1458494977c",
+  "fingerprint": "e87505d707f5edf330b42ccbce91bed94523352958a081daf5eda049778b9585",
   "inputs": {
     "entry_modules": [
       "findyfixy.evals.answers"
@@ -85,16 +85,16 @@
     ]
   },
   "report": {
-    "name": "eval-20261201T011837Z.json",
-    "sha256": "3830f49d6cac5abf3619241c50686d799f5ff18427143de071ceab131569ec9f"
+    "name": "eval-20261201T235902Z.json",
+    "sha256": "c448c615000cfcce0b39c99675196466e705c8830faefb69cb5b69e93d15666c"
   },
   "run": {
-    "git_sha": "tree-acf0fc2cef01",
+    "git_sha": "tree-fa6f592c68ef",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
     "small_model": "qwen3:4b-instruct",
-    "timestamp_utc": "2026-12-01T01:13:36+00:00"
+    "timestamp_utc": "2026-12-01T23:54:02+00:00"
   },
   "verdict": "pass",
   "version": 2

@@ -13,7 +13,7 @@
 # byte-level BPE), so the budget can bound a call's input by its bytes. A model whose tokenizer is not
 # known to be byte-level is refused by the budget until its row is true for a checked reason.
 #
-# `make obs-prices` registers this table with the trace backend, which then
+# `make up` registers this table with the trace backend, which then
 # prices every model call it receives from then on. Traces already stored
 # keep the cost they arrived with (none).
 

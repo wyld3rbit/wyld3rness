@@ -73,7 +73,7 @@ You need [uv](https://docs.astral.sh/uv/), Docker Compose with a runtime (Colima
 ```bash
 cp code/examples/findyfixy/.env.example code/examples/findyfixy/.env    # model names
 make setup        # once: packages, models, database, incidents
-make up           # start the services and the model gateway, making each caller's key once
+make up           # start everything: the vault, Langfuse, the services, the model gateway and simprod
 make console      # open http://127.0.0.1:8765
 make help         # everything else
 ```
@@ -83,7 +83,6 @@ make help         # everything else
 ```bash
 make console      # the incident room: each action the loop claims beside the service's own record, checked; the earlier architecture map at /parts-1-6
 make eval         # score FindyFixy on the golden cases, test incidents with reference answers, through the harness (live models, minutes)
-make sim-up       # start simprod, the simulated production
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
 make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo
 make oncall-test SEED=3 STORMS=2   # the experiment: each storm under doing nothing, the runbook, the model, the chain (the runbook then the model), and the chain applying the allowed part of a refused decision

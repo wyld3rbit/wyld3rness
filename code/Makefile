@@ -10,68 +10,84 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation obs-secrets obs-up obs-down obs-prices sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results injection
+.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results injection
 
-# Memory for the Colima VM, in GB. 6 on most days, 8 on Langfuse days:
-#   make up COLIMA_MEMORY=8
-# Changing it needs the VM to restart, so run `make down` first.
-COLIMA_MEMORY ?= 6
+# Memory for the Colima VM, in GB: 8, because `make up` starts Langfuse and simprod with the rest.
+# Changing it needs the VM to restart, so run `make down` first; `make up` stops and says so when
+# the running VM has less.
+COLIMA_MEMORY ?= 8
 
 # The example app's folder, its database services and its settings file.
 APP_DIR := examples/findyfixy
 APP_COMPOSE := $(APP_DIR)/docker-compose.yml
+# The one vault, started first by `make up` (docs/infra.md).
+VAULT_COMPOSE := infra/openbao/docker-compose.yml
+VAULT = $(RUN) wyld3rness-vault --dir infra/openbao/.bao
+# Langfuse, the trace backend (docs/infra.md).
+LANGFUSE := infra/langfuse/docker-compose.yml
 # The simulated production (docs/simprod.md).
 SIM_COMPOSE := examples/simprod/docker-compose.yml
 APP_ENV := $(APP_DIR)/.env
 # Every workspace member installed: the harness and the example app.
 RUN := uv run --all-packages
 
-# up: start the container runtime if it is off, make any missing model-gateway
-# key (examples/findyfixy/.gateway/, git-ignored), then the services, and wait
-# until they are ready. Safe to run twice: existing keys are kept.
-# `--remove-orphans` stops containers of this project that the compose file no
-# longer names, so a service removed from it never keeps running. `--wait`
-# blocks until the database healthcheck passes, so the next command never meets
-# a database that is still starting.
+# up: everything, in one command, each step waiting until its services are healthy:
+#   1. the container runtime if it is off, and a stop with what to do if it runs with less
+#      memory than COLIMA_MEMORY
+#   2. the vault (infra/openbao/), unsealed and given its signing key and fresh passes,
+#      written to the git-ignored infra/openbao/.bao/ and never printed
+#   3. Langfuse, with its secrets written once (infra/langfuse/.env, 0600)
+#   4. FindyFixy's services (database, Adminer, model gateway), with any missing
+#      model-gateway key made first (examples/findyfixy/.gateway/, git-ignored)
+#   5. simprod, the simulated production, rebuilt where its code changed; its services
+#      verify actions with the vault. Inspect it on 127.0.0.1:8100 (docs/simprod.md)
+#   6. the price table registered with Langfuse, so it prices every model call the gateway
+#      traces; last, so a missing price stops nothing else, and skipped when tracing is off
+# Safe to run twice: keys and secrets that exist are kept, passes are renewed, unchanged
+# prices and containers are left alone. `--remove-orphans` stops containers of a project
+# that its compose file no longer names, so a removed service never keeps running.
 up:
 	@colima status >/dev/null 2>&1 || colima start --memory $(COLIMA_MEMORY)
+	@have=$$(colima status --json | python3 -c "import json, sys; print(json.load(sys.stdin)['memory'] // 2**30)"); \
+	  test "$$have" -ge $(COLIMA_MEMORY) || { echo "Colima runs with $$have GB and everything needs $(COLIMA_MEMORY): run make down, then make up"; exit 2; }
+	@# Once: the vault used to run in simprod's project, and its old container would hold port 8200.
+	@docker rm -f simprod-openbao-1 >/dev/null 2>&1 || true
+	$(VAULT) init
+	docker compose -f $(VAULT_COMPOSE) up -d --build --wait --remove-orphans
+	$(VAULT) setup
+	@test -f infra/langfuse/.env || $(RUN) python infra/langfuse/new_env.py
+	docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env up -d --wait --remove-orphans
 	$(RUN) findyfixy-gateway-keys
 	docker compose -f $(APP_COMPOSE) up -d --wait --remove-orphans
+	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
+	$(RUN) findyfixy-prices
+	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100"
 
-# down: stop the services, then the VM, and check that the VM really stopped.
-# Colima has no idle timeout and closing the terminal does not stop it, so it
-# keeps its RAM until told otherwise. Data survives: it lives in the `pgdata`
-# volume, which only `docker compose down -v` deletes. Safe to run twice.
-# The compose step runs only while the VM is up. If it fails then, the make
-# stops there, so a half-stopped system is never reported as clean.
+# down: stop simprod, FindyFixy's services, Langfuse and the vault, then the VM, and check that
+# the VM really stopped. Colima has no idle timeout and closing the terminal does not stop it,
+# so it keeps its RAM until told otherwise. Data survives: it lives in named volumes (`pgdata`,
+# `baodata`, Langfuse's), which only `docker compose down -v` deletes. Safe to run twice.
+# The compose steps run only while the VM is up. If one fails then, the make stops there, so a
+# half-stopped system is never reported as clean.
 down:
-	@if colima status >/dev/null 2>&1; then docker compose -f $(SIM_COMPOSE) down; docker compose -f $(APP_COMPOSE) down; fi
+	@if colima status >/dev/null 2>&1; then \
+	  docker compose -f $(SIM_COMPOSE) down && \
+	  docker compose -f $(APP_COMPOSE) down && \
+	  { test ! -f infra/langfuse/.env || docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env down; } && \
+	  docker compose -f $(VAULT_COMPOSE) down; fi
 	colima stop
 	@if colima status >/dev/null 2>&1; then echo "FAILED: Colima is still running"; exit 1; fi
 	@echo "Colima is stopped."
 
-# sim-up: build and start the simulated production (gateway, ledger,
-# notifications, edge, and OpenBao with the actions' signing key) and wait until
-# every service is healthy. The vault steps write its root token and two passes
-# to the git-ignored examples/simprod/.bao/ and print none of them. Inspect it on
-# 127.0.0.1:8100 (docs/simprod.md). sim-down stops it; `make down` too.
-sim-up:
-	$(RUN) simprod-vault init
-	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes
-	$(RUN) simprod-vault setup
-
-sim-down:
-	docker compose -f $(SIM_COMPOSE) down
-
 # load-test: a rate ramp, then three soaks at the chosen rate, about 25 minutes.
-# Needs sim-up. Prints the verdict and writes examples/simprod/results/loadtest-<UTC>.json.
+# Needs make up. Prints the verdict and writes examples/simprod/results/loadtest-<UTC>.json.
 load-test:
 	$(RUN) simprod-loadtest
 
 # controls-pilot / controls: the pilot (about 45 minutes) measures recovery times
 # and sets WAIT and HOLD; the controls (about 2 hours) run storms in three arms
 # (nobody, the scripted fix, a wrong fix undone) against their bars.
-# Need sim-up. Results in examples/simprod/results/.
+# Need make up. Results in examples/simprod/results/.
 controls-pilot:
 	$(RUN) simprod-controls pilot $(if $(PARTIAL),--partial)
 
@@ -332,27 +348,3 @@ eval-freeze:
 	@test -n "$(REPORT)" || { echo "usage: make eval-freeze REPORT=$(APP_DIR)/reports/eval-<timestamp>.json"; exit 2; }
 	$(RUN) findyfixy-eval --baseline-from $(REPORT)
 
-# obs-*: the local Langfuse v4 stack that receives traces (infra/langfuse/).
-# It needs Colima at 8 GB: COLIMA_MEMORY=8 make up, or restart Colima with
-# --memory 8. obs-secrets writes infra/langfuse/.env once (random secrets,
-# mode 0600, never overwritten: the volumes keep the first passwords).
-# obs-up refuses to start without it. obs-down stops the stack and keeps
-# its data; `docker compose -f $(LANGFUSE) down -v` deletes the data too.
-LANGFUSE := infra/langfuse/docker-compose.yml
-
-obs-secrets:
-	uv run python infra/langfuse/new_env.py
-
-obs-up:
-	@test -f infra/langfuse/.env || { echo "no infra/langfuse/.env: run make obs-secrets first"; exit 2; }
-	docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env up -d --wait
-	@echo "Langfuse: http://127.0.0.1:3000  (login and password: infra/langfuse/.env)"
-
-obs-down:
-	docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env down
-
-# obs-prices: register examples/findyfixy/config/prices.toml (reference prices per token) with
-# the running Langfuse, which then prices every model call it receives.
-# Safe to re-run: unchanged prices are left alone.
-obs-prices:
-	$(RUN) findyfixy-prices

@@ -228,7 +228,7 @@ def test_tracing_is_off_without_keys(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_the_local_stacks_keys_are_used_without_copying_them(tmp_path: Path, monkeypatch) -> None:
-    """The project keys written by `make obs-secrets` turn tracing on for the local host."""
+    """The project keys written once by `make up` turn tracing on for the local host."""
     for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_HOST", "TRACING"):
         monkeypatch.delenv(name, raising=False)
     env = tmp_path / ".env"

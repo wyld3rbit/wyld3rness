@@ -23,7 +23,7 @@
 frontendPolicies:
   tracing:
     # Every call becomes an OpenTelemetry span in the local Langfuse, which prices it from the same
-    # price table the budget uses (make obs-prices).
+    # price table the budget uses (registered by make up).
     host: host.docker.internal:3000
     protocol: http
     path: /api/public/otel/v1/traces
