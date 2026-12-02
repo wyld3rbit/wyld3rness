@@ -1,0 +1,89 @@
+# Day 8, part 1: each incident's model spend in its event log (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 1: every model call reserves its worst case, settles on the provider's token counts, and becomes a charged event the room and the experiment read. Solid is built, dashed is planned."
+width = 1120
+height = 300
+
+[[zone]]
+label = "harness"
+kind = "harness"
+x = 20
+y = 20
+w = 820
+h = 260
+
+[[zone]]
+label = "readers"
+x = 860
+y = 20
+w = 240
+h = 260
+
+[[box]]
+id = "budget"
+name = "Budget"
+sub = "reserve the worst case"
+icon = "Policy"
+x = 60
+y = 115
+status = "built"
+
+[[box]]
+id = "port"
+name = "Model port"
+sub = "provider's token counts"
+icon = "Gateway"
+x = 330
+y = 115
+status = "built"
+
+[[box]]
+id = "log"
+name = "Event log"
+sub = "charged: model, cost, tokens"
+icon = "Triage record"
+x = 600
+y = 115
+status = "built"
+
+[[box]]
+id = "room"
+name = "Incident room"
+sub = "spent of the limit"
+icon = "Investigate"
+x = 900
+y = 60
+status = "built"
+
+[[box]]
+id = "experiment"
+name = "Experiment"
+sub = "spend per incident"
+icon = "Eval gate"
+x = 900
+y = 170
+status = "built"
+
+[[edge]]
+from = "budget"
+to = "port"
+label = "reserved"
+status = "built"
+
+[[edge]]
+from = "port"
+to = "log"
+label = "settled"
+status = "built"
+
+[[edge]]
+from = "log"
+to = "room"
+label = "fold"
+status = "built"
+
+[[edge]]
+from = "log"
+to = "experiment"
+label = "fold"
+status = "built"

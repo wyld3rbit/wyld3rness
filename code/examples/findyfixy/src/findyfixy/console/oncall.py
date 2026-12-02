@@ -38,6 +38,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import shlex
 import signal
 import socket
 import sqlite3
@@ -49,6 +50,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from findyfixy.oncall import container
 from findyfixy.oncall.env import PATHS, customer_counts
 from wyld3rness import vault
 from wyld3rness.gather import http_get, samples
@@ -507,7 +509,8 @@ class Room:
         return self._driver is not None and self._driver.poll() is None
 
     def _default_argv(self, req: StartRequest) -> list[str]:
-        loop_cmd = f"{sys.executable} -m findyfixy.oncall --decider {req.decider}"
+        """The driver, with the agent in its own container as `make oncall` runs it (findyfixy/oncall/container.py)."""
+        loop_cmd = shlex.join([*container.RUN, "python", "-m", "findyfixy.oncall", "--decider", req.decider])
         return [
             sys.executable,
             "-m",
@@ -516,6 +519,8 @@ class Room:
             "--events",
             "--storms",
             str(req.storms),
+            "--loop-view",
+            *container.VIEW,
             "--loop-cmd",
             loop_cmd,
         ]

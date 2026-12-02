@@ -18,3 +18,4 @@ Day 5 was rebuilt after ADR 10-26 was accepted, so ADR 11-09 records the rebuilt
 | [11-09](11-09-attestation.md) | Day 5, rebuilt | The eval gate is a harness component, attested in CI | `6f9e3ee` |
 | [11-10](11-10-tracing.md) | Day 6 | Every run is an OpenTelemetry trace in a self-hosted backend | the commit that adds it |
 | [11-29](11-29-trust-boundary.md) | Day 7 | The trust boundary, on the incident flow: the model proposes, the harness checks, signs, verifies and undoes | the commit that adds it |
+| [12-01](12-01-agent-boundary.md) | Day 8, running | Cost in the event log, one gateway for every model call, and an agent that holds no authority | at close |

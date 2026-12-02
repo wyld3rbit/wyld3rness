@@ -33,3 +33,13 @@ def test_a_runtime_socket_or_address_is_found() -> None:
 
 def test_a_name_that_does_not_resolve_does_not_answer() -> None:
     assert not answers("no-such-host.invalid:8200", timeout=1)
+
+
+def test_an_allowed_mount_from_the_wrong_host_path_is_named() -> None:
+    """The vault's whole folder mounted where the agent's token belongs passes the mount-point check, not this one."""
+    from wyld3rness.loop.boundary import sources, wrong_sources
+
+    swapped = MOUNTINFO.replace("/oncall /run/bao/callers/oncall", "/.bao /run/bao/callers/oncall")
+    expected = {"/run/gateway/oncall.key": "/oncall.key", "/run/bao/callers/oncall": "/callers/oncall"}
+    assert wrong_sources(sources(MOUNTINFO.replace("/oncall /run", "/x/callers/oncall /run")), expected) == []
+    assert wrong_sources(sources(swapped), expected) == ["/run/bao/callers/oncall from /.bao"]

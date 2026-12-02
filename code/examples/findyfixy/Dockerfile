@@ -4,12 +4,11 @@
 #   actuator  the harness and FindyFixy's code with the harness's dependencies only: it imports the
 #             harness, FindyFixy's rules and its environment's apply, which use the standard library
 #             and pydantic (measured with `python -X importtime`), so it carries no model, retrieval or
-#             database package. 57 MB.
+#             database package.
 #   agent     the same code with all of FindyFixy's dependencies, recall included (torch, the
-#             embedder and the reranker), plus its config and data. On Linux, torch's wheels pull in
-#             its GPU libraries although the VM has no GPU: 2.68 of the 3.21 GB its heavy packages
-#             download (83%) are never loaded. Accepted on 2026-12-01 over a CPU-only torch from a
-#             second package index; the image's size is in the changelog.
+#             embedder and the reranker), plus its config and the data recall reads (not the
+#             evaluation's answer keys: .dockerignore). torch's Linux wheels carry GPU libraries
+#             the VM never loads; why they are kept is in ADR 12-01.
 #
 # Requirements are exported from uv.lock with hashes by `make up` (.actuator-requirements.txt and
 # .agent-requirements.txt, git-ignored), and pip refuses any file whose hash differs. The source

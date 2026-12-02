@@ -7,5 +7,9 @@
 !examples/findyfixy/.agent-requirements.txt
 !examples/findyfixy/config
 !examples/findyfixy/data
+# The evaluation's answer keys: read by the evaluations only, never by the agent.
+examples/findyfixy/data/golden.jsonl
+examples/findyfixy/data/simprod/golden.jsonl
+examples/findyfixy/data/retrieval_eval.jsonl
 **/__pycache__
 **/*.pyc

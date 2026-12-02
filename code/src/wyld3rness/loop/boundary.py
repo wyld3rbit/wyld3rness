@@ -1,7 +1,8 @@
 """The boundary probe: run inside an agent's container, it fails unless the agent holds only what it should.
 
-    python -m wyld3rness.loop.boundary --allow <mount>... --unreachable <host:port>...
-      ├─ every file mount is one it was given (/proc/self/mountinfo), nothing else from the host
+    python -m wyld3rness.loop.boundary --allow <mount>[=<source end>]... --unreachable <host:port>...
+      ├─ every file mount is one it was given (/proc/self/mountinfo), from the host path it was
+      │  given (the source's end), nothing else from the host
       ├─ no container runtime socket, and no address of one in its environment
       ├─ each named address does not answer: the vault, the internet
       └─ exit 0 and one line per check; exit 1 and the failing checks otherwise
@@ -14,7 +15,8 @@ folder or the Docker socket stops the run instead of passing unnoticed.
 
 What it cannot see: a secret passed in an environment variable it is not told
 about, or a file baked into the image. The image holds code and data only
-(the Dockerfile copies nothing else), and the environment is set in one place.
+(the Dockerfile copies nothing else), and the environment is listed name by
+name in the compose file, never loaded from a whole file.
 """
 
 from __future__ import annotations
@@ -48,6 +50,20 @@ def mounts(mountinfo: str) -> list[str]:
     return [line.split()[4] for line in mountinfo.splitlines() if len(line.split()) > 4]
 
 
+def sources(mountinfo: str) -> dict[str, str]:
+    """Each mount point's source root within its filesystem (mountinfo's fourth field). Pure."""
+    return {f[4]: f[3] for f in (line.split() for line in mountinfo.splitlines()) if len(f) > 4}
+
+
+def wrong_sources(roots: dict[str, str], expected: dict[str, str]) -> list[str]:
+    """Allowed mounts whose host path does not end as given: the vault's folder at a token's place. Pure."""
+    return sorted(
+        f"{point} from {roots[point]}"
+        for point, end in expected.items()
+        if end and point in roots and not roots[point].rstrip("/").endswith(end.rstrip("/"))
+    )
+
+
 def unexpected_mounts(points: Iterable[str], allowed: Sequence[str]) -> list[str]:
     """Mount points that are neither the system's nor one of `allowed` (or under one). Pure."""
     out = []
@@ -79,14 +95,18 @@ def answers(address: str, timeout: float = 2.0) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     """Run every check; exit 1 if any fails."""
-    p = argparse.ArgumentParser(prog="wyld3rness-boundary", description=__doc__.splitlines()[0])
-    p.add_argument("--allow", nargs="*", default=[], help="the mount points this agent was given")
+    p = argparse.ArgumentParser(prog="python -m wyld3rness.loop.boundary", description=__doc__.splitlines()[0])
+    p.add_argument("--allow", nargs="*", default=[], help="each mount this agent was given, =the end of its source")
     p.add_argument("--unreachable", nargs="*", default=[], help="host:port addresses that must not answer")
     args = p.parse_args(argv)
     failures = []
-    extra = unexpected_mounts(mounts(Path("/proc/self/mountinfo").read_text()), args.allow)
+    info = Path("/proc/self/mountinfo").read_text()
+    expected = dict(a.partition("=")[::2] for a in args.allow)
+    extra = unexpected_mounts(mounts(info), list(expected))
     print(f"mounts: {'only the ones given' if not extra else 'UNEXPECTED ' + ', '.join(extra)}")
-    failures += extra
+    wrong = wrong_sources(sources(info), expected)
+    print(f"mount sources: {'as given' if not wrong else 'WRONG ' + ', '.join(wrong)}")
+    failures += extra + wrong
     runtime = runtime_access(dict(os.environ))
     print(f"container runtime: {'none reachable' if not runtime else 'REACHABLE ' + ', '.join(runtime)}")
     failures += runtime

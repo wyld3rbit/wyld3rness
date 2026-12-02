@@ -12,12 +12,12 @@ def _base(dockerfile: Path) -> tuple[str, list[str]]:
     return re.search(r"^FROM (\S+)", text, re.M).group(1), sorted(re.findall(r"\b[\w.-]+=[\w.:+~-]+", text))  # type: ignore[union-attr]
 
 
-def test_the_actuator_image_and_simprods_carry_the_same_base_and_pins() -> None:
-    actuator = _base(CODE / "examples" / "findyfixy" / "Dockerfile")
+def test_findyfixys_images_and_simprods_carry_the_same_base_and_pins() -> None:
+    findyfixy = _base(CODE / "examples" / "findyfixy" / "Dockerfile")
     simprod = _base(CODE / "examples" / "simprod" / "Dockerfile")
-    assert actuator[0] == simprod[0]
+    assert findyfixy[0] == simprod[0]
     pins = [p for p in simprod[1] if p.startswith(("zlib1g=", "libc6=", "libc-bin="))]
-    assert pins and set(pins) <= set(actuator[1])
+    assert pins and set(pins) <= set(findyfixy[1])
 
 
 def test_the_callers_agree_across_the_actuator_the_vault_and_the_services() -> None:
@@ -31,3 +31,15 @@ def test_the_callers_agree_across_the_actuator_the_vault_and_the_services() -> N
         )[0].split()
     )
     assert served == made and served | {"operator"} == known
+
+
+def test_the_makefile_starts_the_agent_as_the_console_does() -> None:
+    """make oncall and the console's Start must run the same container, view and probe."""
+    from findyfixy.oncall import container
+
+    make = (CODE / "Makefile").read_text()
+    assert "AGENT_RUN := docker compose -f $(APP_COMPOSE) --profile agent run --rm -T agent" in make
+    assert container.RUN[-5:] == ["--profile", "agent", "run", "--rm", "-T", "agent"][-5:]
+    assert f"AGENT_VIEW := --loop-view {' '.join(container.VIEW)}" in make
+    assert f"--allow {' '.join(container.ALLOW)}" in make
+    assert f"--unreachable {' '.join(container.UNREACHABLE)}" in make

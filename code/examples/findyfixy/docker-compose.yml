@@ -130,7 +130,7 @@ services:
   # What it holds: its gateway key, its actuator token, the event-log folder, the model names
   # (.env), the embedder's weights read-only. Not the vault's folder, no other caller's key, no
   # provider key, no Docker socket. Tracing is off: Langfuse is not on its network, and the gateway
-  # traces every model call. The image carries torch's GPU libraries, unused here (Dockerfile).
+  # traces every model call.
   agent:
     profiles: [agent]
     build:
@@ -138,16 +138,19 @@ services:
       dockerfile: examples/findyfixy/Dockerfile
       target: agent
     image: findyfixy-agent:local
-    env_file: [.env]
     environment:
+      # Only the model names from FindyFixy's .env (compose reads that file for these values), never
+      # the whole file: it may hold a Langfuse secret.
+      SMALL_MODEL: ${SMALL_MODEL:-}
+      LARGE_MODEL: ${LARGE_MODEL:-}
+      JUDGE_MODEL: ${JUDGE_MODEL:-}
       MODEL_GATEWAY_URL: http://gateway:3000
-      MODEL_GATEWAY_KEY_FILE: /run/gateway/oncall.key
       DATABASE_URL: postgresql://postgres:dev@db:5432/triage
       TRACING: "off"
       HF_HUB_CACHE: /hf
       HF_HUB_OFFLINE: "1"
     volumes:
-      - ./.gateway/oncall.key:/run/gateway/oncall.key:ro
+      - ./.gateway/oncall.key:/repo/code/examples/findyfixy/.gateway/oncall.key:ro  # where findyfixy/llm.py reads the oncall key
       - ../../infra/openbao/.bao/callers/oncall:/run/bao/callers/oncall:ro
       - ./reports:/repo/code/examples/findyfixy/reports
       - ${HOME}/.cache/huggingface/hub:/hf:ro
@@ -168,9 +171,9 @@ networks:
   bao:
     name: wyld3rness-bao
     external: true
-  # The agents' network: internal, no route out. It holds the actuator and simprod's edge, and in
-  # the next step the agent; simprod joins it as an external network, so `make up` starts this file
-  # before simprod's.
+  # The agents' network: internal, no route out. It holds the agent, the actuator, the gateway, the
+  # database and simprod's edge; simprod joins it as an external network, so `make up` starts this
+  # file before simprod's.
   agents:
     name: wyld3rness-agents
     internal: true

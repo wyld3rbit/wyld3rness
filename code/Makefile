@@ -182,15 +182,17 @@ AGENT_RUN := docker compose -f $(APP_COMPOSE) --profile agent run --rm -T agent
 AGENT_VIEW := --loop-view http://edge:8000 http://actuator:8400 /run/bao/callers/oncall/token
 # The boundary probe (wyld3rness/loop/boundary.py), run in the agent's container before every run: only its
 # own mounts, no container runtime, and neither the vault, Ollama directly, nor the internet answers.
+# Each --allow is a mount and the end of the host path it must come from. The console uses the same
+# values (findyfixy/oncall/container.py); a test keeps the two equal.
 AGENT_PROBE := $(AGENT_RUN) python -m wyld3rness.loop.boundary \
-	--allow /run/gateway/oncall.key /run/bao/callers/oncall /repo/code/examples/findyfixy/reports /hf \
+	--allow /repo/code/examples/findyfixy/.gateway/oncall.key=/oncall.key /run/bao/callers/oncall=/callers/oncall /repo/code/examples/findyfixy/reports=/reports /hf=/hub \
 	--unreachable openbao:8200 host.docker.internal:8200 host.docker.internal:11434 1.1.1.1:443
 
 # The storm driver's live events, which the console's incident room follows whoever starts a run.
 LIVE_EVENTS := examples/simprod/results/live-events.jsonl
 
 # oncall: simprod storms with FindyFixy's loop as the arm. At the moment simprod's
-# scripted fix would act, the driver runs the loop command as its own process; the
+# scripted fix would act, the driver starts the agent in its own container, one per incident; the
 # loop gathers, diagnoses, checks the policy, has the actuator carry each action out,
 # verifies on what customers see, keeps or undoes and retries, every step in the event log. The
 # driver judges each storm with its own scraper and compares (agree). STORMS and

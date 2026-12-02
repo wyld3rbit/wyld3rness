@@ -532,18 +532,23 @@ def run_bounded(argv: Sequence[str], timeout_s: float) -> tuple[str, int | str]:
         output, _ = proc.communicate(timeout=timeout_s)
         return output, proc.returncode
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGTERM)
-        try:
-            output, _ = proc.communicate(timeout=STOP_GRACE_S)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            output, _ = proc.communicate()
-        return output, "timeout"
+        return _stop_group(proc), "timeout"
     except BaseException:  # this driver is being stopped (an interrupt): the loop's group goes with it
+        _stop_group(proc)
+        raise
+
+
+def _stop_group(proc: subprocess.Popen[str]) -> str:
+    """Stop the loop's process group, SIGTERM first and SIGKILL after STOP_GRACE_S; returns what it printed."""
+    with suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGTERM)
+    try:
+        output, _ = proc.communicate(timeout=STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
         with suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
-        raise
+        output, _ = proc.communicate()
+    return output or ""
 
 
 _EVENT_LOCK = threading.Lock()
