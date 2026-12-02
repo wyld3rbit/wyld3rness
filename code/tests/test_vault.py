@@ -67,15 +67,31 @@ def test_the_signing_key_is_made_once_and_kept_across_set_ups(bao_dir: Path, mon
 def test_each_set_up_issues_fresh_passes_and_revokes_the_ones_they_replace(
     bao_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (bao_dir / "sign.token").write_text("old-sign")
-    (bao_dir / "verify.token").write_text("old-verify")
+    folder = vault.Folder(bao_dir)
+    vault.init(folder)
+    folder.sign.write_text("old-sign")
+    folder.verify.write_text("old-verify")
+    bao = FakeBao(has_key=True)
+    monkeypatch.setattr(vault, "_call", bao)
+    vault.setup(folder)
+    revoked = [body["token"] for method, path, body in bao.calls if path == "auth/token/revoke"]
+    assert revoked == ["old-sign", "old-verify"]
+    assert folder.sign.read_text() == "pass-1" and folder.verify.read_text() == "pass-2"
+    assert folder.sign.stat().st_mode & 0o777 == 0o644  # one container reads it (vault.py, Layout and modes)
+    assert folder.sign.parent.stat().st_mode & 0o777 == 0o755 and bao_dir.stat().st_mode & 0o777 != 0o755
+
+
+def test_passes_from_the_flat_layout_are_revoked_and_removed_once(
+    bao_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (bao_dir / "sign.token").write_text("flat-sign")
+    (bao_dir / "verify.token").write_text("flat-verify")
     bao = FakeBao(has_key=True)
     monkeypatch.setattr(vault, "_call", bao)
     vault.setup(vault.Folder(bao_dir))
     revoked = [body["token"] for method, path, body in bao.calls if path == "auth/token/revoke"]
-    assert revoked == ["old-sign", "old-verify"]
-    assert (bao_dir / "sign.token").read_text() == "pass-1" and (bao_dir / "verify.token").read_text() == "pass-2"
-    assert (bao_dir / "sign.token").stat().st_mode & 0o777 == 0o600
+    assert revoked == ["flat-sign", "flat-verify"]
+    assert not (bao_dir / "sign.token").exists() and not (bao_dir / "verify.token").exists()
 
 
 def test_a_sealed_vault_is_unsealed_with_the_kept_key(bao_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,3 +143,11 @@ def test_init_and_unseal_wait_as_long_as_raft_needs_and_keep_the_keys(
     vault.setup(vault.Folder(tmp_path))
     assert bao.timeouts["sys/init"] == bao.timeouts["sys/unseal"] == vault.INIT_TIMEOUT_S >= 60
     assert (tmp_path / "unseal.key").read_text() == "new-unseal" and (tmp_path / "root.token").read_text() == "new-root"
+
+
+def test_the_actuator_tokens_are_made_once_and_kept(tmp_path: Path) -> None:
+    folder = vault.Folder(tmp_path)
+    assert vault.tokens(folder, ["oncall"]) == ["operator", "oncall"]
+    first = folder.caller("oncall").read_text()
+    assert vault.tokens(folder, ["oncall"]) == [] and folder.caller("oncall").read_text() == first
+    assert len(first) >= 40 and folder.operator.read_text() != first

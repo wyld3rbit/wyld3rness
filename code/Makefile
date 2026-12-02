@@ -35,10 +35,12 @@ RUN := uv run --all-packages
 #   1. the container runtime if it is off, and a stop with what to do if it runs with less
 #      memory than COLIMA_MEMORY
 #   2. the vault (infra/openbao/), unsealed and given its signing key and fresh passes,
+#      and the actuator's tokens made once (the operator's, the oncall agent's), all
 #      written to the git-ignored infra/openbao/.bao/ and never printed
 #   3. Langfuse, with its secrets written once (infra/langfuse/.env, 0600)
-#   4. FindyFixy's services (database, Adminer, model gateway), with any missing
-#      model-gateway key made first (examples/findyfixy/.gateway/, git-ignored)
+#   4. FindyFixy's services (database, Adminer, model gateway, actuator), with any missing
+#      model-gateway key made first (examples/findyfixy/.gateway/, git-ignored) and the
+#      actuator's requirements exported from uv.lock with hashes
 #   5. simprod, the simulated production, rebuilt where its code changed; its services
 #      verify actions with the vault. Inspect it on 127.0.0.1:8100 (docs/simprod.md)
 #   6. the price table registered with Langfuse, so it prices every model call the gateway
@@ -52,13 +54,14 @@ up:
 	  test "$$have" -ge $(COLIMA_MEMORY) || { echo "Colima runs with $$have GB and everything needs $(COLIMA_MEMORY): run make down, then make up"; exit 2; }
 	@# Once: the vault used to run in simprod's project, and its old container would hold port 8200.
 	@docker rm -f simprod-openbao-1 >/dev/null 2>&1 || true
-	$(VAULT) init
+	$(VAULT) init --callers oncall
 	docker compose -f $(VAULT_COMPOSE) up -d --build --wait --remove-orphans
-	$(VAULT) setup
+	$(VAULT) setup --callers oncall
 	@test -f infra/langfuse/.env || $(RUN) python infra/langfuse/new_env.py
 	docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env up -d --wait --remove-orphans
 	$(RUN) findyfixy-gateway-keys
-	docker compose -f $(APP_COMPOSE) up -d --wait --remove-orphans
+	uv export --frozen --package wyld3rness --no-dev --no-emit-workspace --format requirements-txt -o $(APP_DIR)/.actuator-requirements.txt > /dev/null
+	docker compose -f $(APP_COMPOSE) up -d --build --wait --remove-orphans
 	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
 	$(RUN) findyfixy-prices
 	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100"
@@ -174,13 +177,13 @@ LIVE_EVENTS := examples/simprod/results/live-events.jsonl
 
 # oncall: simprod storms with FindyFixy's loop as the arm. At the moment simprod's
 # scripted fix would act, the driver runs the loop command as its own process; the
-# loop gathers, diagnoses, checks the policy, signs and applies, verifies on what
-# customers see, keeps or undoes and retries, every step in the event log. The
+# loop gathers, diagnoses, checks the policy, has the actuator carry each action out,
+# verifies on what customers see, keeps or undoes and retries, every step in the event log. The
 # driver judges each storm with its own scraper and compares (agree). STORMS and
 # SEED default to one storm of each kind from the pilot's seed (never a held-out
 # one); DECIDER=runbook runs the no-model runbook instead, DECIDER=chain the runbook
-# first and the model on what it does not fix. Needs simprod, the vault, Ollama and
-# the database.
+# first and the model on what it does not fix. Needs `make up` (simprod, the vault, the
+# actuator, the database) and Ollama.
 #   make oncall STORMS=2 DECIDER=runbook
 oncall:
 	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) --loop-cmd "$(RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))

@@ -205,7 +205,7 @@ const DESCRIBE = {
   incident_closed: (d) => { showStrip([["incident", d.incident], ["closed:", d.outcome]]); },
   service_action: (d) => {
     const text = (d.refused ? "REFUSED " : "") + d.service + " " + d.action + " " + fmt(d.args) + " → " + d.status;
-    const li = row($("sysactions"), "…", text, "actor " + (d.actor || "?") + " · pass " + (d.credential || "none") + (d.reason ? " · " + d.reason : ""));
+    const li = row($("sysactions"), "…", text, "actor " + (d.actor || "?") + (d.signed_for ? " · signed for " + d.signed_for : "") + " · pass " + (d.credential || "none") + (d.reason ? " · " + d.reason : ""));
     S.records.push(Object.assign({li}, d)); rematch();
   },
   settings: (d) => { S.settings = d; renderSettings(); },

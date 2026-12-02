@@ -21,7 +21,7 @@ Three services from the incident corpus, under generated customer traffic, with 
 | customers | The same customers all the time, for storms, plus the hot shard's runaway client | [customers.py](../code/examples/simprod/src/simprod/customers.py) |
 | chaos | Injects a seeded fault from inside the network, where the fault ports are | [faults.py](../code/examples/simprod/src/simprod/faults.py) |
 
-The services: standard library only, one image ([Dockerfile](../code/examples/simprod/Dockerfile)), hardened in [docker-compose.yml](../code/examples/simprod/docker-compose.yml): read-only filesystem, no capabilities, non-root. The services with actions verify each action's credential with the one vault, OpenBao, which `make up` starts ([infra](infra.md#openbao-the-vault)).
+The services: standard library only, one image ([Dockerfile](../code/examples/simprod/Dockerfile)), hardened in [docker-compose.yml](../code/examples/simprod/docker-compose.yml): read-only filesystem, no capabilities, non-root. The services with actions verify each action's credential with the one vault, OpenBao, which `make up` starts ([infra](infra.md#openbao-the-vault)), and accept only a pass signed for a caller their compose file names (`ACTION_CALLERS`: `operator`, the driver's scripted arm, and `oncall`, the agent through its actuator); the action log records whom each pass was signed for (`signed_for`).
 
 ## Inspect it yourself
 
@@ -50,7 +50,7 @@ The services: standard library only, one image ([Dockerfile](../code/examples/si
 
 `GET /gateway/deploys` is the deploy log: each change to a setting, when, and its value before.
 
-Every action needs `X-Action-Token`, a pass for exactly that action, signed by OpenBao ([credentials.py](../code/examples/simprod/src/simprod/credentials.py)). The harness signs it for 60 s, and a service refuses any pass valid for more than 120 s. It is usable once per service process: used ids live in memory, so a restarted service accepts the restart's own pass once more until it expires. The service refuses anything missing, forged, expired, reused or meant for another action, and logs the reason.
+Every action needs `X-Action-Token`, a pass for exactly that action, signed by OpenBao ([credentials.py](../code/examples/simprod/src/simprod/credentials.py)). The harness signs it for 60 s, and a service refuses any pass valid for more than 120 s. It is usable once per service process: used ids live in memory, so a restarted service accepts the restart's own pass once more until it expires. The service refuses anything missing, forged, expired, reused, meant for another action or signed for a caller the service does not know, and logs the reason.
 
 ## Faults
 

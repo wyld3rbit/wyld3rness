@@ -33,7 +33,7 @@ import threading
 import time
 from typing import Any, TypeGuard
 
-from simprod.credentials import HEADER, Guard, action_args
+from simprod.credentials import HEADER, Guard, action_args, decode
 
 JSON = dict[str, Any]
 Labels = tuple[tuple[str, str], ...]
@@ -382,7 +382,7 @@ class Service:
         if not isinstance(body, dict):
             return Response(400, {"error": "body must be a JSON object"})
         request = Request(body, headers)
-        credential_id = None
+        credential_id = signed_for = None
         if route.action and self.guard is not None:
             wanted = action_args(self.name, route.path, body)
             if wanted is None:
@@ -391,6 +391,7 @@ class Service:
             if refused:
                 log(self.name, "action_refused", path=route.path, actor=request.actor, reason=refused)
                 return Response(403, {"error": "action refused", "reason": refused})
+            signed_for = decode(request.header(HEADER) or "")[2].get("caller")  # verified just above
         try:
             resp = route.handler(request)
         except Exception as exc:  # a bug in a handler must not kill the server thread
@@ -403,6 +404,7 @@ class Service:
                 path=route.path,
                 actor=request.actor,
                 credential=credential_id,
+                signed_for=signed_for,
                 params=body,
                 status=resp.status,
                 result=resp.body if isinstance(resp.body, dict) else None,

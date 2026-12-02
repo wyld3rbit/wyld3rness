@@ -2,7 +2,7 @@
 
     make up
       1. wyld3rness-vault init   the vault folder, `--dir` (here code/infra/openbao/.bao/), 0700,
-                                 with empty pass files, so compose can mount them
+                                 with the subfolders the containers mount (Layout below)
       2. docker compose up       OpenBao starts as a server with Raft storage on a named volume
                                  (infra/openbao/), sealed: empty the first time, keeping
                                  everything after
@@ -11,11 +11,24 @@
                                  then the Transit engine, the Ed25519 key `actions` (never
                                  exportable, made once), a policy that may only sign with it and
                                  one that may only verify, and a fresh pass for each, revoking the
-                                 one it replaces: .bao/sign.token (host only, 0600) and
-                                 .bao/verify.token (mounted read-only into the services)
+                                 one it replaces: the sign pass (actuator/, mounted into the
+                                 actuator) and the verify pass (verify/, mounted into the
+                                 services); and the actuator's tokens, made once: the
+                                 operator's (actuator/) and one per agent (callers/<name>/)
 
 Nothing here prints a key, a token or a pass. `.bao/` is git-ignored and kept
 out of every build context (.dockerignore).
+
+Layout and modes: the folder is 0700, which keeps every other user of the host
+out; the root token and the unseal key sit at its top, 0600. What a container
+reads sits in a subfolder of its own, which the container mounts: verify/ (the
+services), actuator/ (the sign pass and the operator's token), callers/<name>/
+(one agent's token; the actuator mounts callers/ whole). A folder, not a file,
+is mounted because a pass is renewed by writing a new file and renaming it over
+the old one, and a container that mounted the file keeps the old one, which the
+renewal revokes. Subfolders are 0755 and the files 0644, because a file shared
+into the VM shows as owned by root there, so a container's non-root user can
+read only what every user may read.
 
 Why a server and not dev mode: dev mode prints its root token and unseal key to
 the container log, where anyone running `docker compose logs` sees them.
@@ -38,12 +51,13 @@ checked there and a skew past their lifetime refuses every action.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import json
 from pathlib import Path
+import secrets
 import sys
 import time
 import urllib.error
@@ -53,6 +67,7 @@ from wyld3rness.loop.credential import KEY, TTL_S, TransitSigner
 from wyld3rness.loop.env import Action
 
 HOST_ADDR = "http://127.0.0.1:8200"
+OPERATOR = "operator"  # the caller named in passes the host signs: the driver's scripted arm and the probe
 PASS_TTL = "720h"  # 30 days; every `make up` makes fresh ones and revokes the old
 INIT_TIMEOUT_S = 120.0  # init and unseal: Raft takes seconds, and an abandoned init loses its keys
 MAX_SKEW_S = TTL_S / 4  # a quarter of a token's life
@@ -79,14 +94,38 @@ class Folder:
         return self.dir / "unseal.key"
 
     @property
+    def verify_dir(self) -> Path:
+        """The folder the services mount: the verify-only pass alone."""
+        return self.dir / "verify"
+
+    @property
+    def actuator_dir(self) -> Path:
+        """The folder the actuator mounts: the sign-only pass and the operator's token."""
+        return self.dir / "actuator"
+
+    @property
+    def callers_dir(self) -> Path:
+        """The folder of the agents' tokens, one subfolder each: the actuator mounts it whole, an agent its own."""
+        return self.dir / "callers"
+
+    @property
     def sign(self) -> Path:
-        """The sign-only pass (0600, host only)."""
-        return self.dir / "sign.token"
+        """The sign-only pass (0644): the actuator and the host's driver sign with it."""
+        return self.actuator_dir / "sign.token"
 
     @property
     def verify(self) -> Path:
-        """The verify-only pass (0644, mounted read-only into the services)."""
-        return self.dir / "verify.token"
+        """The verify-only pass (0644): the services check passes with it."""
+        return self.verify_dir / "verify.token"
+
+    @property
+    def operator(self) -> Path:
+        """The operator's token for the actuator (0644): the driver opens each incident with it."""
+        return self.actuator_dir / "operator.token"
+
+    def caller(self, name: str) -> Path:
+        """Agent `name`'s token for the actuator (0644): the one secret that agent holds."""
+        return self.callers_dir / name / "token"
 
 
 def _write_secret(path: Path, value: str, mode: int = 0o600) -> None:
@@ -95,18 +134,24 @@ def _write_secret(path: Path, value: str, mode: int = 0o600) -> None:
     Written beside it and renamed over it, so a service reading the pass at that
     moment sees the old one or the new one, never a partial one.
     """
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".new")
     tmp.write_text(value)
     tmp.chmod(mode)
     tmp.replace(path)
 
 
-def init(folder: Folder) -> None:
-    """Create the folder and empty pass files, so compose can mount the verify pass before it is filled."""
+def init(folder: Folder, callers: Sequence[str] = ()) -> None:
+    """Create the folder and the subfolders the containers mount, so compose can mount them before set-up fills them."""
     folder.dir.mkdir(mode=0o700, exist_ok=True)
-    for path, mode in ((folder.sign, 0o600), (folder.verify, 0o644)):
-        path.touch(exist_ok=True)
-        path.chmod(mode)
+    for sub in (
+        folder.verify_dir,
+        folder.actuator_dir,
+        folder.callers_dir,
+        *(folder.caller(c).parent for c in callers),
+    ):
+        sub.mkdir(mode=0o755, parents=True, exist_ok=True)
+        sub.chmod(0o755)
 
 
 def _call(
@@ -181,6 +226,30 @@ def _revoke(old: str, root: str) -> None:
             _call("POST", "auth/token/revoke", {"token": old}, root)
 
 
+def tokens(folder: Folder, callers: Sequence[str]) -> list[str]:
+    """Make the actuator's tokens that are missing: the operator's and one per caller. Returns the names made.
+
+    Random, made once and kept, so an agent keeps its token across restarts;
+    delete a file to rotate that token. They are not OpenBao passes: the
+    actuator checks them itself, and only it holds the sign pass.
+    """
+    made = []
+    for name, path in ((OPERATOR, folder.operator), *((c, folder.caller(c)) for c in callers)):
+        if not path.exists() or not path.read_text().strip():
+            _write_secret(path, secrets.token_urlsafe(32), 0o644)
+            made.append(name)
+    return made
+
+
+def _retire_flat_passes(folder: Folder, root: str) -> None:
+    """Once: revoke and remove the passes kept at the folder's top before each container got a subfolder."""
+    for name in ("sign.token", "verify.token"):
+        old = folder.dir / name
+        if old.is_file():
+            _revoke(old.read_text().strip(), root)
+            old.unlink()
+
+
 def setup(folder: Folder) -> None:
     """Initialise and unseal if needed; Transit and its key once; the two policies and a fresh pass for each."""
     root = _unsealed_root(folder)
@@ -194,13 +263,14 @@ def setup(folder: Folder) -> None:
         _call("POST", f"transit/keys/{KEY}", {"type": "ed25519", "exportable": False}, root)
     for name, rules in POLICIES.items():
         _call("PUT", f"sys/policies/acl/{name}", {"policy": rules}, root)
+    _retire_flat_passes(folder, root)
     for name, path in (("sign", folder.sign), ("verify", folder.verify)):
         body = {"policies": [name], "no_default_policy": True, "ttl": PASS_TTL}
         auth = _call("POST", "auth/token/create", body, root).get("auth")
         if not isinstance(auth, dict) or not auth.get("client_token"):
             raise RuntimeError(f"no {name} pass in OpenBao's answer")
         old = path.read_text().strip() if path.exists() else ""
-        _write_secret(path, str(auth["client_token"]), 0o600 if name == "sign" else 0o644)
+        _write_secret(path, str(auth["client_token"]), 0o644)  # read by one container each (see Layout and modes)
         _revoke(old, root)  # after the new pass is in place, so a reader never meets a revoked one
 
 
@@ -227,23 +297,28 @@ def signer(folder: Folder) -> TransitSigner:
     pass_ = folder.sign.read_text().strip()
     if not pass_:
         raise RuntimeError("no sign pass: run `make up`")
-    return TransitSigner(HOST_ADDR, pass_)
+    return TransitSigner(HOST_ADDR, pass_, caller=OPERATOR)
 
 
 def main(argv: list[str] | None = None) -> int:
     """`init`, `setup` or `check`, on the vault folder `--dir` names."""
     parser = argparse.ArgumentParser(prog="wyld3rness-vault", description=__doc__.splitlines()[0])
     parser.add_argument("--dir", type=Path, required=True, help="the vault's folder on the host (git-ignored)")
+    parser.add_argument("--callers", nargs="*", default=[], help="the agents that get an actuator token")
     parser.add_argument("cmd", choices=["init", "setup", "check"])
     args = parser.parse_args(argv)
     folder = Folder(args.dir)
     if args.cmd == "init":
-        init(folder)
+        init(folder, args.callers)
         print(f"vault folder ready: {folder.dir.name}/")
     elif args.cmd == "setup":
         setup(folder)
+        made = tokens(folder, args.callers)
         check(folder)
-        print(f"vault ready: key {KEY!r}, a sign pass and a verify pass in {folder.dir.name}/ (none shown)")
+        print(
+            f"vault ready: key {KEY!r}, a sign pass and a verify pass in {folder.dir.name}/; "
+            f"actuator tokens {', '.join(made) + ' made' if made else 'kept'} (none shown)"
+        )
     else:
         check(folder)
         print(f"vault check passed: signing works, clock skew {clock_skew_s():+.1f} s")
