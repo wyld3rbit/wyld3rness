@@ -7,10 +7,11 @@
 # its own, so the real commands stay readable in one place each.
 
 .DEFAULT_GOAL := help
-.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case diagnose oncall oncall-test oncall-results injection golden ingest audit verify-attestation gate-at-commit gate-at-push check
+.PHONY: help adr-snapshot setup up down llm-key console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case diagnose oncall oncall-test oncall-results injection golden ingest audit verify-attestation gate-at-commit gate-at-push check
 
 help:
 	@echo "First time:       make setup"
+	@echo "Hosted model key: make llm-key PROVIDER=anthropic   (asked for without echo, kept in OpenBao only)"
 	@echo "Start / stop:     make up   make down   (everything: the vault, Langfuse on 127.0.0.1:3000, the services, simprod on 127.0.0.1:8100)"
 	@echo "Simulated prod:   make load-test   make controls-pilot   make controls   make record-incidents"
 	@echo "On call:          make oncall [STORMS=8] [SEED=3] [DECIDER=model|runbook|chain]   (storms with FindyFixy's loop as the arm)"
@@ -29,7 +30,7 @@ help:
 	@echo "Before a commit:  make check   make audit"
 
 # Product targets: see code/Makefile for what each one runs.
-setup up down load-test controls-pilot controls record-incidents import-incidents eval-baselines console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
+setup up down llm-key load-test controls-pilot controls record-incidents import-incidents eval-baselines console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
 	$(MAKE) -C code $@
 
 # Targets that take a value are forwarded explicitly, because the pattern rule

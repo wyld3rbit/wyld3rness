@@ -28,10 +28,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import json
 from typing import Any
 
-from wyld3rness.loop.env import Action
+from wyld3rness.loop.env import Action, canonical
 
 
 @dataclass(frozen=True)
@@ -63,11 +62,6 @@ class Reconciled:
         return not (self.unrecorded or self.unclaimed or self.reused or self.refused)
 
 
-def _key(name: str, args: Mapping[str, Any]) -> str:
-    """An action as one comparable string: its name and its arguments in canonical JSON. Pure."""
-    return name + json.dumps(dict(args), sort_keys=True, separators=(",", ":"))
-
-
 def acts_in(events: Sequence[Any]) -> list[tuple[str, Action]]:
     """Every act and undo the loop started, in order, from an incident's events. Pure.
 
@@ -95,9 +89,9 @@ def reconcile(acts: Sequence[tuple[str, Action]], records: Sequence[SystemRecord
     out.refused.extend(r for r in records if r.refused)
     used = [False] * len(accepted)
     for step, action in acts:
-        want = _key(action.name, action.args)
+        want = canonical(action)
         for i, record in enumerate(accepted):
-            if not used[i] and _key(record.action, record.args) == want:
+            if not used[i] and canonical(Action(record.action, dict(record.args))) == want:
                 used[i] = True
                 out.matched.append((step, record))
                 break

@@ -69,13 +69,45 @@ services:
     env_file: [.gateway/gateway.env]
     volumes:
       - ./gateway/config.yaml:/config.yaml:ro
+      # Hosted providers' keys, written by llm-keys into memory-only storage; a hosted model reads its
+      # key with params.apiKey: {file: /run/llm-keys/<provider>}.
+      - llm-keys:/run/llm-keys:ro
     ports:
       - "127.0.0.1:4000:3000"
     networks: [default, agents]  # agents: the on-call agent's model calls
     # Ollama and Langfuse run on the host, reached from the container by this name.
     extra_hosts: ["host.docker.internal:host-gateway"]
+    # The key files must exist before the gateway reads its config (a hosted model's apiKey: {file:}).
+    depends_on:
+      llm-keys: {condition: service_healthy}
     # Hardening: a read-only root filesystem, no Linux capabilities, no privilege escalation; the
     # image already runs as a non-root user (65532).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # The gateway's key writer (gateway/llm-keys.hcl): OpenBao Agent, with a pass that may only read
+  # provider keys, renders each into the memory-only volume llm-keys, which the gateway mounts
+  # read-only. Uses the vault's own image (code/infra/openbao/), built by `make up` first.
+  llm-keys:
+    image: wyld3rness-openbao:local
+    pull_policy: never
+    command: ["agent", "-config=/agent/llm-keys.hcl"]
+    environment:
+      SKIP_SETCAP: "true"
+    volumes:
+      - ./gateway/llm-keys.hcl:/agent/llm-keys.hcl:ro
+      - ../../infra/openbao/.bao/llm-keys:/run/bao/llm-keys:ro
+      - llm-keys:/run/llm-keys
+    networks: [bao]
+    healthcheck:
+      # Healthy once every provider's key file is rendered (empty when no key was entered).
+      test: ["CMD", "sh", "-c", "test -f /run/llm-keys/anthropic && test -f /run/llm-keys/openai"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    init: true
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -164,6 +196,12 @@ services:
 
 volumes:
   pgdata:
+  # Hosted providers' keys: RAM only, gone when the VM stops; llm-keys renders them again at start.
+  llm-keys:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,mode=1777"
 
 networks:
   default: {}
