@@ -293,3 +293,18 @@ Evidence: `2026-12-02-d8-cost-sync-fix-commit` (the run), `2026-12-02-d8-cost-ex
 - **Priced once: passes again**, 40 records in 40 of 40 case traces, all the gateway's.
 - **Expected cost and no answer changed: pass again.** The same token counts as run 1 (59,789 input, of which 17,020 cache reads, and 2,231 output), and cause right 14 of 40 (35%), fix right 15 of 40 (38%).
 - **Caller named: still not checked.** The gateway reads its configuration through a single-file mount, and the merge wrote a new file in place of the old one, so the running gateway still sees the old configuration until it restarts.
+
+### Results, run 3: one on-call storm after the gateway restart
+Evidence: `2026-12-02-d8-cost-caller-oncall` (the storm), `2026-12-02-d8-cost-caller-readout` (its charged events against the trace backend).
+
+One storm (`retry_storm`), resolved on the first try and judged the same by the driver (agree). The loop made one model call, so this run checks the path, not a spread.
+
+- **Caller named: passes for `oncall`.** The call's one priced record carries `attributes.gen_ai.agent.name = oncall`, read from the gateway key's metadata. No other record in the storm's window is priced.
+- **Same total: passes.** The incident's one `charged` event (1,671 input tokens, 44 output) costs $0.00010115, and so does the gateway's record of it: a gap of $0.000000000, with the same token counts.
+- **Priced once: passes**, with the record a trace of its own, as the amended protocol expects, since the on-call loop opens no trace.
+- **One note:** the `charged` event carries no `cached_input_tokens`, because the model server reported no cache reads on this cold first call, and the event omits an unset field. The backend's record shows none either.
+
+### What the trace backend's dashboards can show (probe, read-only)
+Evidence: `2026-12-02-d8-langfuse-dashboard-probe` (two runs).
+
+Langfuse v4.72.0 serves its dashboard API under `/api/public/unstable/` (widgets, dashboards and placements), and this project had no dashboard or widget yet. Its metrics API groups cost by model (`providedModelName`) and splits it into `inputCost` and `outputCost`. The input cost includes cache reads: for `qwen3:4b-instruct` the two sum to the total. The API does not group by a metadata key, so cost cannot be split by caller in one chart, but it filters on one. A filter on `attributes.gen_ai.agent.name = oncall` returned the storm's one record. Cost does not group by trace name either: the gateway's records in a joined trace report no trace name, so cost per case or incident comes from the evaluation report and the event log, not from a dashboard grouping.
