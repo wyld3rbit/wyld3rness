@@ -62,11 +62,6 @@ class Reconciled:
         return not (self.unrecorded or self.unclaimed or self.reused or self.refused)
 
 
-def _key(name: str, args: Mapping[str, Any]) -> str:
-    """An action as one comparable string (`canonical`): 10 and 10.0 are the same argument. Pure."""
-    return canonical(Action(name, dict(args)))
-
-
 def acts_in(events: Sequence[Any]) -> list[tuple[str, Action]]:
     """Every act and undo the loop started, in order, from an incident's events. Pure.
 
@@ -94,9 +89,9 @@ def reconcile(acts: Sequence[tuple[str, Action]], records: Sequence[SystemRecord
     out.refused.extend(r for r in records if r.refused)
     used = [False] * len(accepted)
     for step, action in acts:
-        want = _key(action.name, action.args)
+        want = canonical(action)
         for i, record in enumerate(accepted):
-            if not used[i] and _key(record.action, record.args) == want:
+            if not used[i] and canonical(Action(record.action, dict(record.args))) == want:
                 used[i] = True
                 out.matched.append((step, record))
                 break

@@ -10,7 +10,7 @@
 #      findyfixy.pth and simprod.pth), each a single line naming its src/ folder.
 # On any finding, stop and read it. Do not upgrade or remove to make it pass.
 
-.PHONY: audit hooks scan up down setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results injection
+.PHONY: audit hooks scan up down llm-key setup ingest console triage test test-harness lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case golden verify-attestation load-test controls-pilot controls record-incidents import-incidents eval-baselines harness-install diagnose oncall oncall-test oncall-results injection
 
 # Memory for the Colima VM, in GB: 8, because `make up` starts Langfuse and simprod with the rest.
 # Changing it needs the VM to restart, so run `make down` first; `make up` stops and says so when
@@ -34,11 +34,12 @@ RUN := uv run --all-packages
 # up: everything, in one command, each step waiting until its services are healthy:
 #   1. the container runtime if it is off, and a stop with what to do if it runs with less
 #      memory than COLIMA_MEMORY
-#   2. the vault (infra/openbao/), unsealed and given its signing key and fresh passes,
-#      and the actuator's tokens made once (the operator's, the oncall agent's), all
-#      written to the git-ignored infra/openbao/.bao/ and never printed
+#   2. the vault (infra/openbao/), unsealed and given its signing key, its key store with an
+#      empty slot per hosted provider, fresh passes, and the actuator's tokens made once (the
+#      operator's, the oncall agent's), all written to the git-ignored infra/openbao/.bao/ and
+#      never printed
 #   3. Langfuse, with its secrets written once (infra/langfuse/.env, 0600)
-#   4. FindyFixy's services (database, Adminer, model gateway, actuator), with any missing
+#   4. FindyFixy's services (database, Adminer, model gateway, its key writer, actuator), with any missing
 #      model-gateway key made first (examples/findyfixy/.gateway/, git-ignored), and the
 #      on-call agent's image built (the driver starts one container per incident); both
 #      images' requirements exported from uv.lock with hashes
@@ -57,13 +58,15 @@ up:
 	@docker rm -f simprod-openbao-1 >/dev/null 2>&1 || true
 	$(VAULT) init --callers oncall
 	docker compose -f $(VAULT_COMPOSE) up -d --build --wait --remove-orphans
-	$(VAULT) setup --callers oncall
+	$(VAULT) setup --callers oncall --providers anthropic openai
 	@test -f infra/langfuse/.env || $(RUN) python infra/langfuse/new_env.py
 	docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env up -d --wait --remove-orphans
 	$(RUN) findyfixy-gateway-keys
 	uv export --frozen --package wyld3rness --no-dev --no-emit-workspace --format requirements-txt -o $(APP_DIR)/.actuator-requirements.txt > /dev/null
 	uv export --frozen --package findyfixy --no-dev --no-emit-workspace --format requirements-txt -o $(APP_DIR)/.agent-requirements.txt > /dev/null
 	docker compose -f $(APP_COMPOSE) up -d --build --wait --remove-orphans
+	@# The key writer holds its vault pass in memory: renewed by the set-up above, it needs a fresh start.
+	docker compose -f $(APP_COMPOSE) up -d --force-recreate --no-deps --wait llm-keys
 	docker compose -f $(APP_COMPOSE) --profile agent build agent
 	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
 	$(RUN) findyfixy-prices
@@ -84,6 +87,13 @@ down:
 	colima stop
 	@if colima status >/dev/null 2>&1; then echo "FAILED: Colima is still running"; exit 1; fi
 	@echo "Colima is stopped."
+
+# llm-key: store a hosted provider's API key in OpenBao, asked for without echoing it; the
+# gateway's key writer renders it into memory-only storage within a minute. Nothing is written to
+# a file on the host.  make llm-key PROVIDER=anthropic
+llm-key:
+	@test -n "$(PROVIDER)" || { echo "make llm-key needs PROVIDER=<a provider make up gave a slot to>"; exit 2; }
+	$(VAULT) put-key $(PROVIDER)
 
 # load-test: a rate ramp, then three soaks at the chosen rate, about 25 minutes.
 # Needs make up. Prints the verdict and writes examples/simprod/results/loadtest-<UTC>.json.

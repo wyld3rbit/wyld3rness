@@ -186,13 +186,3 @@ def test_over_http_a_malformed_request_is_answered_400_and_counts_as_not_sent(se
 
     applied = ActuatorEnv(world, url, tmp / "oncall", "I", post=no_args).apply(act("a"), "")
     assert applied.detail == f"{NOT_SENT}: the actuator answered 400" and world.sent == []
-
-
-def test_equal_actions_compare_equal_whatever_the_number_spelling() -> None:
-    from wyld3rness.loop.env import canonical
-    from wyld3rness.loop.reconcile import _key
-
-    a = Action("rate_cap", {"key": "k", "rps": 10.0, "nested": {"shards": [1.0, 2]}})
-    b = Action("rate_cap", {"nested": {"shards": [1, 2.0]}, "rps": 10, "key": "k"})
-    assert canonical(a) == canonical(b) and _key(a.name, a.args) == _key(b.name, b.args)
-    assert canonical(a) != canonical(Action("rate_cap", {"key": "k", "rps": 10.5}))

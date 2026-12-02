@@ -43,3 +43,15 @@ def test_the_makefile_starts_the_agent_as_the_console_does() -> None:
     assert f"AGENT_VIEW := --loop-view {' '.join(container.VIEW)}" in make
     assert f"--allow {' '.join(container.ALLOW)}" in make
     assert f"--unreachable {' '.join(container.UNREACHABLE)}" in make
+
+
+def test_the_key_writer_renders_exactly_the_providers_make_up_gives_slots_to() -> None:
+    """A provider with a slot but no template, or a template but no slot, never reaches the gateway."""
+    rendered = set(
+        re.findall(
+            r'destination = "/run/llm-keys/([\w-]+)"',
+            (CODE / "examples" / "findyfixy" / "gateway" / "llm-keys.hcl").read_text(),
+        )
+    )
+    slots = set(re.search(r"--providers ([\w -]+)\n", (CODE / "Makefile").read_text()).group(1).split())  # type: ignore[union-attr]
+    assert rendered == slots and rendered

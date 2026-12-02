@@ -14,7 +14,12 @@
                                  one it replaces: the sign pass (actuator/, mounted into the
                                  actuator) and the verify pass (verify/, mounted into the
                                  services); and the actuator's tokens, made once: the
-                                 operator's (actuator/) and one per agent (callers/<name>/)
+                                 operator's (actuator/) and one per agent (callers/<name>/);
+                                 a key store (kv/) with an empty slot per hosted provider, and a
+                                 pass that may only read it (llm-keys/), for the gateway's key
+                                 writer
+      make llm-key PROVIDER=…    `put-key`: asks for a provider's key without echoing it and stores
+                                 it in OpenBao; nothing touches a file on the host
 
 Nothing here prints a key, a token or a pass. `.bao/` is git-ignored and kept
 out of every build context (.dockerignore).
@@ -23,7 +28,8 @@ Layout and modes: the folder is 0700, which keeps every other user of the host
 out; the root token and the unseal key sit at its top, 0600. What a container
 reads sits in a subfolder of its own, which the container mounts: verify/ (the
 services), actuator/ (the sign pass and the operator's token), callers/<name>/
-(one agent's token; the actuator mounts callers/ whole). A folder, not a file,
+(one agent's token; the actuator mounts callers/ whole), llm-keys/ (the gateway's
+key writer's pass, which may only read provider keys). A folder, not a file,
 is mounted because a pass is renewed by writing a new file and renaming it over
 the old one, and a container that mounted the file keeps the old one, which the
 renewal revokes. Subfolders are 0755 and the files 0644, because a file shared
@@ -55,8 +61,10 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import getpass
 import json
 from pathlib import Path
+import re
 import secrets
 import sys
 import time
@@ -71,9 +79,12 @@ OPERATOR = "operator"  # the caller named in passes the host signs: the driver's
 PASS_TTL = "720h"  # 30 days; every `make up` makes fresh ones and revokes the old
 INIT_TIMEOUT_S = 120.0  # init and unseal: Raft takes seconds, and an abandoned init loses its keys
 MAX_SKEW_S = TTL_S / 4  # a quarter of a token's life
+LLM_KEYS = "kv/data/llm"  # each provider's key at kv/data/llm/<provider>, field api_key
 POLICIES = {
     "sign": f'path "transit/sign/{KEY}" {{ capabilities = ["update"] }}',
     "verify": f'path "transit/verify/{KEY}" {{ capabilities = ["update"] }}',
+    # The key writer beside the model gateway reads provider keys and nothing else.
+    "llm-keys": f'path "{LLM_KEYS}/*" {{ capabilities = ["read"] }}',
 }
 
 
@@ -123,6 +134,16 @@ class Folder:
         """The operator's token for the actuator (0644): the driver opens each incident with it."""
         return self.actuator_dir / "operator.token"
 
+    @property
+    def llm_keys_dir(self) -> Path:
+        """The folder the gateway's key writer mounts: its read-only pass for provider keys."""
+        return self.dir / "llm-keys"
+
+    @property
+    def llm_keys_pass(self) -> Path:
+        """The key writer's pass (0644): it may read kv/data/llm/* and nothing else."""
+        return self.llm_keys_dir / "token"
+
     def caller(self, name: str) -> Path:
         """Agent `name`'s token for the actuator (0644): the one secret that agent holds."""
         return self.callers_dir / name / "token"
@@ -148,10 +169,20 @@ def init(folder: Folder, callers: Sequence[str] = ()) -> None:
         folder.verify_dir,
         folder.actuator_dir,
         folder.callers_dir,
+        folder.llm_keys_dir,
         *(folder.caller(c).parent for c in callers),
     ):
         sub.mkdir(mode=0o755, parents=True, exist_ok=True)
         sub.chmod(0o755)
+
+
+class VaultError(RuntimeError):
+    """An error answer from OpenBao, with its HTTP status, so a caller can tell "not there" (404) from a failure."""
+
+    def __init__(self, status: int, message: str) -> None:
+        """`status` is the HTTP status; the message carries OpenBao's own error text."""
+        super().__init__(message)
+        self.status = status
 
 
 def _call(
@@ -165,7 +196,7 @@ def _call(
         with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"{method} {path}: {e.code} {e.read().decode(errors='replace')}") from None
+        raise VaultError(e.code, f"{method} {path}: {e.code} {e.read().decode(errors='replace')}") from None
     answer: dict[str, object] = json.loads(raw) if raw else {}
     return answer
 
@@ -241,30 +272,39 @@ def tokens(folder: Folder, callers: Sequence[str]) -> list[str]:
     return made
 
 
-def _retire_flat_passes(folder: Folder, root: str) -> None:
-    """Once: revoke and remove the passes kept at the folder's top before each container got a subfolder."""
-    for name in ("sign.token", "verify.token"):
-        old = folder.dir / name
-        if old.is_file():
-            _revoke(old.read_text().strip(), root)
-            old.unlink()
+def setup(folder: Folder, providers: Sequence[str] = ()) -> None:
+    """Initialise and unseal if needed; Transit and its key once; the key store; the policies and a fresh pass each.
 
-
-def setup(folder: Folder) -> None:
-    """Initialise and unseal if needed; Transit and its key once; the two policies and a fresh pass for each."""
+    Each of `providers` gets an empty key at kv/data/llm/<provider> if it has
+    none, so the gateway's key writer always has something to render: an empty
+    key file means "no key entered yet", and a hosted model then answers 401.
+    """
     root = _unsealed_root(folder)
     mounts = _call("GET", "sys/mounts", None, root)
     listed = mounts.get("data", mounts)
     if not isinstance(listed, dict) or "transit/" not in listed:
         _call("POST", "sys/mounts/transit", {"type": "transit"}, root)
+    if not isinstance(listed, dict) or "kv/" not in listed:
+        _call("POST", "sys/mounts/kv", {"type": "kv", "options": {"version": "2"}}, root)
+    if not isinstance(listed, dict) or "kv/" not in listed:
+        _await_kv(root)
+    for provider in providers:
+        _check_provider(provider)
+        try:
+            _call("GET", f"{LLM_KEYS}/{provider}", None, root)
+        except VaultError as exc:
+            if exc.status != 404:  # only "not there" means empty: never overwrite a key on any other error
+                raise
+            _call("POST", f"{LLM_KEYS}/{provider}", {"data": {"api_key": ""}}, root)
     try:
         _call("GET", f"transit/keys/{KEY}", None, root)
-    except RuntimeError:  # not there yet: made once, so every pass and token signed before stays valid
+    except VaultError as exc:  # not there yet: made once, so every pass and token signed before stays valid
+        if exc.status != 404:
+            raise
         _call("POST", f"transit/keys/{KEY}", {"type": "ed25519", "exportable": False}, root)
     for name, rules in POLICIES.items():
         _call("PUT", f"sys/policies/acl/{name}", {"policy": rules}, root)
-    _retire_flat_passes(folder, root)
-    for name, path in (("sign", folder.sign), ("verify", folder.verify)):
+    for name, path in (("sign", folder.sign), ("verify", folder.verify), ("llm-keys", folder.llm_keys_pass)):
         body = {"policies": [name], "no_default_policy": True, "ttl": PASS_TTL}
         auth = _call("POST", "auth/token/create", body, root).get("auth")
         if not isinstance(auth, dict) or not auth.get("client_token"):
@@ -272,6 +312,44 @@ def setup(folder: Folder) -> None:
         old = path.read_text().strip() if path.exists() else ""
         _write_secret(path, str(auth["client_token"]), 0o644)  # read by one container each (see Layout and modes)
         _revoke(old, root)  # after the new pass is in place, so a reader never meets a revoked one
+
+
+def _check_provider(provider: str) -> None:
+    """Refuse a provider name that is not a plain lowercase word: it becomes part of a vault path."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", provider):
+        raise RuntimeError(f"{provider!r} is not a provider name (lowercase letters, digits, dashes)")
+
+
+def _await_kv(root: str, timeout_s: float = 30.0, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Wait until a just-enabled key store answers: KV version 2 refuses reads and writes for a moment first."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            _call("GET", "kv/config", None, root)
+            return
+        except VaultError:
+            if time.monotonic() > deadline:
+                raise
+            sleep(0.5)
+
+
+def put_key(folder: Folder, provider: str, key: str) -> None:
+    """Store `provider`'s API key in OpenBao, never on disk; the gateway's key writer picks it up within a minute.
+
+    Only a provider with a slot (made by `setup --providers`) is accepted: a key
+    stored anywhere else would never reach the gateway.
+    """
+    _check_provider(provider)
+    if not key.strip():
+        raise RuntimeError("no key given: nothing stored")
+    root = _unsealed_root(folder)
+    try:
+        _call("GET", f"{LLM_KEYS}/{provider}", None, root)
+    except VaultError as exc:
+        if exc.status == 404:
+            raise RuntimeError(f"{provider!r} has no key slot: `make up` makes one per configured provider") from None
+        raise
+    _call("POST", f"{LLM_KEYS}/{provider}", {"data": {"api_key": key.strip()}}, root)
 
 
 def clock_skew_s() -> float:
@@ -305,20 +383,29 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wyld3rness-vault", description=__doc__.splitlines()[0])
     parser.add_argument("--dir", type=Path, required=True, help="the vault's folder on the host (git-ignored)")
     parser.add_argument("--callers", nargs="*", default=[], help="the agents that get an actuator token")
-    parser.add_argument("cmd", choices=["init", "setup", "check"])
+    parser.add_argument("--providers", nargs="*", default=[], help="setup: the hosted providers that get a key slot")
+    parser.add_argument("cmd", choices=["init", "setup", "check", "put-key"])
+    parser.add_argument("provider", nargs="?", help="put-key: the provider whose key is asked for (not echoed)")
     args = parser.parse_args(argv)
     folder = Folder(args.dir)
     if args.cmd == "init":
         init(folder, args.callers)
         print(f"vault folder ready: {folder.dir.name}/")
     elif args.cmd == "setup":
-        setup(folder)
+        setup(folder, args.providers)
         made = tokens(folder, args.callers)
         check(folder)
         print(
-            f"vault ready: key {KEY!r}, a sign pass and a verify pass in {folder.dir.name}/; "
+            f"vault ready: key {KEY!r}, fresh sign, verify and key-writer passes in {folder.dir.name}/; "
             f"actuator tokens {', '.join(made) + ' made' if made else 'kept'} (none shown)"
         )
+    elif args.cmd == "put-key":
+        if not args.provider:
+            parser.error("put-key needs the provider, e.g. put-key anthropic")
+        if not sys.stdin.isatty():  # getpass would read with echo on and could print the key
+            parser.error("put-key reads the key from a terminal only, so it is never shown")
+        put_key(folder, args.provider, getpass.getpass(f"{args.provider} API key (not shown): "))
+        print(f"{args.provider} key stored in OpenBao; the gateway reads it within a minute (not shown)")
     else:
         check(folder)
         print(f"vault check passed: signing works, clock skew {clock_skew_s():+.1f} s")
