@@ -54,6 +54,7 @@ from wyld3rness.loop.env import Action
 
 HOST_ADDR = "http://127.0.0.1:8200"
 PASS_TTL = "720h"  # 30 days; every `make up` makes fresh ones and revokes the old
+INIT_TIMEOUT_S = 120.0  # init and unseal: Raft takes seconds, and an abandoned init loses its keys
 MAX_SKEW_S = TTL_S / 4  # a quarter of a token's life
 POLICIES = {
     "sign": f'path "transit/sign/{KEY}" {{ capabilities = ["update"] }}',
@@ -108,13 +109,15 @@ def init(folder: Folder) -> None:
         path.chmod(mode)
 
 
-def _call(method: str, path: str, body: dict[str, object] | None, token: str = "") -> dict[str, object]:
+def _call(
+    method: str, path: str, body: dict[str, object] | None, token: str = "", timeout: float = 5
+) -> dict[str, object]:
     """One call to OpenBao's HTTP API on the host. Raises with OpenBao's error text on failure."""
     data = json.dumps(body).encode() if body is not None else None
     headers = {"X-Vault-Token": token} if token else {}
     req = urllib.request.Request(f"{HOST_ADDR}/v1/{path}", data, headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} {path}: {e.code} {e.read().decode(errors='replace')}") from None
@@ -147,7 +150,9 @@ def _await_active(timeout_s: float = 30.0, sleep: Callable[[float], None] = time
 def _unsealed_root(folder: Folder) -> str:
     """Initialise OpenBao if it is empty and unseal it if sealed; return the root token."""
     if not _health().get("initialized"):
-        answer = _call("PUT", "sys/init", {"secret_shares": 1, "secret_threshold": 1})
+        # Raft writes its first keys during init: 7.2 s measured here. A client that gives up
+        # sooner leaves a vault initialised with keys nobody received, which no one can unseal.
+        answer = _call("PUT", "sys/init", {"secret_shares": 1, "secret_threshold": 1}, timeout=INIT_TIMEOUT_S)
         keys, root = answer.get("keys_base64"), answer.get("root_token")
         if not isinstance(keys, list) or not keys or not isinstance(root, str):
             raise RuntimeError("OpenBao's init answer had no key or root token")
@@ -159,7 +164,7 @@ def _unsealed_root(folder: Folder) -> str:
                 f"OpenBao keeps its data but {folder.unseal} is missing: it cannot be unsealed. "
                 "To start over, delete the vault's storage volume (`docker compose down -v` on its compose file)"
             )
-        _call("PUT", "sys/unseal", {"key": folder.unseal.read_text().strip()})
+        _call("PUT", "sys/unseal", {"key": folder.unseal.read_text().strip()}, timeout=INIT_TIMEOUT_S)
     _await_active()
     if not folder.root.exists() or not folder.root.read_text().strip():
         raise RuntimeError(
