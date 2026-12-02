@@ -1,8 +1,11 @@
-# Build contexts rooted at code/ (the actuator's image, examples/findyfixy/Dockerfile) send only what
+# Build contexts rooted at code/ (FindyFixy's images, examples/findyfixy/Dockerfile) send only what
 # the image copies: everything else, the .venv and every secret folder included, stays out.
 *
 !src/wyld3rness
 !examples/findyfixy/src/findyfixy
 !examples/findyfixy/.actuator-requirements.txt
+!examples/findyfixy/.agent-requirements.txt
+!examples/findyfixy/config
+!examples/findyfixy/data
 **/__pycache__
 **/*.pyc

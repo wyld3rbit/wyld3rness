@@ -1,4 +1,4 @@
-"""The actuator's image and simprod's share one patched base: a rescan that moves one must move both."""
+"""FindyFixy's images and simprod's share one patched base: a rescan that moves one must move both."""
 
 from pathlib import Path
 import re
@@ -9,7 +9,7 @@ CODE = Path(__file__).resolve().parents[3]
 def _base(dockerfile: Path) -> tuple[str, list[str]]:
     """The FROM line and the pinned Debian fixes of a Dockerfile."""
     text = dockerfile.read_text()
-    return re.search(r"^FROM .+$", text, re.M).group(0), sorted(re.findall(r"\b[\w.-]+=[\w.:+~-]+", text))  # type: ignore[union-attr]
+    return re.search(r"^FROM (\S+)", text, re.M).group(1), sorted(re.findall(r"\b[\w.-]+=[\w.:+~-]+", text))  # type: ignore[union-attr]
 
 
 def test_the_actuator_image_and_simprods_carry_the_same_base_and_pins() -> None:

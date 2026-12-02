@@ -31,6 +31,7 @@ services:
       POSTGRES_DB: triage
     ports:
       - "127.0.0.1:5432:5432"
+    networks: [default, agents]  # agents: recall for the on-call agent
     volumes:
       # Named volume: rows survive container removal. Without it the data lives in
       # the container's writable layer and `docker compose down` deletes it.
@@ -70,6 +71,7 @@ services:
       - ./gateway/config.yaml:/config.yaml:ro
     ports:
       - "127.0.0.1:4000:3000"
+    networks: [default, agents]  # agents: the on-call agent's model calls
     # Ollama and Langfuse run on the host, reached from the container by this name.
     extra_hosts: ["host.docker.internal:host-gateway"]
     # Hardening: a read-only root filesystem, no Linux capabilities, no privilege escalation; the
@@ -95,6 +97,7 @@ services:
     build:
       context: ../..
       dockerfile: examples/findyfixy/Dockerfile
+      target: actuator
     image: findyfixy-actuator:local
     command: ["python", "-m", "findyfixy.oncall.actuator", "--callers", "oncall"]
     volumes:
@@ -113,6 +116,48 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # The on-call agent: the loop and its deciders (python -m findyfixy.oncall), one container per
+  # incident, started by the storm driver with `docker compose run` (profile "agent": `make up` builds
+  # it and starts nothing).
+  #
+  #   agent (agents network only: no route to the host, the vault or the internet)
+  #     ├─► actuator :8400   every action, with its own token
+  #     ├─► gateway :3000    every model call, with its own key
+  #     ├─► db :5432         recall
+  #     └─► edge :8000       simprod, read through the edge's allow-list
+  #
+  # What it holds: its gateway key, its actuator token, the event-log folder, the model names
+  # (.env), the embedder's weights read-only. Not the vault's folder, no other caller's key, no
+  # provider key, no Docker socket. Tracing is off: Langfuse is not on its network, and the gateway
+  # traces every model call. The image carries torch's GPU libraries, unused here (Dockerfile).
+  agent:
+    profiles: [agent]
+    build:
+      context: ../..
+      dockerfile: examples/findyfixy/Dockerfile
+      target: agent
+    image: findyfixy-agent:local
+    env_file: [.env]
+    environment:
+      MODEL_GATEWAY_URL: http://gateway:3000
+      MODEL_GATEWAY_KEY_FILE: /run/gateway/oncall.key
+      DATABASE_URL: postgresql://postgres:dev@db:5432/triage
+      TRACING: "off"
+      HF_HUB_CACHE: /hf
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./.gateway/oncall.key:/run/gateway/oncall.key:ro
+      - ../../infra/openbao/.bao/callers/oncall:/run/bao/callers/oncall:ro
+      - ./reports:/repo/code/examples/findyfixy/reports
+      - ${HOME}/.cache/huggingface/hub:/hf:ro
+    networks: [agents]
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
 
 volumes:
   pgdata:

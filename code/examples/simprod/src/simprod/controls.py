@@ -139,6 +139,11 @@ STORM_FIXED = {"LEDGER_SHARDS": "4", "LEDGER_QUEUE_LIMIT": "100", "NOTIFY_SERVIC
 EDGE = "http://127.0.0.1:8100"
 ACTUATOR = "http://127.0.0.1:8400"  # the agent's actuator (wyld3rness.loop.actuator), in FindyFixy's compose file
 AGENT = "oncall"  # the caller the loop acts as at the actuator
+# The vault's folder on the host, where `make up` keeps the sign pass and the actuator's tokens.
+BAO = vault.Folder(Path(__file__).resolve().parents[4] / "infra" / "openbao" / ".bao")
+# Where the loop command reaches the edge, the actuator and its token: the host's addresses when it runs
+# on the host, its own network's when it runs in a container (`--loop-view`, set by the Makefile).
+LOOP_VIEW = {"edge": EDGE, "actuator": ACTUATOR, "token": str(BAO.caller(AGENT))}
 ACTOR = "controls"
 
 
@@ -202,10 +207,6 @@ def act(path: str, body: Mapping[str, object], actor: str = ACTOR, credential: s
         return {"path": path, "body": dict(body), "status": e.code, "answer": e.read().decode(errors="replace")}
     except OSError as e:  # refused, reset or timed out: the action may or may not have happened
         return {"path": path, "body": dict(body), "status": 0, "answer": f"{type(e).__name__}: {e}"}
-
-
-# The vault's folder on the host, where `make up` keeps the sign pass (code/infra/openbao/.bao/).
-BAO = vault.Folder(Path(__file__).resolve().parents[4] / "infra" / "openbao" / ".bao")
 
 
 def action_of(path: str, body: Mapping[str, object]) -> Action:
@@ -494,7 +495,8 @@ def loop_argv(cmd: Sequence[str], incident: str, wait_s: float, hold_s: float) -
     """The loop command with everything it needs to handle one incident, and nothing about the fault. Pure."""
     return [
         *cmd,
-        *("--incident", incident, "--edge", EDGE, "--actuator", ACTUATOR, "--caller-token", str(BAO.caller(AGENT))),
+        *("--incident", incident, "--edge", LOOP_VIEW["edge"], "--actuator", LOOP_VIEW["actuator"]),
+        *("--caller-token", LOOP_VIEW["token"]),
         *("--wait", f"{wait_s:g}", "--hold", f"{hold_s:g}"),
     ]
 
@@ -511,21 +513,31 @@ def last_json(output: str) -> JSON | None:
     return None
 
 
+STOP_GRACE_S = 15.0  # how long a timed-out loop has to stop on SIGTERM before SIGKILL
+
+
 def run_bounded(argv: Sequence[str], timeout_s: float) -> tuple[str, int | str]:
     """Run `argv` in its own process group; on timeout kill the whole group. Returns (output, exit code or "timeout").
 
     The loop command is a wrapper (uv) around the loop's process: killing the
     wrapper alone would leave the loop running into the next storm, still
     sending signed actions. A new session puts every process it starts in one
-    group, and the group is killed together.
+    group, and the group is killed together. The group gets SIGTERM first and
+    SIGKILL after STOP_GRACE_S: a loop running in a container is started by
+    `docker compose run`, which passes SIGTERM on to the container and stops it,
+    while SIGKILL would end the client and leave the container acting.
     """
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         output, _ = proc.communicate(timeout=timeout_s)
         return output, proc.returncode
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        output, _ = proc.communicate()
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            output, _ = proc.communicate(timeout=STOP_GRACE_S)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            output, _ = proc.communicate()
         return output, "timeout"
     except BaseException:  # this driver is being stopped (an interrupt): the loop's group goes with it
         with suppress(ProcessLookupError):
@@ -1348,6 +1360,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--attack-cmd", default="", help="one storm's attacks, for `injection` (it gets the storm's flags)"
     )
+    parser.add_argument(
+        "--loop-view",
+        nargs=3,
+        metavar=("EDGE", "ACTUATOR", "TOKEN"),
+        default=None,
+        help="the edge, the actuator and the token file as the loop command reaches them (default: the host's)",
+    )
     parser.add_argument("--storms", type=int, default=None, help="how many storms, for `loop` and `experiment`")
     parser.add_argument("--seed", type=int, default=None, help="the storms' seed; `experiment` requires it")
     parser.add_argument("--events", action="store_true", help="also print each storm's events as JSON lines")
@@ -1355,6 +1374,8 @@ def main(argv: list[str] | None = None) -> int:
         "--events-file", type=Path, default=None, help="also write the event lines to this file, new each run"
     )
     args = parser.parse_args(argv)
+    if args.loop_view:
+        LOOP_VIEW.update(zip(("edge", "actuator", "token"), args.loop_view, strict=True))
     if args.cmd == "results":  # reads a file only: no vault, no services, nothing to stop afterwards
         if args.file is None:
             print("`results` needs the experiment's results file", file=sys.stderr)
