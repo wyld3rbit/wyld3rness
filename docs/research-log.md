@@ -318,3 +318,19 @@ Evidence: `2026-12-02-d8-cost-caller-eval` (the run), `2026-12-02-d8-cost-caller
 - **Cost moves with the cache, not only with the work.** The same 40 prompts, with the same 59,789 input and 2,231 output tokens, read 17,459 tokens from the prompt cache against 17,020 in runs 1 and 2, so the run cost $0.003096 instead of $0.003116, 0.6% less. Which prefixes are still cached depends on what ran just before, so a cost comparison between two runs has to report cache reads beside the total, or a cache difference reads as a change in the work.
 
 All five measures of the protocol pass, over two evaluation runs and one storm. The storm made one model call, so its check covers the path but gives no spread.
+
+## 2026-12-02 · Protocol: one cost dashboard from a committed file (Day 8, step 2)
+
+### Question
+Does a dashboard made from a committed file show, for a measured run, the same cost the evaluation report and the event log give, split by caller, model and token type, and does a second sync keep the same dashboard?
+
+### Runs
+- `findyfixy-dashboard` twice, each run kept with its evidence: the first creates the dashboard, the second keeps it.
+- A read-back of each tile's own query (its view, metrics, dimensions and filters, as the file holds them) through the backend's metrics API, over two measured windows: run 4's evaluation (20:25:57 to 20:31:02 UTC) and run 3's storm (20:22:13 to 20:25:05 UTC).
+
+### Measures and what passes
+- **Same dashboard:** the second sync reports the same dashboard id and creates no new dashboard.
+- **Totals:** over run 4's window, total cost $0.003096195 and 40 model calls; the `eval` tile equals the total, and the `oncall` and `tools` tiles read nothing. Over run 3's window, the `oncall` tile reads $0.00010115 and the total equals it.
+- **By token type:** over run 4's window, uncached input $0.0021165, cache reads $0.000087295 and output $0.0008924, and tokens 42,330, 17,459 and 2,231.
+- **By model:** one row, `qwen3:4b-instruct`, with 40 calls and the same total.
+- Each within $0.000000001. A tile whose query the backend refuses, or reads otherwise, is reported with its query.
