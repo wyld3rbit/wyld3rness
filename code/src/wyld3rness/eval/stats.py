@@ -241,3 +241,15 @@ def reliability(points: Sequence[tuple[float, bool]], bins: int = 5) -> list[dic
                 }
             )
     return out
+
+
+def context_recall(rows: Sequence[tuple[Sequence[str], str]]) -> float | None:
+    """Share of rows whose retrieved labels contain the true one: (retrieved, truth) pairs. Pure.
+
+    This is context recall: did retrieval bring the answer into the context
+    at all. Labels are compared exactly, so no judge is needed; a miss here is
+    a retrieval failure that no ranking can recover. None with no rows.
+    """
+    if not rows:
+        return None
+    return sum(truth in retrieved for retrieved, truth in rows) / len(rows)

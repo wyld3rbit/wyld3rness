@@ -48,20 +48,9 @@ import sys
 from typing import Any
 
 from findyfixy.paths import DATA
-from findyfixy.triage.diagnosis import CAUSES, PlainAction, TargetedAction, fix_action, fix_label
+from findyfixy.triage.diagnosis import CAUSE_SERVICE, CAUSES, PlainAction, TargetedAction, fix_action, fix_label
 
 RECORDED_PATH = DATA / "simprod" / "incidents.jsonl"
-# Where each cause's fault sits: the memory row's service, as a responder files it.
-CAUSE_SERVICE: dict[str, str] = {
-    "retry_storm": "ledger",
-    "hot_shard": "ledger",
-    "compound": "ledger",
-    "config_push": "gateway",
-    "slow_dependency": "notifications",
-    "expired_credential": "ledger",
-    "pool_exhaustion": "gateway",
-    "disk_full": "ledger",
-}
 # simprod's action endpoints as the diagnosis's typed actions, and where each one's target is.
 ENDPOINTS: dict[str, tuple[str, str | None]] = {
     "/gateway/actions/backoff": ("backoff_on", None),

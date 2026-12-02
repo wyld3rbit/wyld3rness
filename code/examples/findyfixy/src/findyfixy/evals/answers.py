@@ -71,6 +71,7 @@ from findyfixy.paths import EVALS, REPORTS, ROOT, WORKSPACE
 from findyfixy.recorded import read_recorded
 from findyfixy.settings import MissingEnvironment, load_env, read_models
 from findyfixy.triage.graph import Recall
+from findyfixy.triage.record import RECALL_K
 from findyfixy.wiring import SharedRetrieval, stage_spans
 from wyld3rness.eval import cli
 from wyld3rness.eval.attest import Inputs, file_sha256
@@ -197,8 +198,10 @@ def open_live_session(
     under the harness's case span, and the scores land on it.
     """
     from findyfixy.llm import asker
+    from findyfixy.retrieval.numeric import NumericMemory
     from findyfixy.triage.graph import build_graph
-    from findyfixy.triage.rank import RANK, Ranking
+    from findyfixy.triage.rank import rank_contract
+    from findyfixy.triage.search import passing_causes
 
     load_env()
     try:
@@ -208,7 +211,9 @@ def open_live_session(
     small, large = models.small, models.large
     answer = asker("eval")
     goldens = load_golden(GOLDEN_PATH)
-    signals = {r["id"]: r["signals"] for r in read_recorded()}  # each case's own snapshot, which the search checks
+    recorded = read_recorded()
+    signals = {r["id"]: r["signals"] for r in recorded}  # each case's own snapshot, which the search checks
+    numeric = NumericMemory(recorded)  # past incidents by their numbers, beside the text recall
     owned = retrieval is None
     own_tracing = ExitStack()
     shared: SharedRetrieval | None = None
@@ -226,16 +231,29 @@ def open_live_session(
         shared.candidates(goldens[0].question, 1)  # warm-up, not measured
 
         def make_graph(recall: Recall, case: Case) -> Invokable:
-            """The production cause search with recall bound to one case, or none for the control."""
+            """The cause search for one case: code narrows, then the model ranks what passed (ADR 12-01, Part 7).
+
+            The causes the checks let through set the grammar; the incidents
+            nearest by numbers, the case's own held out, go after the map.
+            The negative control drops both recalls, text and numbers.
+            """
+            own = signals[case.meta["source_id"]]
+            passing = passing_causes(own)
+            contract = rank_contract(frozenset(passing))
+            near = (
+                [] if negative_control else numeric.nearest(own.get("metrics") or {}, RECALL_K, case.meta["source_id"])
+            )
             graph = build_graph(
-                partial(answer, schema=Ranking),  # the grammar is the ranking's schema
+                partial(answer, schema=contract.record),  # the grammar is this case's ranking schema
                 small_model=small,
                 large_model=large,
                 emit=emit,
-                recall=None if negative_control else recall,
-                contract=RANK,
+                # The text search reads the case as rendered, not the map and nearest incidents
+                # appended to the prompt: those would steer it toward the numeric neighbors' causes.
+                recall=None if negative_control else (lambda _prompt: recall(case.question)),
+                contract=contract,
             )
-            return SearchGraph(graph, signals[case.meta["source_id"]])
+            return SearchGraph(graph, own, near=near, passing=passing)
 
         sut = FindyFixy(
             make_graph=make_graph,
@@ -245,6 +263,7 @@ def open_live_session(
             run_tracer=run_tracer,
             reading=search_reading,
             meta_of=search_meta,
+            cause_of={r["id"]: r["cause"] for r in recorded},  # labels the text recall for context recall
         )
         yield Session(
             sut=sut,

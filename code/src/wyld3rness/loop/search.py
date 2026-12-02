@@ -180,6 +180,28 @@ def health_of(metrics: Mapping[str, Mapping[str, float]], topo: Topology) -> dic
     return out
 
 
+def failed_by_status(metrics: Mapping[str, Mapping[str, float]], topo: Topology) -> dict[str, dict[int, float]]:
+    """Each mapped service's failed answers counted by status code, over its own routes. Pure.
+
+    The same count for every service, from the requests family the map names:
+    which codes a service fails with (an auth refusal, a full disk, a timeout)
+    is evidence a reader can compare across services without knowing any
+    cause. A service with no failed answer, or not read, gets an empty dict.
+    """
+    out: dict[str, dict[int, float]] = {}
+    for name in topo.services:
+        counts: dict[int, float] = {}
+        for key, value in (metrics.get(name) or {}).items():
+            family, labels = key.split("{", 1)[0], dict(_LABEL.findall(key))
+            status = labels.get("status", "")
+            if family != topo.requests_metric or labels.get("route") in topo.skip_routes or not status.isdigit():
+                continue
+            if int(status) >= topo.error_status_min and value > 0:
+                counts[int(status)] = counts.get(int(status), 0.0) + value
+        out[name] = dict(sorted(counts.items()))
+    return out
+
+
 def roots(topo: Topology, health: Mapping[str, Health]) -> frozenset[str]:
     """The root candidates: degraded services none of whose dependencies is degraded. Pure.
 

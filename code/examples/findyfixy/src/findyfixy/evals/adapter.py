@@ -42,7 +42,7 @@ from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
 from findyfixy.triage.search import Searched, case_with_map, probabilities, search
 from wyld3rness.eval.case import Case
-from wyld3rness.eval.stats import brier, reliability
+from wyld3rness.eval.stats import brier, context_recall, reliability
 from wyld3rness.eval.sut import Answer
 
 if TYPE_CHECKING:
@@ -72,22 +72,38 @@ class Invokable(Protocol):
 class SearchGraph:
     """A graph that answers a ranking, then the cause search on the case's own signals: an `Invokable`.
 
-    The case gets the service map and each service's health after it, the
-    graph ranks causes, and the search checks each against the same signals
-    the case was rendered from. The record in `triage` becomes the `Searched`
-    answer; the model's ranking stays in it with every check. Replay has no
-    service logs, so no read happens here: `read` only names the services a
-    live incident would read.
+    The case gets the service map, each service's health and failed answers,
+    and the past incidents nearest by their numbers after it; the graph ranks
+    causes, with a grammar that allows only `passing` (the causes the checks
+    let through, findyfixy/triage/search.py `passing_causes`) when the caller
+    built it so; and the search checks each against the same signals the case
+    was rendered from. The record in `triage` becomes the `Searched` answer;
+    the model's ranking stays in it with every check. Replay has no service
+    logs, so no read happens here: `read` only names the services a live
+    incident would read.
     """
 
-    def __init__(self, graph: Invokable, signals: Mapping[str, Any]) -> None:
-        self._graph, self._signals = graph, signals
+    def __init__(
+        self,
+        graph: Invokable,
+        signals: Mapping[str, Any],
+        *,
+        near: Sequence[Mapping[str, Any]] = (),
+        passing: Sequence[str] = (),
+    ) -> None:
+        self._graph, self._signals, self._near, self._passing = graph, signals, list(near), list(passing)
 
     def invoke(self, state: Any, /) -> Mapping[str, Any]:
-        """Rank on the case with its map, then check; the graph's other state passes through."""
-        question = case_with_map(state["question"], self._signals)
+        """Rank on the case with its map and nearest incidents, then check; other state passes through."""
+        question = case_with_map(state["question"], self._signals, self._near)
         out = dict(self._graph.invoke({**state, "question": question}))
-        out["triage"] = search(out["triage"], self._signals)
+        searched = search(out["triage"], self._signals)
+        out["triage"] = searched.model_copy(
+            update={
+                "passing": self._passing,
+                "near": [{k: r[k] for k in ("id", "cause", "fix_label")} for r in self._near],
+            }
+        )
         return out
 
 
@@ -167,8 +183,38 @@ def search_reading(searched: Searched) -> tuple[str, str | None, dict[str, str]]
 
 
 def search_meta(searched: Searched) -> dict[str, Any]:
-    """The whole ranking for the report: each cause's probabilities and checks, the root candidates, the read."""
-    return {"search": {"ranking": searched.ranking, "roots": searched.roots, "read": searched.read}}
+    """The whole search for the report: each cause's probabilities and checks, the root candidates, the read,
+    the causes the checks let through and the incidents nearest by their numbers."""
+    return {
+        "search": {
+            "ranking": searched.ranking,
+            "roots": searched.roots,
+            "read": searched.read,
+            "passing": searched.passing,
+            "near": searched.near,
+        }
+    }
+
+
+def recall_scores(records: Sequence[Mapping[str, Any]], cause_of: Mapping[str, str]) -> dict[str, Any] | None:
+    """Context recall of each retrieval: did what it brought in include the true cause? None with no search.
+
+    Exact match on the cause label, so no judge. `text` is the memory search
+    the graph's recall step ran (its `recalled_ids`, labeled by `cause_of`);
+    `numbers` the incidents nearest by their metrics; `choices` the causes the
+    model was allowed to name (the passing ones, or all when none passed). A
+    miss in all three is one no ranking can recover.
+    """
+    searched = [r for r in records if r.get("run_error") is None and r.get("search") and r.get("expected_cause")]
+    if not searched:
+        return None
+    pairs = [(r, r["expected_cause"]) for r in searched]
+    return {
+        "n": len(pairs),
+        "text": context_recall([([cause_of.get(i, "") for i in r["recalled_ids"]], truth) for r, truth in pairs]),
+        "numbers": context_recall([([n["cause"] for n in r["search"]["near"]], truth) for r, truth in pairs]),
+        "choices": context_recall([(r["search"]["passing"] or list(CAUSES), truth) for r, truth in pairs]),
+    }
 
 
 def calibration(records: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
@@ -233,6 +279,7 @@ class FindyFixy:
         run_tracer: RunTracer | None = None,
         reading: Callable[[Any], tuple[str, str | None, dict[str, str]]] = triage_reading,
         meta_of: Callable[[Any], Mapping[str, Any]] = lambda _record: {},
+        cause_of: Mapping[str, str] | None = None,
     ) -> None:
         """Hold the wiring. Nothing runs until `answer`.
 
@@ -240,7 +287,9 @@ class FindyFixy:
         triage's (the default), the diagnosis's or the checked ranking's,
         matching the contract the graph was built with. `meta_of` adds that
         record's own fields to the case's record (the ranking's probabilities
-        and checks, which `summarise` scores for calibration).
+        and checks, which `summarise` scores for calibration). `cause_of`
+        maps a past incident's id to its cause, so `summarise` can score
+        context recall; none skips it.
 
         `run_tracer`, when tracing is on, opens a FindyFixy run trace around
         each case's graph run; it nests under the harness's case span. The
@@ -256,6 +305,7 @@ class FindyFixy:
         self._threshold = threshold
         self._reading = reading
         self._meta_of = meta_of
+        self._cause_of = cause_of
 
     def describe(self) -> dict[str, Any]:
         """The settings that shape an answer, for the report's provenance."""
@@ -312,9 +362,12 @@ class FindyFixy:
         )
 
     def summarise(self, records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-        """FindyFixy's extra aggregate: how often the twin was recalled."""
+        """FindyFixy's extra aggregates: how often the twin was recalled, calibration and context recall."""
         out: dict[str, Any] = {"twin_recall_rate": twin_recall_rate(records)}
         scored = calibration(records)
         if scored is not None:
             out["calibration"] = scored
+        recalled = recall_scores(records, self._cause_of) if self._cause_of is not None else None
+        if recalled is not None:
+            out["context_recall"] = recalled
         return out

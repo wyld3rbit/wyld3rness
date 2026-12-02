@@ -27,9 +27,11 @@ Why probabilities that sum above 1 are rescaled, not refused
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Mapping
+from functools import cache
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from findyfixy.triage.diagnosis import ACTIONS, CAUSES, TARGETS, Cause, FixAction, catalogue
 from findyfixy.triage.record import Contract
@@ -68,24 +70,67 @@ class Ranking(BaseModel):
         return max(h.probability for h in self.hypotheses)
 
 
-RANK_PROMPT = (
-    "You are an on-call engineer. A payment system is failing its customers. Read the incident below: the alert, "
-    "the recent deploys, every service's metrics, the service map with each service's health now, and similar "
-    "past incidents. Reply with one JSON object holding hypotheses: the two or three most likely causes, most "
-    "likely first, each a different cause. For each give the cause, the service where the fault is, the fix that "
-    "ends the incident if that cause is right, and its probability: how likely that cause is the right one, as a "
-    "number from 0 to 1 (not a percentage). The probabilities you give add up to at most 1."
-    "\n\ncause is exactly one of:\n"
-    + catalogue(CAUSES)
-    + "\n\nservice is one of: gateway, ledger, notifications."
-    + f"\n\nfix is a list of one or {MAX_FIX_ACTIONS} actions, "
-    'each {{"action": ...}} or {{"action": ..., "target": ...}}. '
-    "action is one of:\n"
-    + catalogue(ACTIONS)
-    + "\nA target is given for "
-    + ", ".join(f"{a} ({t})" for a, t in TARGETS.items())
-    + ", and only for those. Read targets from the metrics and the deploys."
-    + "\n\nIncident:\n{question}"
-)
+_COUNT = {1: "the one cause listed", 2: "both causes listed, most likely first"}
 
+
+def rank_prompt(causes: Mapping[str, str]) -> str:
+    """The ranking prompt over `causes` (name to description), in the catalog's words. Pure.
+
+    With every cause it is the full ranking prompt; with the few the checks
+    let through it lists only those, so the model chooses among causes the
+    live system has not ruled out.
+    """
+    if not causes:
+        raise ValueError("a ranking needs at least one cause to choose from")
+    many = len(causes) > 2
+    asked = (
+        "the two or three most likely causes, most likely first, each a different cause"
+        if many
+        else _COUNT[len(causes)]
+    )
+    return (
+        "You are an on-call engineer. A payment system is failing its customers. Read the incident below: the alert, "
+        "the recent deploys, every service's metrics, the service map with each service's health now, and similar "
+        f"past incidents. Reply with one JSON object holding hypotheses: {asked}. For each give the cause, the "
+        "service where the fault is, the fix that ends the incident if that cause is right, and its probability: "
+        "how likely that cause is the right one, as a number from 0 to 1 (not a percentage). The probabilities you "
+        "give add up to at most 1."
+        + (
+            "\n\ncause is exactly one of:\n"
+            if len(causes) == len(CAUSES)
+            else "\n\ncause is exactly one of these, the causes whose usual fix fits what the system shows now:\n"
+        )
+        + catalogue(dict(causes))
+        + "\n\nservice is one of: gateway, ledger, notifications."
+        + f"\n\nfix is a list of one or {MAX_FIX_ACTIONS} actions, "
+        'each {{"action": ...}} or {{"action": ..., "target": ...}}. '
+        "action is one of:\n"
+        + catalogue(ACTIONS)
+        + "\nA target is given for "
+        + ", ".join(f"{a} ({t})" for a, t in TARGETS.items())
+        + ", and only for those. Read targets from the metrics and the deploys."
+        + "\n\nIncident:\n{question}"
+    )
+
+
+RANK_PROMPT = rank_prompt(CAUSES)
 RANK: Contract[Ranking] = Contract(Ranking, RANK_PROMPT)
+
+
+@cache
+def rank_contract(causes: frozenset[str]) -> Contract[Ranking]:
+    """The ranking contract over the causes in `causes` only: a grammar that cannot name another. Cached.
+
+    The record is a `Ranking` whose cause field allows only these causes, and
+    whose length allows no more hypotheses than there are causes (one cause:
+    one hypothesis). Every cause, or none, gives `RANK`: with nothing ruled
+    in, nothing is ruled out.
+    """
+    chosen = tuple(c for c in CAUSES if c in causes)
+    if not chosen or len(chosen) == len(CAUSES):
+        return RANK
+    allowed: Any = Literal.__getitem__(chosen)  # a Literal built at run time from the passing causes
+    hypothesis: Any = create_model("Hypothesis", __base__=Hypothesis, cause=(allowed, ...))
+    length = Field(min_length=min(2, len(chosen)), max_length=min(3, len(chosen)))
+    record = create_model("Ranking", __base__=Ranking, hypotheses=(list[hypothesis], length))
+    return Contract(record, rank_prompt({c: CAUSES[c] for c in chosen}))
