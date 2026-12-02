@@ -661,3 +661,32 @@ def test_a_new_run_in_a_file_that_kept_its_inode_is_read_from_the_start(tmp_path
     r.close()
     shown = [(e.kind, e.data.get("storm") or e.data.get("phase")) for e in r._events]
     assert shown == [("storm_started", "s37-00"), ("storm_phase", "fault")]
+
+
+def test_the_gateway_check_opens_a_connection_and_sends_no_request() -> None:
+    """A request would be traced to Langfuse as a 401 every few seconds; a connection is not."""
+    import socket
+    import threading
+
+    from findyfixy.console.oncall import gateway_up
+
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen()
+        received: list[bytes] = []
+
+        def accept() -> None:
+            conn, _ = srv.accept()
+            conn.settimeout(0.5)
+            try:
+                received.append(conn.recv(64))
+            except OSError:
+                received.append(b"")
+            conn.close()
+
+        thread = threading.Thread(target=accept)
+        thread.start()
+        assert gateway_up(port=srv.getsockname()[1])
+        thread.join()
+    assert received == [b""]  # nothing was sent: no request, so nothing to trace
+    assert not gateway_up(port=9)
