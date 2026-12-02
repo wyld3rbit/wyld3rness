@@ -13,7 +13,7 @@ come from the model: `checks_only` picks among the causes whose usual fix
 passes the search's checks, with no model and no memory, and `checks_nn`
 takes the nearest past incident whose cause passes them. A pick among several
 passing causes is drawn with a seed per case; the report also carries the
-expected score of a uniform pick (`expected_cause_match`), which does not
+expected score of a uniform pick (`mean_pick_cause_score`), which does not
 depend on the draw.
 """
 
@@ -160,12 +160,12 @@ class ChecksBaseline(Baseline):
         got = super().answer(case)
         if got.error is not None:
             return got
-        return Answer(got.text, got.contexts, got.action, got.labels, {"expected_cause": self._expected(case)})
+        return Answer(got.text, got.contexts, got.action, got.labels, {"pick_cause_score": self._expected(case)})
 
     def summarise(self, records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The mean expected cause score, which does not depend on the seeded draw."""
-        ran = [r["expected_cause"] for r in records if r.get("run_error") is None and "expected_cause" in r]
-        return {"expected_cause_match": round(sum(ran) / len(ran), 4) if ran else None}
+        ran = [r["pick_cause_score"] for r in records if r.get("run_error") is None and "pick_cause_score" in r]
+        return {"mean_pick_cause_score": round(sum(ran) / len(ran), 4) if ran else None}
 
 
 def checks_only(by_id: Mapping[str, Mapping[str, Any]]) -> ChecksBaseline:
