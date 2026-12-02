@@ -308,3 +308,13 @@ One storm (`retry_storm`), resolved on the first try and judged the same by the 
 Evidence: `2026-12-02-d8-langfuse-dashboard-probe` (two runs).
 
 Langfuse v4.72.0 serves its dashboard API under `/api/public/unstable/` (widgets, dashboards and placements), and this project had no dashboard or widget yet. Its metrics API groups cost by model (`providedModelName`) and splits it into `inputCost` and `outputCost`. The input cost includes cache reads: for `qwen3:4b-instruct` the two sum to the total. The API does not group by a metadata key, so cost cannot be split by caller in one chart, but it filters on one. A filter on `attributes.gen_ai.agent.name = oncall` returned the storm's one record. Cost does not group by trace name either: the gateway's records in a joined trace report no trace name, so cost per case or incident comes from the evaluation report and the event log, not from a dashboard grouping.
+
+### Results, run 4: the evaluation after the gateway restart
+Evidence: `2026-12-02-d8-cost-caller-eval` (the run), `2026-12-02-d8-cost-caller-readout` run 2 (the trace backend read).
+
+- **Caller named: passes for `eval`.** All 40 priced records carry `attributes.gen_ai.agent.name = eval`. With run 3's `oncall`, both callers that ran are named, so the gateway reads its key's metadata into the attribute as configured, and part 4's fallback is not needed.
+- **Priced once and same total: pass again.** 40 records in 40 of 40 case traces, and the backend's $0.003096195 equals the report's to the last digit, every case within $0.000000001.
+- **No answer changed: passes again.** Cause right 14 of 40 (35%), fix right 15 of 40 (38%).
+- **Cost moves with the cache, not only with the work.** The same 40 prompts, with the same 59,789 input and 2,231 output tokens, read 17,459 tokens from the prompt cache against 17,020 in runs 1 and 2, so the run cost $0.003096 instead of $0.003116, 0.6% less. Which prefixes are still cached depends on what ran just before, so a cost comparison between two runs has to report cache reads beside the total, or a cache difference reads as a change in the work.
+
+All five measures of the protocol pass, over two evaluation runs and one storm. The storm made one model call, so its check covers the path but gives no spread.
