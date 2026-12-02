@@ -371,3 +371,25 @@ The model ranks two or three causes, each with a probability, the service it bla
 - Against the checks: the cause search's cause score is more than 3 cases above `checks_only`'s expected score. If it is not, the step stops and comes back to the learner.
 - Reported, not gated: the fix score, `checks_nn`, the model's cause before the checks, and the Brier score and reliability before and after the checks.
 - A known limit, stated before the run: every recorded storm started with an empty deploy log, so "a live deploy exists" points at config push in these cases, for the checks and the model alike. The held-out storms get a decoy deploy (ADR 12-01, Part 6); these 40 do not.
+
+### Results: the cheap test stops the step (Day 8, step 3, part 0)
+
+Evidence: `d8-search-baselines-2` (run 1), `d8-search-eval` (run 2), and the gated commit `6343ffe`, whose hook ran the same 40 cases on the staged tree before run 2 (its report, eval-20261202T224457Z, is named in that commit's attestation). Deviations: the gated commit was not run through the capture tool, so its output is not in the evidence; and run 1's first attempt (`d8-search-baselines`) ended with a run error on every case of both checks baselines, because their answers reused the runner's own record key `expected_cause`; the key was renamed (commit `a7d1815`) and run 1 repeated.
+
+| Measure | Pass line | Result |
+|---|---|---|
+| Locality: true service among the root candidates, 113 recorded incidents | at least 95% | 113 of 113 (100%) |
+| Valid rankings | at least 38 of 40 (95%) | 40 of 40 (100%) |
+| Cause right after the checks | at least 22 of 40 (55%) | 13 of 40 (33%), 95% interval 18% to 48% |
+| Above `checks_only` by more than 3 cases | more than 20.5 | 13 against an expected 17.5 of 40 (44%): **fails; the step stops** |
+
+Reported: the fix was right on 13 of 40 (33%); `checks_nn` got the cause right on 20 of 40 (50%); the runbook 40 of 40 and the nearest neighbor 5 of 40 (13%), as on Day 7. The gated run and run 2 gave the same answer on 40 of 40 cases with the same token counts, so decoding is deterministic here and a repeat measures nothing new; the spread is the 95% interval, not a second run.
+
+What the model did:
+- The checks changed no answer on balance: the model's own top cause was right on 13 of 40 before the checks, the same as after.
+- The right cause was among the two or three listed on 25 of 40 cases (63%), so ranking within the list is where it fails.
+- 64 of 120 hypotheses (53%) blamed a service off the root candidates; on 4 of the 5 slow-dependency cases every hypothesis, slow dependency included, blamed the gateway while the map pointed at notifications, so locality demoted all of them alike and moved nothing.
+- In 120 hypotheses it never named config push or disk full, and named expired credential twice, while those 15 cases carry a live deploy, 401 answers or 507 answers in the case. It named retry storm 32 times, pool exhaustion 30, compound 27 and hot shard 21.
+- The probabilities are a template: the top cause was given 0.65 on 32 of 40 cases. The Brier score was 0.93 before the checks and 0.97 after; giving each of the 8 causes 1/8 scores 0.875, so the stated probabilities carry less than no information.
+
+What it means: on these cases the generic checks plus the nearest past incident (50%) beat the model's ranking (33%) with no model call. The 4B model reads the map's conclusion but not the evidence that separates causes within a service. The gate passed at its floors (cause 0.325 against 0.30, fix 0.325 against 0.325) because the floors measure answer quality, not which path answered; the 13 of 40 is inside the noise of Day 7's 14 of 40.

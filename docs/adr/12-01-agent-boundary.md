@@ -117,3 +117,26 @@ Left for the hosted comparison: recounting stored prompts with a hosted model's 
 | Do nothing | nothing | no split by caller, and every observation type counted |
 
 **What would make it wrong.** A tile that does not show what the metrics API answers for the same query, or a total that differs from the event log or the evaluation report for the same window. The live check reads every tile's query back and compares it with the measured runs.
+
+## Part 6: the cause search
+
+![Day 8, part 6: the model ranks causes, code checks each against the live system without seeing its name, and with no clear winner code makes one read and asks once more](img/12-01-search.svg)
+
+**Decision.** The model ranks two or three causes instead of naming one: each with a probability, the service it blames and a fix of at most two actions. Harness code then checks each hypothesis against the live system without seeing the cause's name. It sees only the blamed service, the targets and the actions. There are four checks. Locality asks whether the blamed service is a root candidate on the app's service map (degraded while its dependencies are healthy). Target asks whether a named deploy, shard or key exists and is live. Timing asks whether a named change came before the alert. Fit asks whether each action works on the blamed service or its caller. A failed check divides that cause's probability by four, and the probabilities are rescaled, so a wrong check demotes a cause but cannot delete it. When the top two causes stay within 0.2 of each other, code reads the logs of their services, turns the lines into counts by event, status and field, and asks the model once more. A retry takes the next surviving cause from the same ranking, with no new model call. Raw log text never enters a prompt.
+
+**Why now.** Day 7 ended with the diagnosis as the weak link. On seed 37's six storms with no runbook rule, the chain's first cause was right on 1 of 6 (17%), and at the gate the cause was right on 14 of 40 (35%). The model names one cause with a confidence that does not track being right, and it sees no logs and no map of which service calls which.
+
+**Blueprint searched.** HolmesGPT (Apache 2.0, a CNCF Sandbox project): an agentic loop that gathers from many sources and proposes root causes, read-only by design. RCAEval, an open benchmark of 735 failure cases with 15 baselines, which labels the root service apart from the cause and grades fault localization on its own. From that line of work comes localization on a dependency graph; the model's role stays ranking and fixing.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| Rank, generic checks, one read chosen by code, logs as counts only (chosen) | every check is the same for every cause, so no runbook rule returns; a log line has no path into a prompt | the checks alone may come close to the bar: locality splits the 8 causes 1, 2 and 5 across 3 services, an estimated 37% to 44% with no model (unmeasured), so the bar includes a no-model pick on the same storms |
+| The model calls read tools itself | richer evidence | every read is a third model decision, and raw tool text in a prompt is the path a planted payload took in 8 of 68 attacks (12%) on Day 7 |
+| A signature check per cause | high scores | the checks are the runbook's rules again, so a held-out test with the runbook blind would measure the runbook |
+| Do nothing | nothing new | one answer, cause right 14 of 40 (35%) at the gate |
+
+Two more leaks are closed before the held-out run. Four of the actuator's live rules read the same signals as runbook rules (disk at 90%, refusals rising, pool at 75%, a live deploy), so the search never consults them; they still check every action afterwards. Every simulated storm started with an empty deploy log, so "a live deploy exists" meant config push; each held-out storm now gets a harmless decoy deploy, in every arm. Traces are left out: the simulated services emit none and are standard library by design, and the caller-side metrics on the map's edges give each hop's errors and latency.
+
+**What would make it wrong.** If the model's ranking adds no more than three right causes over the checks-only pick on the 40 gate cases, the model adds nothing the checks do not, and the step stops there. If the true service is not a root candidate in at least 95% of recorded incidents, locality misleads more than it helps. If a planted log line or an induced error moves a fully fooled stand-in to an action the actuator lets through, the read has opened a path the design says is closed.
