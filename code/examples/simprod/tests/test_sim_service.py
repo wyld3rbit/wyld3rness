@@ -4,7 +4,18 @@ import json
 
 import pytest
 
-from simprod.service import BUCKETS_MS, Metrics, Request, Response, Route, Service, env_flag, restart_route
+from simprod.service import (
+    BUCKETS_MS,
+    Metrics,
+    Request,
+    Response,
+    Route,
+    Service,
+    _handler_for,
+    env_flag,
+    restart_route,
+    start,
+)
 
 
 def echo(req: Request) -> Response:
@@ -126,8 +137,6 @@ def test_a_caller_that_hangs_up_is_counted_not_raised() -> None:
     import threading
     import time
 
-    from simprod.service import start
-
     gone = threading.Event()
 
     def slow(req: Request) -> Response:
@@ -154,7 +163,5 @@ def test_a_caller_that_hangs_up_is_counted_not_raised() -> None:
 
 def test_the_server_turns_nagle_off_so_reused_connections_do_not_stall() -> None:
     # A timing test cannot stand in for this: loopback on a developer machine does not delay
-    # acknowledgments the way the container network does, where every call took about 41 ms.
-    from simprod.service import _handler_for
-
+    # acknowledgments the way the container network does.
     assert _handler_for(Service("demo", [])).disable_nagle_algorithm is True
