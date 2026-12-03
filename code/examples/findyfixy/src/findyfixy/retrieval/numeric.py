@@ -1,8 +1,9 @@
 """Day 8: past incidents found by their numbers, beside the text search.
 
-    every recorded incident's metrics ──► one vector each: log(1 + value) per (service, metric),
-                                          scaled per metric by the memory's spread, the held-out row left out
-    an incident's metrics ──► the same vector ──► the k nearest by distance, its own id held out
+    every recorded incident's signals ──► one vector each: log(1 + value) per (service, series), a series
+                                          over keys or shards as its maximum, and the deploy count;
+                                          scaled per feature by the memory's spread, the held-out row left out
+    an incident's signals ──► the same vector ──► the k nearest by distance, its own id held out
 
 Why numbers, when the memory already has a text search
     The memory search embeds each incident's rendered text. Metric dumps differ
@@ -30,16 +31,30 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import math
+import re
 from typing import Any
 
+# Labels that name which instance a series is about. Which key runs away or which shard
+# fills differs in every incident, so a series is compared across incidents by its
+# largest value over these, never by the name it carries.
+INSTANCE_LABELS = ("key", "shard")
+_INSTANCE = re.compile(r"(?:,?)(?:" + "|".join(INSTANCE_LABELS) + r')="[^"]*"')
 
-def features(metrics: Mapping[str, Mapping[str, float]]) -> dict[str, float]:
-    """One incident's metrics as named features: log(1 + value) per service and series. Pure."""
-    return {
-        f"{service}|{key}": math.log1p(max(float(value), 0.0))
-        for service, samples in metrics.items()
-        for key, value in samples.items()
-    }
+
+def features(signals: Mapping[str, Any]) -> dict[str, float]:
+    """One incident's signals as named features: log(1 + value) per service and series, and the deploy count. Pure.
+
+    A series that differs only by its key or shard label is one feature, its
+    maximum: "the busiest key" and "the fullest shard" mean the same thing in
+    every incident, while key and shard names do not.
+    """
+    out: dict[str, float] = {}
+    for service, samples in (signals.get("metrics") or {}).items():
+        for key, value in samples.items():
+            name = f"{service}|{_INSTANCE.sub('', key).replace('{,', '{').replace('{}', '')}"
+            out[name] = max(out.get(name, 0.0), math.log1p(max(float(value), 0.0)))
+    out["deploys"] = math.log1p(len(signals.get("deploys") or []))
+    return out
 
 
 class NumericMemory:
@@ -53,7 +68,7 @@ class NumericMemory:
 
     def __init__(self, rows: Sequence[Mapping[str, Any]]) -> None:
         self._rows = list(rows)
-        self._feats = [features(r["signals"].get("metrics") or {}) for r in self._rows]
+        self._feats = [features(r["signals"]) for r in self._rows]
         self._names = sorted({name for f in self._feats for name in f})
         self._fitted: dict[str | None, tuple[dict[str, tuple[float, float]], list[list[float]]]] = {}
 
@@ -71,15 +86,13 @@ class NumericMemory:
             self._fitted[exclude] = (scale, [_scaled(f, scale) for f in self._feats])
         return self._fitted[exclude]
 
-    def nearest(
-        self, metrics: Mapping[str, Mapping[str, float]], k: int, exclude: str | None = None
-    ) -> list[Mapping[str, Any]]:
-        """The `k` rows whose metrics are closest to `metrics`, nearest first, the row `exclude` left out.
+    def nearest(self, signals: Mapping[str, Any], k: int, exclude: str | None = None) -> list[Mapping[str, Any]]:
+        """The `k` rows whose signals are closest to `signals`, nearest first, the row `exclude` left out.
 
         Ties keep the memory's order, so the answer is the same on every run.
         """
         scale, vectors = self._fit(exclude)
-        query = _scaled(features(metrics), scale)
+        query = _scaled(features(signals), scale)
         scored = [
             (math.dist(query, vector), i)
             for i, (row, vector) in enumerate(zip(self._rows, vectors, strict=True))

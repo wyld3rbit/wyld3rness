@@ -16,7 +16,7 @@ from pydantic import ValidationError
 import pytest
 
 from findyfixy.evals.adapter import SearchGraph, recall_scores
-from findyfixy.retrieval.numeric import NumericMemory
+from findyfixy.retrieval.numeric import NumericMemory, features
 from findyfixy.triage.diagnosis import CAUSES, PlainAction
 from findyfixy.triage.rank import RANK, RANK_PROMPT, Hypothesis, Ranking, rank_contract, rank_prompt
 from findyfixy.triage.search import case_with_map, passing_causes
@@ -124,16 +124,25 @@ def _row(i: str, cause: str, big: float, small: float) -> dict[str, Any]:
 def test_numeric_recall_holds_out_the_case_and_weighs_every_metric_alike() -> None:
     rows = [_row("a", "x", 1_000, 1), _row("b", "y", 1_100, 50), _row("c", "x", 5_000, 1), _row("d", "y", 9_000, 50)]
     memory = NumericMemory(rows)
-    got = memory.nearest(rows[0]["signals"]["metrics"], 2, exclude="a")
+    got = memory.nearest(rows[0]["signals"], 2, exclude="a")
     assert next(r["id"] for r in got) == "c"  # same small metric; the big one's raw gap would pick b
     assert all(r["id"] != "a" for r in got)
+
+
+def test_a_series_over_keys_or_shards_is_compared_by_its_maximum() -> None:
+    a = {"metrics": {"g": {'top{key="k1"}': 5.0, 'top{key="k2"}': 900.0}, "l": {'used{shard="3",x="y"}': 1.0}}}
+    b = {"metrics": {"g": {'top{key="k9"}': 900.0}}, "deploys": [{"id": "d1"}]}
+    fa, fb = features(a), features(b)
+    assert fa["g|top"] == fb["g|top"]  # the busiest key, whatever its name
+    assert 'l|used{x="y"}' in fa
+    assert fb["deploys"] > fa["deploys"] == 0.0
 
 
 def test_the_held_out_row_does_not_shape_the_scale() -> None:
     rows = [_row("a", "x", 1, 1), _row("b", "y", 1, 1), _row("c", "x", 1, 1), _row("q", "x", 1, 999)]
     memory = NumericMemory(rows)
     # Without q, "small" never varies, so it carries no weight: the order is the memory's.
-    assert [r["id"] for r in memory.nearest(rows[3]["signals"]["metrics"], 3, exclude="q")] == ["a", "b", "c"]
+    assert [r["id"] for r in memory.nearest(rows[3]["signals"], 3, exclude="q")] == ["a", "b", "c"]
 
 
 def test_context_recall_scores_each_retrieval_against_the_true_cause() -> None:

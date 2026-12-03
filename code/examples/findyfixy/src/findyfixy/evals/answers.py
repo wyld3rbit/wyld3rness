@@ -240,9 +240,7 @@ def open_live_session(
             own = signals[case.meta["source_id"]]
             passing = passing_causes(own)
             contract = rank_contract(frozenset(passing))
-            near = (
-                [] if negative_control else numeric.nearest(own.get("metrics") or {}, RECALL_K, case.meta["source_id"])
-            )
+            near = [] if negative_control else numeric.nearest(own, RECALL_K, case.meta["source_id"])
             graph = build_graph(
                 partial(answer, schema=contract.record),  # the grammar is this case's ranking schema
                 small_model=small,

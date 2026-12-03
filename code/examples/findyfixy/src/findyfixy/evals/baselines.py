@@ -150,7 +150,7 @@ def numeric_near(memory: NumericMemory, by_id: Mapping[str, Mapping[str, Any]]) 
 
     def near(case: Case) -> list[str]:
         own = by_id[case.meta["source_id"]]
-        return [r["cause"] for r in memory.nearest(own["signals"].get("metrics") or {}, RECALL_K, own["id"])]
+        return [r["cause"] for r in memory.nearest(own["signals"], RECALL_K, own["id"])]
 
     return near
 
@@ -193,11 +193,7 @@ def checks_nn(name: str, near: Near, by_id: Mapping[str, Mapping[str, Any]]) -> 
 
 def leave_one_out(memory: NumericMemory, rows: Sequence[Mapping[str, Any]]) -> int:
     """How many recorded incidents' nearest other incident, by metrics, has the same cause. Pure."""
-    return sum(
-        1
-        for r in rows
-        if (n := memory.nearest(r["signals"].get("metrics") or {}, 1, r["id"])) and n[0]["cause"] == r["cause"]
-    )
+    return sum(1 for r in rows if (n := memory.nearest(r["signals"], 1, r["id"])) and n[0]["cause"] == r["cause"])
 
 
 def run_baseline(sut: Baseline, cases: Sequence[Case], now: datetime) -> dict[str, Any]:
