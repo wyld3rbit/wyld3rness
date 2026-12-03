@@ -482,3 +482,7 @@ Committed before the run. Question: on simprod's new queue path, does the map ru
 ### Gate after the queue path: the model may name the broker (Day 8, step 3, part 1b)
 
 Evidence: `d8-queue-path-commit` (the gated commit `b45c7c2`). The ranking prompt now lists four services, the broker added, and the map has the broker between the gateway and the ledger; the 40 gate cases are all direct-path incidents, recorded before the broker existed, and replay without it. Cause right on 38 of 40 (95%), fix right on 34 of 40 (85%), the same as before the change; Brier score 0.141 against 0.135, inside the run-to-run spread. Cost: 40 calls, $0.004949 at the reference prices. So the change leaves the direct path's answers as they were; what the queue path does to them is the practice storms' question.
+
+### Live start of the observability stack (Day 8, step 3, part 1b)
+
+First `make up` with the stack: Prometheus, Loki and Grafana started and Grafana answered 200; Prometheus scraped the gateway, the broker, the ledger and notifications; the broker served one line per partition, each empty. Memory against each container's limit: Grafana 283 of 384 MiB, Loki 143 of 384, Prometheus 104 of 384. Alloy exited at once: it runs as root with every capability dropped, which lets it read the root-owned container log files as their owner (checked: 23 of 23 files readable), but not write the image's own state folder, which belongs to another user. Its state now goes to a root-owned volume of its own.
