@@ -92,6 +92,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_LOG_MODE: console  # the root filesystem is read-only
+      # A fingerprint of the files under grafana/, set by `make up`: when a dashboard or a data
+      # source changes, the setting changes, so compose starts Grafana fresh and it loads them.
+      GRAFANA_FILES: ${GRAFANA_FILES:-unset}
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/simprod.json
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro

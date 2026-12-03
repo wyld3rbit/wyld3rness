@@ -1,4 +1,5 @@
-# Grafana's dashboards, loaded at start from the committed JSON files beside this folder.
+# Grafana's dashboards, loaded at start from the committed JSON files beside this folder;
+# `make up` starts Grafana fresh when one changes (the GRAFANA_FILES setting).
 apiVersion: 1
 providers:
   - name: simprod
