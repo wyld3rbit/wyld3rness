@@ -3,7 +3,7 @@
     signals (metrics, deploys) ──► health_of, roots, failed_by_status ──► map_text: added to the case
                                └─► inventory_of: deploys, shards, keys that exist now
                                └─► passing_causes: every cause's usual fix, checked ──► the grammar's causes
-    Ranking (findyfixy/triage/rank.py) ──► hypotheses_of ──► check, rerank (wyld3rness/loop/search.py)
+    Ranking (findyfixy/triage/rank.py) ──► hypotheses_of ──► check, order (wyld3rness/loop/search.py)
                                                           ──► Searched: every cause's checks, the pick
 
 What lives here and what does not
@@ -15,9 +15,9 @@ What lives here and what does not
     (tests/test_search_isolation.py).
 
 Why the map and health go into the prompt too
-    The checks demote a cause whose service is not where the failure starts.
-    Telling the model the same facts first lets it rank within the right
-    service instead of being corrected after it answered.
+    The model judges where the failure starts; the map's rule is one input to
+    that judgment, not a verdict over it (wyld3rness/loop/search.py, why a
+    failed check flags). The facts go in first, so the model weighs them.
 
 Why code narrows before the model ranks (ADR 12-01, Part 7)
     Asked to rank all eight causes, the 4B model scored below a no-model pick
@@ -52,8 +52,8 @@ from wyld3rness.loop.search import (
     choose_read,
     failed_by_status,
     health_of,
+    order,
     parse_topology,
-    rerank,
     roots,
 )
 
@@ -169,6 +169,7 @@ class Searched(BaseModel):
     ranking: list[dict[str, Any]]
     roots: list[str]
     read: list[str]
+    disputed: bool = False  # the top cause failed a check: read `read` once more before acting
     cause: str
     fix: list[FixAction]
     alternatives: list[list[FixAction]]  # the other causes' fixes, best first, for a retry with no model call
@@ -177,22 +178,26 @@ class Searched(BaseModel):
 
 
 def search(ranking: Ranking, signals: Mapping[str, Any], *, alert_at: float | None = None) -> Searched:
-    """Check every cause of `ranking` against `signals` and pick the top one. Pure apart from reading the map once."""
+    """Check every cause of `ranking` against `signals`; the model's top cause is the pick, disputed when a check fails.
+
+    Pure apart from reading the map once.
+    """
     topo = topology()
     root_candidates = roots(topo, health_of(signals.get("metrics") or {}, topo))
     inventory = inventory_of(signals)
     hyps = hypotheses_of(ranking)
     results = [check(h.service, h.actions, topo, root_candidates, inventory, alert_at=alert_at) for h in hyps]
-    ranked = rerank(hyps, results)
+    ranked = order(hyps, results)
     fixes: dict[str, list[FixAction]] = {h.cause: h.fix for h in ranking.hypotheses}
-    order = [fixes[r.hypothesis.cause] for r in ranked]
+    in_order = [fixes[r.hypothesis.cause] for r in ranked]
     return Searched(
         ranking=as_record(ranked),
         roots=sorted(root_candidates),
-        read=list(choose_read(ranked)),
+        read=list(choose_read(ranked, root_candidates)),
+        disputed=not ranked[0].passed(),
         cause=ranked[0].hypothesis.cause,
-        fix=order[0],
-        alternatives=order[1:],
+        fix=in_order[0],
+        alternatives=in_order[1:],
     )
 
 

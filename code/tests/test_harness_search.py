@@ -24,8 +24,8 @@ from wyld3rness.loop.search import (
     failed_by_status,
     health_of,
     normalized,
+    order,
     parse_topology,
-    rerank,
     roots,
 )
 
@@ -105,14 +105,14 @@ def test_a_change_outside_the_window_fails_timing() -> None:
     assert not results[2].passed
 
 
-def test_a_failed_check_demotes_and_keeps_the_listed_mass() -> None:
+def test_a_failed_check_flags_the_top_cause_and_never_moves_it() -> None:
     hyps = [Hypothesis("a", 0.6, "front", ()), Hypothesis("b", 0.3, "store", ())]
     failing = check("front", [], TOPO, frozenset({"store"}), Inventory({}, {}))
     passing = check("store", [], TOPO, frozenset({"store"}), Inventory({}, {}))
-    ranked = rerank(hyps, [failing, passing])
-    assert [r.hypothesis.cause for r in ranked] == ["b", "a"]
-    assert sum(r.p for r in ranked) == pytest.approx(0.9)
-    assert ranked[1].p > 0  # demoted, not deleted
+    ranked = order(hyps, [failing, passing])
+    assert [r.hypothesis.cause for r in ranked] == ["a", "b"]  # the model's order stands
+    assert not ranked[0].passed()
+    assert choose_read(ranked, frozenset({"store"})) == ("front", "store")  # read both places it could start
 
 
 def test_probabilities_above_one_are_rescaled_and_bad_values_zeroed() -> None:
@@ -123,9 +123,9 @@ def test_probabilities_above_one_are_rescaled_and_bad_values_zeroed() -> None:
 def test_a_close_top_two_asks_for_one_read_of_both_services() -> None:
     hyps = [Hypothesis("a", 0.45, "front", ()), Hypothesis("b", 0.4, "store", ())]
     none_failed = check("front", [], TOPO, frozenset(), Inventory({}, {}))
-    assert choose_read(rerank(hyps, [none_failed, none_failed])) == ("front", "store")
+    assert choose_read(order(hyps, [none_failed, none_failed]), frozenset()) == ("front", "store")
     clear = [Hypothesis("a", 0.8, "front", ()), Hypothesis("b", 0.1, "store", ())]
-    assert choose_read(rerank(clear, [none_failed, none_failed])) == ()
+    assert choose_read(order(clear, [none_failed, none_failed]), frozenset()) == ()
 
 
 def test_unnamed_mass_is_spread_and_brier_bounds_hold() -> None:

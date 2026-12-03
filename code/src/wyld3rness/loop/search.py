@@ -8,10 +8,11 @@
           │                             timing    a named change came before the alert, inside the window
           │                             fit       each action works on the blamed service or its edge
           ▼
-    rerank(...)                         each failed check multiplies p by DEMOTE; the list is rescaled
+    order(...)                          the model's own order and probabilities; each check kept with it
           │
           ▼
-    choose_read(...)                    top two within MARGIN: the services to read once before acting
+    choose_read(...)                    the top cause failed a check, or the top two are within MARGIN:
+                                        the services to read once before acting
 
 What it is for
     A model asked for one cause names one, with a confidence that does not
@@ -28,10 +29,16 @@ Why the checks never see the cause
     map (`Topology`) is the app's data; this module knows no service, metric
     value or cause of any app.
 
-Why a failed check demotes instead of deleting
-    A check reads metrics that can be late, partial or planted. Multiplying by
-    DEMOTE keeps a cause the checks doubt in the ranking, below the ones they
-    support, so one wrong check costs a try, not the right answer.
+Why a failed check flags the answer instead of overruling it
+    Locality reads where a failure looks like it starts: the deepest degraded
+    service on the map. With synchronous calls that is where it starts; with
+    queues, retries and timeouts a symptom can surface in another service and
+    later, so the rule can be wrong exactly when judging is hard. Overruling
+    the model with it cost right answers on recorded incidents (ADR 12-01,
+    Part 9). So the model's order stands, every check is kept with its reason,
+    and a cause that fails one is disputed: the agent reads the services in
+    question once more before it acts. The actuator's live rules still check
+    every action.
 
 What changes at scale
     Health here is one snapshot's error share and mean latency against fixed
@@ -49,8 +56,7 @@ import math
 import re
 from typing import Any
 
-DEMOTE = 0.25  # what one failed check multiplies a cause's probability by
-MARGIN = 0.2  # top two closer than this after the checks: one read before acting
+MARGIN = 0.2  # top two closer than this: one read before acting
 CHECKS = ("locality", "target", "timing", "fit")
 
 _LABEL = re.compile(r'(\w+)="([^"]*)"')
@@ -338,27 +344,28 @@ def normalized(ps: Sequence[float]) -> list[float]:
     return [p / total for p in clean] if total > 1 else clean
 
 
-def rerank(
-    hypotheses: Sequence[Hypothesis], results: Sequence[Sequence[CheckResult]], demote: float = DEMOTE
-) -> list[Ranked]:
-    """Each probability times `demote` per failed check, rescaled to the listed mass, highest first. Pure.
+def order(hypotheses: Sequence[Hypothesis], results: Sequence[Sequence[CheckResult]]) -> list[Ranked]:
+    """The hypotheses in the model's order of probability, rescaled to at most 1, each with its checks. Pure.
 
-    The listed causes keep the share of probability the model gave them; the
-    checks only move it between them. Ties keep the model's order.
+    The checks never move a cause: ties keep the model's order.
     """
-    base = normalized([h.p for h in hypotheses])
-    raw = [p * demote ** sum(not c.passed for c in rs) for p, rs in zip(base, results, strict=True)]
-    scale = sum(base) / sum(raw) if sum(raw) else 0.0
-    ranked = [Ranked(h, p * scale, tuple(rs)) for h, p, rs in zip(hypotheses, raw, results, strict=True)]
+    ps = normalized([h.p for h in hypotheses])
+    ranked = [Ranked(h, p, tuple(rs)) for h, p, rs in zip(hypotheses, ps, results, strict=True)]
     return sorted(ranked, key=lambda r: -r.p)
 
 
-def choose_read(ranked: Sequence[Ranked], margin: float = MARGIN) -> tuple[str, ...]:
-    """The services to read once before acting: the top two's, when they are closer than `margin`. Pure.
+def choose_read(ranked: Sequence[Ranked], root_candidates: frozenset[str], margin: float = MARGIN) -> tuple[str, ...]:
+    """The services to read once before acting, each once, or none. Pure.
 
-    Empty when one cause leads clearly or there is only one. At most two
-    services, each once, the leader's first.
+    When the top cause failed a check, its own service and the root
+    candidates the map points at: the places the failure could start.
+    Otherwise, when the top two are closer than `margin`, both causes'
+    services. Otherwise none.
     """
+    if not ranked:
+        return ()
+    if not ranked[0].passed():
+        return tuple(dict.fromkeys([ranked[0].hypothesis.service, *sorted(root_candidates)]))
     if len(ranked) < 2 or ranked[0].p - ranked[1].p >= margin:
         return ()
     return tuple(dict.fromkeys(r.hypothesis.service for r in ranked[:2]))
