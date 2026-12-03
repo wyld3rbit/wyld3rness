@@ -27,6 +27,8 @@ VAULT = $(RUN) wyld3rness-vault --dir infra/openbao/.bao
 LANGFUSE := infra/langfuse/docker-compose.yml
 # The simulated production (docs/simprod.md).
 SIM_COMPOSE := examples/simprod/docker-compose.yml
+# Prometheus, Loki, Alloy and Grafana over simprod (docs/infra.md).
+OBS_COMPOSE := infra/observability/docker-compose.yml
 APP_ENV := $(APP_DIR)/.env
 # Every workspace member installed: the harness and the example app.
 RUN := uv run --all-packages
@@ -45,9 +47,10 @@ RUN := uv run --all-packages
 #      images' requirements exported from uv.lock with hashes
 #   5. simprod, the simulated production, rebuilt where its code changed; its services
 #      verify actions with the vault. Inspect it on 127.0.0.1:8100 (docs/simprod.md)
-#   6. the price table registered with Langfuse, so it prices every model call the gateway
+#   6. the observability stack over simprod: Grafana on 127.0.0.1:3001, read only, no login
+#   7. the price table registered with Langfuse, so it prices every model call the gateway
 #      traces; after the services, so a missing price stops nothing else
-#   7. the cost dashboard made from examples/findyfixy/config/dashboard.json, last; 6 and 7
+#   8. the cost dashboard made from examples/findyfixy/config/dashboard.json, last; 7 and 8
 #      are skipped when tracing is off
 # Safe to run twice: keys and secrets that exist are kept, passes are renewed, unchanged
 # prices and containers are left alone, and the dashboard keeps its link while its tiles
@@ -72,18 +75,20 @@ up:
 	docker compose -f $(APP_COMPOSE) up -d --force-recreate --no-deps --wait llm-keys
 	docker compose -f $(APP_COMPOSE) --profile agent build agent
 	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
+	docker compose -f $(OBS_COMPOSE) up -d --wait --remove-orphans
 	$(RUN) findyfixy-prices
 	$(RUN) findyfixy-dashboard
-	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100"
+	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100. Grafana: http://127.0.0.1:3001"
 
-# down: stop simprod, FindyFixy's services, Langfuse and the vault, then the VM, and check that
+# down: stop the observability stack, simprod, FindyFixy's services, Langfuse and the vault, then the VM, and check that
 # the VM really stopped. Colima has no idle timeout and closing the terminal does not stop it,
 # so it keeps its RAM until told otherwise. Data survives: it lives in named volumes (`pgdata`,
-# `baodata`, Langfuse's), which only `docker compose down -v` deletes. Safe to run twice.
+# `baodata`, Langfuse's, the observability stack's), which only `docker compose down -v` deletes. Safe to run twice.
 # The compose steps run only while the VM is up. If one fails then, the make stops there, so a
 # half-stopped system is never reported as clean.
 down:
 	@if colima status >/dev/null 2>&1; then \
+	  docker compose -f $(OBS_COMPOSE) down && \
 	  docker compose -f $(SIM_COMPOSE) down && \
 	  docker compose -f $(APP_COMPOSE) down && \
 	  { test ! -f infra/langfuse/.env || docker compose -f $(LANGFUSE) --env-file infra/langfuse/.env down; } && \

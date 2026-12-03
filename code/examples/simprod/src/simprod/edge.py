@@ -45,7 +45,8 @@ from simprod.service import (
 )
 
 NAME = "edge"
-SERVICES = ("gateway", "ledger", "notifications")
+SERVICES = ("gateway", "broker", "ledger", "notifications")
+RESTARTABLE = ("gateway", "ledger", "notifications")  # the broker has no actions: its line lives in memory only
 # Read-only: what customers saw, the signal synthetic monitoring gives an operator.
 # Its fault port (the runaway client) is sealed like the ledger's.
 CUSTOMERS = "customers"
@@ -83,7 +84,7 @@ ALLOW: tuple[Allowed, ...] = (
     Allowed("POST", "gateway", "/actions/rotate-credential", "gateway: take a new ledger credential or set one back"),
     Allowed("POST", "gateway", "/actions/pool-size", "gateway: set the ledger connection pool's size"),
     Allowed("POST", "ledger", "/actions/disk-quota", "ledger: set one shard's disk quota"),
-    *(Allowed("POST", s, "/actions/restart", f"{s}: restart (no undo)") for s in SERVICES),
+    *(Allowed("POST", s, "/actions/restart", f"{s}: restart (no undo)") for s in RESTARTABLE),
 )
 _INDEX = {(a.method, f"/{a.service}{a.path}"): a for a in ALLOW}
 

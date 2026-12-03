@@ -57,8 +57,6 @@ import re
 from typing import Any
 
 MARGIN = 0.2  # top two closer than this: one read before acting
-CHECKS = ("locality", "target", "timing", "fit")
-
 _LABEL = re.compile(r'(\w+)="([^"]*)"')
 
 
@@ -99,10 +97,6 @@ class Topology:
     duration_metric: str
     skip_routes: frozenset[str]
     error_status_min: int = 400
-
-    def callers(self, service: str) -> frozenset[str]:
-        """The services that call `service`."""
-        return frozenset(s.name for s in self.services.values() if service in s.depends_on)
 
 
 def parse_topology(text: str) -> Topology:
@@ -277,7 +271,7 @@ def check(
     alert_at: float | None = None,
     window_s: float = 600.0,
 ) -> tuple[CheckResult, ...]:
-    """The four checks of one hypothesis, in `CHECKS` order. Pure. It is never given the cause.
+    """The four checks of one hypothesis: locality, target, timing, fit. Pure. It is never given the cause.
 
     A check that cannot judge (no degraded service to localize, no time on a
     change, no alert time) passes and says so: an unknown is not evidence
@@ -326,7 +320,7 @@ def check(
 
 @dataclass(frozen=True)
 class Ranked:
-    """A hypothesis after the checks: its probability then, and the checks with their reasons."""
+    """A hypothesis with its rescaled probability and its checks, each with its reason."""
 
     hypothesis: Hypothesis
     p: float

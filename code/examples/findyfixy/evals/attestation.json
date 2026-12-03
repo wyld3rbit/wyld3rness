@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-12-03T01:06:08+00:00",
+  "created_utc": "2026-12-03T01:55:45+00:00",
   "files": {
     "examples/findyfixy/config/prices.toml": "7636cabba54451ae4273554a259b95dde1909a7e7c6dad2551fdd7d69ce50acf",
     "examples/findyfixy/data/deploys.json": "c1c9fa59e3c07706a618dc5d65a461b34a08c71b50491cfb537713e135e9b2f8",
@@ -9,17 +9,17 @@
     "examples/findyfixy/data/retrieval_eval.jsonl": "8d8d39d44b26fc2650e0803cf7125f736401507423427159208459caea192291",
     "examples/findyfixy/data/simprod/golden.jsonl": "4a3478cfa3f097b18932ce0b204593c40c4778f76b05db2bd997f92ad872d848",
     "examples/findyfixy/data/simprod/incidents.jsonl": "3b4aafd23d77fd52ffe882146e04997521b8b44a0ce0ffd4037374a9806105df",
-    "examples/findyfixy/data/simprod/topology.json": "d30d39bd3f4116bf77d9705480aa0e47e3c44c6bca2a312887f942ff81f5b4f6",
-    "examples/findyfixy/docker-compose.yml": "edea9358d9eea4390f8a1371e5b1d9fb4a6640ba11d256e63eab3c2f9893e57f",
+    "examples/findyfixy/data/simprod/topology.json": "116ba5fe25ab94b0a1a4a60f470adb305841bf238bb8ebc874bcfd728a19f16f",
+    "examples/findyfixy/docker-compose.yml": "8c6b682f3143f959ac3c0887a9b7c32715ef9ee1280d4eb55ef80aacdb7ad102",
     "examples/findyfixy/evals/baseline.json": "b3c6b6eddcd82db6419972e336947b984eac4b2becfefe0382cea5dce2a411b2",
     "examples/findyfixy/src/findyfixy/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "examples/findyfixy/src/findyfixy/evals/__init__.py": "c038e98061cb097a3e0df5b1ec4b2a9c622bba7d9a25f0d65e9311574e8161d0",
-    "examples/findyfixy/src/findyfixy/evals/adapter.py": "aae62a6408e8a563c9d2712d8bfc3982d65d980fc439e2fde1247af89313249b",
+    "examples/findyfixy/src/findyfixy/evals/adapter.py": "034c852941ab8564ac4c0701a8ffcf70a966e34f022c08dd636ec872301e4796",
     "examples/findyfixy/src/findyfixy/evals/answers.py": "c29a0e79656cd1ef11bd039fbaa065c21a8ea3b7da68a123399b012724a99599",
     "examples/findyfixy/src/findyfixy/evals/diagnosis.py": "3e79c4c1ef063b22a60a282c4188ce70e79d4453e694816bc316c1426a28f0bb",
     "examples/findyfixy/src/findyfixy/evals/golden.py": "45a9cb58fe3375e17205cedd1c157140bd7a727ff21c03334174c2a8fa9c362e",
     "examples/findyfixy/src/findyfixy/events.py": "2efc548a7d323da85288c4283a3f21920d2455037e19793405e6f8b8a8076180",
-    "examples/findyfixy/src/findyfixy/gather.py": "04d290bffab126edae41c3a183c658f66d673e6576af5c6577836a78f228dcd6",
+    "examples/findyfixy/src/findyfixy/gather.py": "2806d0c0188a235c61049a0fb418cca30ddd702a31d93348b91ae3af5d1e8ae2",
     "examples/findyfixy/src/findyfixy/llm.py": "fbb9af4ad6510eb6801414eb77e54771279f06517385bd03846f34c738217bb4",
     "examples/findyfixy/src/findyfixy/model_cache.py": "a1479480f4db0150efd6e87435c58d3713eec58bf13b1afae5318395be8d2d5d",
     "examples/findyfixy/src/findyfixy/observability/__init__.py": "b79bb0b0dfddabb2264d5d7ffb397160755fb499fab0a128243a2e1711ad0f6f",
@@ -27,11 +27,11 @@
     "examples/findyfixy/src/findyfixy/observability/prices.py": "b38079f5376536c607464ad2572e2a1bad8b3b34b589c277626236c40427537c",
     "examples/findyfixy/src/findyfixy/observability/tracing.py": "cec9ca98905a0bcd7781c3d174b5fcf8f12af6e949e14972054d58f7a465b875",
     "examples/findyfixy/src/findyfixy/paths.py": "6441d6bada4c83f27452d1aefdc59dc4d366562abb89a754e55793ee5932fb80",
-    "examples/findyfixy/src/findyfixy/recorded.py": "35234077a1b8ed4e1ecbfb34dee3c60b806ae13f22604f7f2db28eb5ad26e8e0",
+    "examples/findyfixy/src/findyfixy/recorded.py": "82174bdeec5f11a2ef8e51c552213a0ffe16317300d610d977ca3fdbd95c500a",
     "examples/findyfixy/src/findyfixy/retrieval/__init__.py": "c225ffeedeea1d14646e379ecf9c677731eaffdc9bf7a650688991214b2960b4",
     "examples/findyfixy/src/findyfixy/retrieval/corpus.py": "9a1ad4d3801ccec0f47d988a7450925d4303f4096f7fb96c047fe3997085a249",
     "examples/findyfixy/src/findyfixy/retrieval/ingest.py": "bcf386db76e8fa7ddfeebe623ec607c3e3ccf1a674847679d6bb216f5ead81a6",
-    "examples/findyfixy/src/findyfixy/retrieval/numeric.py": "c6dafc2471761c3c3b138aed8654786144730b19f6a1b687e32c7d1ab2e8303a",
+    "examples/findyfixy/src/findyfixy/retrieval/numeric.py": "7584de34fb14b6d77da24e8924d31ee47662f0e63783f4bb1ec8058403118b92",
     "examples/findyfixy/src/findyfixy/retrieval/retrieve.py": "00a46fd37df4831e2f3c713cc3d0066d8ca1768df7f56e94435be3695c1d869f",
     "examples/findyfixy/src/findyfixy/retrieval/search.py": "75fb7131cb5ba5f4312251a7687b0c2554a85f5261f01f54283a1941ab6ae065",
     "examples/findyfixy/src/findyfixy/settings.py": "8db2a16905f8ef0fc606eb583d6fed11c3e852560e0e8f509d26df7411628f45",
@@ -41,9 +41,9 @@
     "examples/findyfixy/src/findyfixy/triage/__init__.py": "9cfc4ab694f84f485b64009cc8b7199134600069f40c6b00647e57b8cf6f29a7",
     "examples/findyfixy/src/findyfixy/triage/diagnosis.py": "b2b9dbbe86aab773ec7f1a693ca206708b9bb8eda1dc4d772e51bc1c940369eb",
     "examples/findyfixy/src/findyfixy/triage/graph.py": "dd709d3d32dc93246d0810171cb8c50c02563fad381e3a1647207c58a9d79ced",
-    "examples/findyfixy/src/findyfixy/triage/rank.py": "7d163606774d36615254b5b4a47675280dd8c48a1f00da67f3b25588322a4a0d",
+    "examples/findyfixy/src/findyfixy/triage/rank.py": "7c0170179d954225fe78a614a367eb74464019042946b0c4929f2842a49da1c2",
     "examples/findyfixy/src/findyfixy/triage/record.py": "6942d957aec814bec51d1549301d2df3a80e3b49401886f6999e712263b13c37",
-    "examples/findyfixy/src/findyfixy/triage/search.py": "b655d2c2f63adda4221f26e3af988d270d0ceac2944edeca5acca0b76e05c09c",
+    "examples/findyfixy/src/findyfixy/triage/search.py": "fc4311b2bea1cbe28406ff7f62d94c9240e39b1d706ddb3374e7a69b232a1a5e",
     "examples/findyfixy/src/findyfixy/wiring.py": "92ad2c8c52b07bdc6a06b2f546e3165675ee9ea1fe110da0dfe8aff50bc26168",
     "src/wyld3rness/__init__.py": "f7c2656007a5873e1d5bbde4cac124ea8c27278f6eb55d9d9c10ab57e90bc70a",
     "src/wyld3rness/contract.py": "f8890e71f5658c0feaa6841d4b7bd2a5fd42569fa62911ecd9ace8a09d040e3b",
@@ -62,7 +62,7 @@
     "src/wyld3rness/eval/sut.py": "df0270344f7fe50deade2742886ae6d1fb85d7440ef7f4bdac8c2627e92fca98",
     "src/wyld3rness/gather.py": "32dc8c3b75f68297cad0623a2ca680057881aea8e591dd291a70f3eb90e06701",
     "src/wyld3rness/loop/__init__.py": "a191e6d3d2192ec3a1c3616516b346a1ca7b2c900fcd6010e2a3aac8d27e1e44",
-    "src/wyld3rness/loop/search.py": "d21505a82b6febe376558667940b067e50fc38b89eeaccc6a5de836d194ef7b1",
+    "src/wyld3rness/loop/search.py": "c114347e6072c6f00b37839c9b60f5988c50059a00d32faa6a3a23c77040ca9e",
     "src/wyld3rness/model.py": "b3fd2eb1bbcf7482ba6ff3f65924716315d0f00eb46279b790d9213f3e53e67f",
     "src/wyld3rness/record/__init__.py": "f6763e2e0d4553983e0aedcc0267473cc47a8d4569d667c6906c773b9b87fda7",
     "src/wyld3rness/record/events.py": "f76944bd3bd449947e659496cdc074dbafca595f4ec63a5e49c545278855efc0",
@@ -76,7 +76,7 @@
     "src/wyld3rness/trace/tracing.py": "a3f8fc3afcffd4c7454cbd2621889e606eb1bbaf01bd263ab3dc2e049fa588da",
     "uv.lock": "08348cf5f3fcbf5b93d252e914090748f20fd12eed3b85685081de785b1323c9"
   },
-  "fingerprint": "31e4ed7da20a0d2be79a589da3f5cfe778849e8cd44c4e7c346955b1262a4918",
+  "fingerprint": "059fce232d0f634ab731346e6dd6868d50d8cc179ebd2634f011414d33866f99",
   "inputs": {
     "entry_modules": [
       "findyfixy.evals.answers"
@@ -95,16 +95,16 @@
     ]
   },
   "report": {
-    "name": "eval-20261203T010608Z.json",
-    "sha256": "4b7bd5d796556392a547932d731e6a395987878883747b9f376fcdc4672e1bb3"
+    "name": "eval-20261203T015545Z.json",
+    "sha256": "8f39bbc78d586b2359c93d3002aaea70ebdd229948949f878969effbb3a4c12e"
   },
   "run": {
-    "git_sha": "tree-c90e584a5059",
+    "git_sha": "tree-6d416087d236",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
     "small_model": "qwen3:4b-instruct",
-    "timestamp_utc": "2026-12-03T00:58:40+00:00"
+    "timestamp_utc": "2026-12-03T01:48:03+00:00"
   },
   "verdict": "pass",
   "version": 2

@@ -31,3 +31,21 @@ Langfuse v4 receives the harness's OpenTelemetry traces and shows them at `http:
 `code/infra/langfuse/docker-compose.yml` is the official file of Langfuse v4.72.0 with a short list of changes at its top: images pinned by digest, the upstream `redis:7` replaced by Valkey (Redis 7.4 is RSALv2/SSPL only, not OSI-licensed), every published port on 127.0.0.1, telemetry off, no default secrets. Upgrade by diffing against the next release's file. `code/tests/test_langfuse_env.py` fails when the file requires a secret the generator does not write, or when a secret falls back to a default.
 
 Image choices and their Grype scans (critical and high only) are recorded in the build log linked from the History section of `CHANGELOG.md`. Accepted because everything is local, the data is synthetic, and only ports 3000 and 9090 on 127.0.0.1 are reachable. Rescan when a digest moves.
+
+## Observability: metrics and logs over simprod
+
+Prometheus, Loki, Alloy and Grafana, in `code/infra/observability/` ([ADR 12-01, Parts 8 and 9](adr/12-01-agent-boundary.md)). `make up` starts them after simprod; `make down` stops them first and keeps their data. Grafana has no login: it is read only for anyone on this machine, and its data sources and dashboard come from committed files.
+
+```
+ simprod edge ──/<service>/metrics, every 1 s──► Prometheus ◄┄┄ the agent (planned: agents network, read-only API)
+ container log files (read-only) ──► Alloy ──► Loki ──► Grafana (127.0.0.1:3001, anonymous viewer) ◄── Prometheus
+                                       └── line counts by service and event ──► Prometheus
+```
+
+- Prometheus scrapes each simprod service through the edge, which forwards only `GET /<service>/metrics`, so it sees what the agent sees. Port 127.0.0.1:9091.
+- Alloy reads the container log files read-only, never the container runtime's socket, keeps only simprod's lines, ships them to Loki and counts them by service and event. A label value outside a fixed word pattern is dropped, and the fault controller's own lines are never counted.
+- Loki and Alloy sit on an internal network of their own: nothing outside the stack reaches them, the agent included.
+- Grafana (127.0.0.1:3001, anonymous viewer, no login) takes its data sources and its dashboard, "simprod", from committed files (`code/infra/observability/grafana/`); a change made in Grafana's page is not kept.
+
+Disk is capped everywhere: Prometheus keeps at most 1 GB or 7 days, Loki 3 days (it limits by age, not size), and every container of every stack keeps at most 3 log files of 10 MB on the VM's disk. The configurations are checked with each tool's own validator (`promtool check config`, `loki -verify-config`, `alloy validate`). Images are pinned by digest and scanned with Grype before first use, as above.
+

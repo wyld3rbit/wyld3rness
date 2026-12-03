@@ -2,8 +2,8 @@
 
 Each test names one rule the search depends on: the map is checked before
 any incident is read, health is read the same way for every service, the
-checks never need a cause's name, and a failed check demotes instead of
-deleting. All fakes: a three-service map and hand-written snapshots.
+checks never need a cause's name, and a failed check flags the model's
+cause without moving it. All fakes: a three-service map and hand-written snapshots.
 """
 
 from __future__ import annotations

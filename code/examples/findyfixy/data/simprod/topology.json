@@ -6,7 +6,8 @@
     "error_status_min": 400
   },
   "services": {
-    "gateway": {"depends_on": ["ledger", "notifications"], "error_ratio_max": 0.02, "latency_ms_max": 50},
+    "gateway": {"depends_on": ["broker", "ledger", "notifications"], "error_ratio_max": 0.02, "latency_ms_max": 50},
+    "broker": {"depends_on": ["ledger"], "error_ratio_max": 0.02, "latency_ms_max": 50},
     "ledger": {"depends_on": [], "error_ratio_max": 0.02, "latency_ms_max": 50},
     "notifications": {"depends_on": [], "error_ratio_max": 0.02, "latency_ms_max": 30}
   },

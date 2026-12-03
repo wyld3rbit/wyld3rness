@@ -182,3 +182,23 @@ Two more leaks are closed before the held-out run. Four of the actuator's live r
 | Do nothing | nothing | Part 7 has no time series |
 
 **What would make it wrong.** If the stack does not fit in the container VM's memory beside the rest, `make up` fails or the storms' timing moves. If a counter's label can carry text an attacker chose, the claim that log text never reaches the agent is false; the attacks test it. If Prometheus misses scrapes during a storm, the series the agent reads have gaps, which the anomaly scoring must treat as unknown, not as healthy.
+
+## Part 9: a queue between the gateway and the ledger, and checks that flag
+
+![Day 8, part 9: on the queue path a slow ledger answers no request of its own, so its slowdown shows as the queue's age and the gateway's timeouts; the map rule then points at the queue, the model judges where the failure starts, and a failed check marks its answer disputed for one more read before acting](img/12-01-async.svg)
+
+**Decision.** Two changes, one cause. First, the checks after the model no longer re-rank its causes: the model's order stands, every check is kept with its reason, and a top cause that fails one is marked disputed, so the agent reads the places the failure could start once more before it acts. Second, simprod gains a second path for payment writes: a message queue between the gateway and the ledger, chosen per storm (`direct` as before, or `queue`). The gateway puts each write in the queue and waits for the ledger's answer up to its timeout, retrying as before; 16 consumer threads in the ledger pull from the queue on a port of their own and write through the same code; a message held past 5 seconds is delivered again and answered from the ledger's record, never written twice. Each shard's line holds at most 100 messages in memory, as the shard's own waiting line does, and turns the next away. The same 8 faults run on both paths. This part also changes three details of Part 8: Alloy reads the container log files read-only instead of the container runtime's socket; its counters carry two labels, service and event, since those are the fields every simprod line has; and every store is capped (Prometheus at 1 GB or 7 days, Loki at 3 days, each container's own log files at 3 of 10 MB). The queue keeps one line per ledger shard, chosen from the payment's key with the ledger's shard function, so a hot key backs up its own shard's line and not the others'.
+
+**Why now.** Every call in simprod was synchronous, so the deepest failing service was where the failure started, by construction: locality held on 113 of 113 recorded incidents. A test the rule always passes cannot tell whether the model judges where a failure starts. In production, work crosses queues, retries and timeouts, and a symptom surfaces in another service and later. On the 40 gate cases, re-ranking by that rule turned the model's 38 right causes into 34: all four losses were the rule overruling a right answer. After the change the cause is right on 38 of 40, and all 7 disputed answers were right.
+
+**Blueprint searched.** Request and reply over a message broker (a reply address per request, a visibility timeout and at-least-once delivery, as in RabbitMQ's RPC pattern and Amazon SQS's visibility timeout); consumers idempotent by message id. Sock Shop, one of the microservice testbeds root cause benchmarks run on (RCAEval among them), already sends shipping through a RabbitMQ queue, so a failure behind the queue shows first in front of it.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A standard-library queue in simprod, path per storm (chosen) | the same 8 faults with symptoms moved in place and time; every number readable and every fault injectable; old recordings still valid | not a production broker: memory only, one lock, no partitions, so it shows the attribution problem, not a broker's own failures (Day 9's overload storm adds those) |
+| A real broker (NATS or RabbitMQ) | the production component, its own metrics | a new image and protocol; its internals are a black box to the faults; unmeasured |
+| Stay synchronous | nothing to build | the map rule stays right by construction; where a failure starts is never judged |
+
+**What would make it wrong.** If, on the practice storms of the queue path, the map rule still names the faulty service as often as on the direct path, the queue has not moved the symptoms and adds nothing. If the queue changes which fix ends a storm, the same faults no longer mean the same incidents on both paths. If disputed answers turn out wrong more often than undisputed ones on the queue path, a failed check should move the cause again there.

@@ -37,11 +37,11 @@ from datetime import UTC, datetime
 import json
 import sys
 import time
-from typing import Any
+from typing import Any, get_args
 import urllib.request
 
-from simprod import controls, loadtest
-from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
+from simprod import controls, edge, loadtest
+from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, LedgerPath, Storm, storms
 from wyld3rness import vault
 from wyld3rness.gather import samples  # one parser for the recorded snapshot and the live gather
 from wyld3rness.loop.impact import ALERT_BURN, IMPACT_VERSION, SEV1_SHARE, SEV2_SHARE, alert_at, impact
@@ -54,7 +54,7 @@ RECORD_PARTIAL_SEED, RECORD_PARTIAL_STORMS = (
     29,
     13,
 )  # the partial draws (faults.py): fresh seed, as many as a kind gets in 100
-SERVICES = ("gateway", "ledger", "notifications", "customers")
+SERVICES = (*edge.SERVICES, edge.CUSTOMERS)
 
 
 def get(path: str, edge: str = controls.EDGE) -> str:
@@ -133,8 +133,8 @@ def record_one(storm: Storm, wait_s: int, hold_s: int) -> JSON:
     return incident(storm, live.record, signals)
 
 
-def record(n: int, seed: int, partial: bool = False) -> int:
-    """Record `n` incidents from seed `seed`, of the partial draws if `partial`; saves after every storm."""
+def record(n: int, seed: int, partial: bool = False, path: LedgerPath = "direct") -> int:
+    """Record `n` incidents from seed `seed`, of the partial draws if `partial`, on `path`; saves after every storm."""
     if controls.WAIT_S is None or controls.HOLD_S is None:
         print("WAIT_S and HOLD_S are not set: run `make controls-pilot` and record them first", file=sys.stderr)
         return 2
@@ -143,14 +143,17 @@ def record(n: int, seed: int, partial: bool = False) -> int:
         "rate": controls.RATE,
         "seed": seed,
         "partial": partial,
+        "path": path,
         "wait_s": controls.WAIT_S,
         "hold_s": controls.HOLD_S,
         "conditions": loadtest.conditions(),
         "incidents": [],
     }
-    out = controls.results_path("incidents-partial" if partial else "incidents")
+    out = controls.results_path(
+        "-".join(["incidents", *(["partial"] if partial else []), *(["queue"] if path == "queue" else [])])
+    )
     report["not_judged_first"] = []  # first tries that could not be judged, kept
-    for storm in storms(n, controls.RATE, seed, PARTIAL_KINDS if partial else KINDS, partial):
+    for storm in storms(n, controls.RATE, seed, PARTIAL_KINDS if partial else KINDS, partial, path):
         inc = record_one(storm, controls.WAIT_S, controls.HOLD_S)
         if not inc["recorded"] and inc["reason"].startswith("could not be judged"):
             report["not_judged_first"].append(inc)
@@ -172,18 +175,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--partial", action="store_true", help="the partial draws (faults.py), seed 29, 13 storms")
     parser.add_argument("--n", type=int)
     parser.add_argument("--seed", type=int)
+    parser.add_argument(
+        "--path", choices=get_args(LedgerPath), default="direct", help="how the gateway reaches the ledger"
+    )
     args = parser.parse_args(argv)
     n = args.n if args.n is not None else (RECORD_PARTIAL_STORMS if args.partial else RECORD_STORMS)
     seed = args.seed if args.seed is not None else (RECORD_PARTIAL_SEED if args.partial else RECORD_SEED)
     if controls.WAIT_S is None or controls.HOLD_S is None:
-        return record(n, seed, args.partial)  # refuses with its message before anything is started or restored
+        # refuses with its message before anything is started or restored
+        return record(n, seed, args.partial, args.path)
     try:
         vault.check(controls.BAO)
     except Exception as exc:
         print(f"the vault is not ready ({exc}): run `make up`", file=sys.stderr)
         return 2
     try:
-        return record(n, seed, args.partial)
+        return record(n, seed, args.partial, args.path)
     finally:
         try:
             loadtest.compose("--profile", "storm", "stop", "customers")

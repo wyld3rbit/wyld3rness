@@ -34,10 +34,10 @@ import math
 import re
 from typing import Any
 
-# Labels that name which instance a series is about. Which key runs away or which shard
-# fills differs in every incident, so a series is compared across incidents by its
-# largest value over these, never by the name it carries.
-INSTANCE_LABELS = ("key", "shard")
+# Labels that name which instance a series is about. Which key runs away, which shard
+# fills or which queue partition backs up differs in every incident, so a series is
+# compared across incidents by its largest value over these, never by the name it carries.
+INSTANCE_LABELS = ("key", "shard", "partition")
 _INSTANCE = re.compile(r"(?:,?)(?:" + "|".join(INSTANCE_LABELS) + r')="[^"]*"')
 
 

@@ -183,3 +183,14 @@ def test_the_search_graph_records_what_passed_and_what_was_near() -> None:
     assert out["triage"].passing == ["disk_full", "retry_storm"]
     assert out["triage"].near == near  # as the model saw it, fix included
     assert "inc-1" in graph.question
+
+
+def test_the_services_the_model_may_name_are_the_maps() -> None:
+    from typing import get_args
+
+    from findyfixy.gather import SERVICES
+    from findyfixy.triage.rank import Service
+    from findyfixy.triage.search import topology
+
+    assert set(get_args(Service)) == set(topology().services)
+    assert set(topology().services) <= set(SERVICES)  # every mapped service is gathered

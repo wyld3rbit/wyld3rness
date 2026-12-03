@@ -1,0 +1,119 @@
+# The observability stack: Prometheus, Loki, Alloy and Grafana for simprod (ADR 12-01, Parts 8 and 9).
+# Its picture and what each part does: docs/infra.md, Observability.
+#
+# Started by `make up` after simprod, stopped first by `make down`. Every image
+# is pinned by digest and was scanned with Grype before first use (docs/infra.md
+# lists what was accepted); rescan when a digest moves.
+#
+# Networks. `observe` is internal: Loki and Alloy are on it alone, so nothing
+# outside this stack, the agent included, reaches either. Prometheus also
+# joins FindyFixy's internal `agents` network, where the edge and the agent
+# are: it scrapes the edge there and the agent queries it there; its admin and
+# write APIs stay off (Prometheus's default). `ui` is an ordinary network only
+# so the two loopback ports can be published; Docker publishes no port from an
+# internal network.
+#
+# Disk. Everything here is capped: Prometheus at 1 GB or 7 days, whichever comes
+# first; Loki at 3 days (it limits by age, not size); each container's own log
+# files at 3 of 10 MB.
+name: observability
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    ports:
+      - 127.0.0.1:9091:9090
+    networks: [observe, agents, ui]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    logging: *logging
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 5s
+      retries: 12
+
+  loki:
+    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    command: [-config.file=/etc/loki/loki.yaml]
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro
+      - loki:/loki
+    networks: [observe]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    logging: *logging
+
+  alloy:
+    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    command: [run, --disable-reporting, --server.http.listen-addr=0.0.0.0:12345, --storage.path=/var/lib/alloy, /etc/alloy/config.alloy]
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - alloy:/var/lib/alloy
+    networks: [observe]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    logging: *logging
+    depends_on: [loki]
+
+  grafana:
+    image: grafana/grafana:13.3.2-distroless@sha256:d9425e704fa9dff189966b827fbc9b63befc5b443999c7b82193f1b1a73c74f7
+    environment:
+      # Read only, for anyone on this machine: no login at all. Data sources and the
+      # dashboard come from committed files, so there is nothing to administer in the page.
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_MODE: console  # the root filesystem is read-only
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/simprod.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    read_only: true
+    tmpfs: [/tmp]
+    ports:
+      - 127.0.0.1:3001:3000
+    networks: [observe, ui]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    logging: *logging
+    depends_on: [prometheus, loki]
+
+volumes:
+  prometheus:
+  loki:
+  alloy:
+  grafana:
+
+networks:
+  observe:
+    internal: true
+  ui: {}
+  agents:
+    external: true
+    name: wyld3rness-agents

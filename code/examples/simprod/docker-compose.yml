@@ -46,6 +46,12 @@ x-service: &service
   # of course.
   ulimits:
     nofile: {soft: 65536, hard: 65536}
+  # Each container's own log files on the VM's disk: at most 3 of 10 MB, the oldest
+  # dropped first (Docker keeps them without limit by default). Logs worth keeping go to
+  # Loki (infra/observability).
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
   networks: [prod]
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
@@ -68,11 +74,25 @@ services:
       LEDGER_WORKERS: ${LEDGER_WORKERS:-1}
       LEDGER_SERVICE_MS: ${LEDGER_SERVICE_MS:-10}
       LEDGER_QUEUE_LIMIT: ${LEDGER_QUEUE_LIMIT:-100}
+      # Threads pulling payments from the broker on the queue path (src/simprod/broker.py).
+      # On the direct path the line stays empty and they only wait.
+      LEDGER_CONSUMERS: ${LEDGER_CONSUMERS:-16}
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
       ACTION_CALLERS: operator oncall  # who a pass may be signed for: the driver, and the agent via the actuator
     volumes:
       - ../../infra/openbao/.bao/verify:/run/bao:ro  # a folder, so a renewed pass reaches the running service
+
+  # The message queue between the gateway and the ledger, for storms on the queue path
+  # (src/simprod/broker.py). Payments in memory only, one line per ledger shard, each as
+  # long as the shard's own waiting line; the ledger's consumers pull on port 8001, apart
+  # from the traffic on 8000.
+  broker:
+    <<: *service
+    command: ["python", "-m", "simprod.broker"]
+    environment:
+      BROKER_PARTITIONS: ${LEDGER_SHARDS:-4}
+      BROKER_LIMIT: ${LEDGER_QUEUE_LIMIT:-100}
 
   notifications:
     <<: *service
@@ -101,6 +121,9 @@ services:
       # wait, a pool storm a small pool.
       GATEWAY_NOTIFY_TIMEOUT_MS: ${GATEWAY_NOTIFY_TIMEOUT_MS:-500}
       GATEWAY_POOL: ${GATEWAY_POOL:-1024}
+      # direct: the gateway calls the ledger, as shipped. queue: every payment write goes
+      # through the broker (src/simprod/faults.py deploys it per storm).
+      GATEWAY_LEDGER_PATH: ${GATEWAY_LEDGER_PATH:-direct}
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
       ACTION_CALLERS: operator oncall  # who a pass may be signed for: the driver, and the agent via the actuator
@@ -108,6 +131,7 @@ services:
       - ../../infra/openbao/.bao/verify:/run/bao:ro  # a folder, so a renewed pass reaches the running service
     depends_on:
       ledger: {condition: service_healthy}
+      broker: {condition: service_healthy}
       notifications: {condition: service_healthy}
 
   edge:

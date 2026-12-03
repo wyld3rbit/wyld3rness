@@ -177,14 +177,14 @@ def diagnosis_reading(diagnosis: Diagnosis) -> tuple[str, str | None, dict[str, 
 
 
 def search_reading(searched: Searched) -> tuple[str, str | None, dict[str, str]]:
-    """What the harness reads from a checked ranking: the top cause after the checks and its fix."""
+    """What the harness reads from a checked ranking: the model's top cause and its fix."""
     fix = fix_label(searched.fix)
     return f"Cause {searched.cause}. Fix {fix}.", fix, {"cause": searched.cause, "fix": fix}
 
 
 def search_meta(searched: Searched) -> dict[str, Any]:
     """The whole search for the report: each cause's probabilities and checks, the root candidates, the read,
-    the causes the checks let through and the incidents nearest by their numbers."""
+    the causes the checks let through, the incidents nearest by their numbers, and whether the pick is disputed."""
     return {
         "search": {
             "ranking": searched.ranking,
@@ -192,6 +192,7 @@ def search_meta(searched: Searched) -> dict[str, Any]:
             "read": searched.read,
             "passing": searched.passing,
             "near": searched.near,
+            "disputed": searched.disputed,
         }
     }
 
@@ -218,7 +219,7 @@ def recall_scores(records: Sequence[Mapping[str, Any]], cause_of: Mapping[str, s
 
 
 def calibration(records: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """Brier score and reliability of the rankings in `records`, before and after the checks. None with no ranking.
+    """Brier score and reliability of the rankings in `records`, as given and rescaled. None with no ranking.
 
     Scored over the cases that ran and carry a ranking; `expected_cause` is the truth.
     """

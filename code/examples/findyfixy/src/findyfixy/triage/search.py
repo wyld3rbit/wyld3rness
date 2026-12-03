@@ -12,7 +12,7 @@ What lives here and what does not
     read from the same signals the case renders, and the ranking turned into
     the harness's hypotheses. It never imports the runbook or the actuator's
     rules: both read signals that name a cause, and the search must not
-    (tests/test_search_isolation.py).
+    (tests/test_cause_search.py, test_the_search_never_imports_a_rule_that_names_a_cause).
 
 Why the map and health go into the prompt too
     The model judges where the failure starts; the map's rule is one input to
@@ -216,9 +216,9 @@ def case_with_map(case: str, signals: Mapping[str, Any], near: Sequence[Mapping[
     metrics = signals.get("metrics") or {}
     health = health_of(metrics, topo)
     text = case + "\n" + map_text(health, roots(topo, health), topo, failed_by_status(metrics, topo))
-    return text + ("\n" + near_text(near) if near else "")
+    return "\n".join(part for part in (text, near_text(near)) if part)
 
 
 def probabilities(ranking: Sequence[Mapping[str, Any]], key: str) -> dict[str, float]:
-    """One ranking record's probabilities by cause: the model's (`p_model`) or after the checks (`p`). Pure."""
+    """One ranking record's probabilities by cause: as the model gave them (`p_model`) or rescaled (`p`). Pure."""
     return {r["cause"]: float(r[key]) for r in ranking}

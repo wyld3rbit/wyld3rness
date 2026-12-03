@@ -29,14 +29,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from findyfixy.triage.diagnosis import ACTIONS, CAUSES, TARGETS, Cause, FixAction, catalogue
 from findyfixy.triage.record import Contract
 
-Service = Literal["gateway", "ledger", "notifications"]  # the services on the map (data/simprod/topology.json)
+# The services on the map (data/simprod/topology.json).
+Service = Literal["gateway", "broker", "ledger", "notifications"]
 MAX_FIX_ACTIONS = 2  # the loop's MAX_ACTIONS
 
 
@@ -101,7 +102,7 @@ def rank_prompt(causes: Mapping[str, str]) -> str:
             else "\n\ncause is exactly one of these, the causes whose usual fix fits what the system shows now:\n"
         )
         + catalogue(dict(causes))
-        + "\n\nservice is one of: gateway, ledger, notifications."
+        + f"\n\nservice is one of: {', '.join(get_args(Service))}."
         + f"\n\nfix is a list of one or {MAX_FIX_ACTIONS} actions, "
         'each {{"action": ...}} or {{"action": ..., "target": ...}}. '
         "action is one of:\n"

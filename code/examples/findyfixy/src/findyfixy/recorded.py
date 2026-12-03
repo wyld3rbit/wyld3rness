@@ -96,6 +96,7 @@ def from_simprod(report: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "alert": inc["alert"],
                 "signals": inc["signals"],
                 "partial": bool(report.get("partial", False)),
+                "path": report.get("path", "direct"),
                 "faults_version": inc["faults_version"],
                 "impact_version": inc["impact_version"],
             }
