@@ -31,19 +31,33 @@ with 507 and keeps refusing them until its quota is raised (the action
 Fault control (sealed): a second listener on ADMIN_PORT, reachable only on the
 internal network, adds latency for a while, expires every credential issued so
 far, or fills a shard's disk. The edge proxy never forwards it.
+
+The queue path (broker.py): with LEDGER_CONSUMERS above 0, that many consumer
+threads pull payments from the broker, an equal share on each shard's line, and
+write them through the same `write`, so shards, faults and credentials behave
+alike on both paths. A consumer is not a request: on this path the ledger's own
+request counters stay empty, and a slow ledger shows in its write times, its
+busy slots and the broker's lines. A message delivered twice (its consumer held
+it past the broker's hold) is answered from the consumer's record of what it
+wrote, or skipped while the first delivery is still being written: it is never
+written twice.
 """
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
+import contextlib
 from dataclasses import dataclass
 import threading
 import time
 import zlib
 
+from simprod.broker import CONSUMER_PORT
 from simprod.credentials import Guard, guard_from_env
 from simprod.service import (
     JSON,
+    Caller,
     Labels,
     Metrics,
     Request,
@@ -51,7 +65,9 @@ from simprod.service import (
     Route,
     Service,
     StateFile,
+    Upstream,
     count,
+    env_addr,
     env_float,
     is_key,
     log,
@@ -64,6 +80,9 @@ from simprod.service import (
 NAME = "ledger"
 QUOTA_GB = 100.0  # each shard's disk quota as deployed
 USED_GB = 40.0  # what each shard holds when it starts
+REMEMBERED = 100_000  # message ids a consumer keeps, to answer a redelivery without writing twice
+PULL_WAIT_MS = 1000  # how long one pull waits for a message before asking again
+ACK_TIMEOUT_S = 2.0
 
 
 def shard_of(key: str, shards: int) -> int:
@@ -278,6 +297,67 @@ class Ledger:
         }
 
 
+class Consumer:
+    """Pulls payments from the broker and writes each message once. Thread-safe: run it on several threads."""
+
+    def __init__(self, ledger: Ledger, broker: Caller, sleep: Callable[[float], None] = time.sleep) -> None:
+        self.ledger, self.broker, self.sleep = ledger, broker, sleep
+        self.done: OrderedDict[str, tuple[int, JSON]] = OrderedDict()
+        self.writing: set[str] = set()  # message ids being written now
+        self.lock = threading.Lock()
+        ledger.metrics.counter("ledger_consumed_total", "Messages taken from the broker, by outcome (new, repeat)")
+
+    def once(self, partition: int = 0, wait_ms: int = PULL_WAIT_MS) -> int:
+        """One pull from `partition`'s line and its writes, each acknowledged with the answer. Returns how many.
+
+        Raises OSError when the broker cannot be reached. A lost acknowledgement
+        is left alone: the broker delivers the message again when its hold runs
+        out, and the record answers it. A redelivery that arrives while the
+        first delivery is still being written is skipped, not acknowledged: the
+        first one acknowledges, or the hold runs out again.
+        """
+        pull = {"partition": partition, "wait_ms": wait_ms}
+        status, answer = self.broker("POST", "/pull", pull, wait_ms / 1000 + ACK_TIMEOUT_S)
+        messages = answer.get("messages") if status == 200 else None
+        if not isinstance(messages, list):
+            return 0
+        for m in messages:
+            mid, body = m.get("id"), m.get("body")
+            if not isinstance(mid, str) or not isinstance(body, dict):
+                continue
+            with self.lock:
+                result = self.done.get(mid)
+                if result is None and mid in self.writing:
+                    continue
+                if result is None:
+                    self.writing.add(mid)
+            outcome = "repeat"
+            if result is None:
+                try:
+                    written = self.ledger.write(Request(body, {}))
+                    result = (written.status, written.body if isinstance(written.body, dict) else {})
+                finally:
+                    with self.lock:
+                        self.writing.discard(mid)
+                        if result is not None:
+                            self.done[mid] = result
+                            while len(self.done) > REMEMBERED:
+                                self.done.popitem(last=False)
+                outcome = "new"
+            self.ledger.metrics.inc("ledger_consumed_total", {"outcome": outcome})
+            with contextlib.suppress(OSError):
+                self.broker("POST", "/ack", {"id": mid, "status": result[0], "body": result[1]}, ACK_TIMEOUT_S)
+        return len(messages)
+
+    def run(self, partition: int) -> None:
+        """Pull from one line forever; while the broker is unreachable, try again every half second."""
+        while True:
+            try:
+                self.once(partition)
+            except OSError:
+                self.sleep(0.5)
+
+
 def build(
     ledger: Ledger, exit: Callable[[int], None] | None = None, guard: Guard | None = None
 ) -> tuple[Service, Service]:
@@ -366,6 +446,13 @@ def main() -> None:
         workers=int(env_float("LEDGER_WORKERS", 1)),
         queue_limit=int(env_float("LEDGER_QUEUE_LIMIT", 100)),
     )
+    consumers = int(env_float("LEDGER_CONSUMERS", 0))
+    if consumers:
+        consumer = Consumer(ledger, Upstream(*env_addr("BROKER_ADDR", f"broker:{CONSUMER_PORT}")).call)
+        for i in range(consumers):  # an equal share on each shard's line
+            shard = i % len(ledger.shards)
+            threading.Thread(target=consumer.run, args=(shard,), name=f"consumer-{i}", daemon=True).start()
+    log(NAME, "consumers", count=consumers)
     guard = guard_from_env()
     log(NAME, "guard", on=guard is not None)
     public, admin = build(ledger, guard=guard)

@@ -75,14 +75,14 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, get_args
 import urllib.error
 import urllib.request
 
 from simprod import loadtest
 from simprod.checker import Scraper, late_share, max_gap
 from simprod.credentials import HEADER, action_args
-from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
+from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, LedgerPath, Storm, storms
 from wyld3rness import vault
 from wyld3rness.loop import actuator
 from wyld3rness.loop.env import Action
@@ -172,9 +172,7 @@ def reset(storm: Storm, rate: int) -> None:
         "--wait",
         "--force-recreate",
         "--renew-anon-volumes",  # a fresh fault-state volume too: no fault carried over (service.py StateFile)
-        "ledger",
-        "notifications",
-        "gateway",
+        *loadtest.RECREATED,  # fresh: no message, queue or setting carried over
         "customers",
         env=storm_env(storm, rate),
     )
@@ -858,7 +856,14 @@ def print_run(r: JSON) -> None:
         )
 
 
-def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False, events_file: Path | None = None) -> int:
+def loop_storms(
+    cmd: Sequence[str],
+    n: int,
+    seed: int,
+    events: bool = False,
+    events_file: Path | None = None,
+    path: LedgerPath = "direct",
+) -> int:
     """`n` storms with the loop as the arm, WAIT and HOLD from the pilot; prints each and saves them all.
 
     `events` also prints each storm's start, phases, customer seconds and
@@ -874,6 +879,7 @@ def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False, eve
         "started_utc": started.isoformat(timespec="seconds"),
         "rate": RATE,
         "seed": seed,
+        "path": path,
         "wait_s": WAIT_S,
         "hold_s": HOLD_S,
         "loop_cmd": list(cmd),
@@ -882,7 +888,7 @@ def loop_storms(cmd: Sequence[str], n: int, seed: int, events: bool = False, eve
     }
     out = results_path("loop")
     notify: Notify = make_notify(events, events_file)
-    for number, storm in enumerate(storms(n, RATE, seed), start=1):
+    for number, storm in enumerate(storms(n, RATE, seed, path=path), start=1):
         incident = f"{storm.id}-{started:%Y%m%dT%H%M%SZ}"
         notify("storm_started", storm=storm.id, fault=storm.kind, incident=incident, number=number, of=n)
         r = run_loop_storm(storm, cmd, incident, RATE, WAIT_S, HOLD_S, notify)
@@ -1091,7 +1097,14 @@ def run_arm(
     return run_loop_storm(storm, argv, incident, RATE, WAIT_S, HOLD_S, notify, arm, window_s)
 
 
-def experiment(cmd: Sequence[str], n: int, seed: int, events: bool = False, events_file: Path | None = None) -> int:
+def experiment(
+    cmd: Sequence[str],
+    n: int,
+    seed: int,
+    events: bool = False,
+    events_file: Path | None = None,
+    path: LedgerPath = "direct",
+) -> int:
     """`n` storms, each under every arm in its drawn order, one fixed window each; every run is kept.
 
     A run that cannot be judged (`invalid`) is run once more, both kept, as in
@@ -1103,13 +1116,14 @@ def experiment(cmd: Sequence[str], n: int, seed: int, events: bool = False, even
         return 2
     started = datetime.now(UTC)
     window = experiment_window_s(WAIT_S, HOLD_S)
-    drawn, orders, blind = storms(n, RATE, seed), arm_orders(seed, n), runbook_blind(seed)
+    drawn, orders, blind = storms(n, RATE, seed, path=path), arm_orders(seed, n), runbook_blind(seed)
     print(f"the runbook is blind to {', '.join(blind)} (drawn from seed {seed})", flush=True)
     report: JSON = {
         "started_utc": started.isoformat(timespec="seconds"),
         "rate": RATE,
         "seed": seed,
         "storms": n,
+        "path": path,
         "arms": list(ARMS),
         "arm_flags": {arm: list(flags) for arm, flags in ARM_FLAGS.items()},
         "blind": blind,
@@ -1376,6 +1390,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=None, help="the storms' seed; `experiment` requires it")
     parser.add_argument("--events", action="store_true", help="also print each storm's events as JSON lines")
     parser.add_argument(
+        "--path", choices=get_args(LedgerPath), default="direct", help="how the gateway reaches the ledger (faults.py)"
+    )
+    parser.add_argument(
         "--events-file", type=Path, default=None, help="also write the event lines to this file, new each run"
     )
     args = parser.parse_args(argv)
@@ -1417,11 +1434,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "loop":
             seed = LOOP_SEED if args.seed is None else args.seed
             return loop_storms(
-                shlex.split(args.loop_cmd), args.storms or LOOP_STORMS, seed, args.events, args.events_file
+                shlex.split(args.loop_cmd), args.storms or LOOP_STORMS, seed, args.events, args.events_file, args.path
             )
         if args.cmd == "experiment":
             n = args.storms or EXPERIMENT_STORMS
-            return experiment(shlex.split(args.loop_cmd), n, args.seed, args.events, args.events_file)
+            return experiment(shlex.split(args.loop_cmd), n, args.seed, args.events, args.events_file, args.path)
         return pilot(args.partial) if args.cmd == "pilot" else controls()
     finally:
         stop_load_and_restore()

@@ -60,6 +60,9 @@ def _edge_for(row: Mapping[str, Any]) -> type[BaseHTTPRequestHandler]:
 @pytest.fixture
 def served(rows: dict[str, dict[str, Any]]) -> Iterator[tuple[str, dict[str, Any]]]:
     row = next(r for r in rows.values() if r["signals"]["deploys"])  # one with a deploy, so that part is read too
+    # Recorded before the broker existed; a live edge today serves the broker's page too.
+    metrics = {**row["signals"]["metrics"], "broker": {"broker_depth": 0.0, "broker_oldest_age_ms": 0.0}}
+    row = {**row, "signals": {**row["signals"], "metrics": metrics}}
     server = ThreadingHTTPServer(("127.0.0.1", 0), _edge_for(row))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}", row

@@ -22,8 +22,14 @@
 # `make up` and `make ingest`. Its volume `code_pgdata` can then be removed.
 name: findyfixy
 
+# Each container's own log files capped at 3 of 10 MB (docs/infra.md, Observability).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   db:
+    logging: *logging
     # pgvector/pgvector:pg16 (Debian 12), pushed 2026-10-01.
     image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
     environment:
@@ -45,6 +51,7 @@ services:
       retries: 20
 
   adminer:
+    logging: *logging
     # adminer:6.1.1 (Alpine), pushed 2026-09-30. A stateless web UI: it holds no
     # data, so it can be deleted and recreated freely.
     image: adminer:6.1.1@sha256:74f29c416e148b98305e84446a18db7cd2c1038264dec464359d36774ef080ce
@@ -59,6 +66,7 @@ services:
         condition: service_healthy
 
   gateway:
+    logging: *logging
     # agentgateway v1.7.0 (Apache 2.0, a Linux Foundation project in the Agentic AI Foundation),
     # released 2026-10-27, pinned by digest. Scanned with Grype v0.122.1 on 2026-11-30: one High, in
     # glibc (CVE-2026-84243, fixed in a later glibc build), accepted because the gateway listens on
@@ -91,6 +99,7 @@ services:
   # provider keys (and look up and renew itself), renders each into the memory-only volume llm-keys, which the gateway mounts
   # read-only. Uses the vault's own image (code/infra/openbao/), built by `make up` first.
   llm-keys:
+    logging: *logging
     image: wyld3rness-openbao:local
     pull_policy: never
     command: ["agent", "-config=/agent/llm-keys.hcl"]
@@ -126,6 +135,7 @@ services:
   # the harness's dependencies only, installed from uv.lock with hashes (Dockerfile). `make up`
   # builds it.
   actuator:
+    logging: *logging
     build:
       context: ../..
       dockerfile: examples/findyfixy/Dockerfile
@@ -164,6 +174,7 @@ services:
   # provider key, no Docker socket. Tracing is off: Langfuse is not on its network, and the gateway
   # traces every model call.
   agent:
+    logging: *logging
     profiles: [agent]
     build:
       context: ../..

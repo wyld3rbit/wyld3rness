@@ -30,6 +30,7 @@ EVALS = ROOT / "evals"  # committed evaluation baseline and attestation
 REPORTS = ROOT / "reports"  # generated evaluation reports (git-ignored)
 PRICES = ROOT / "config" / "prices.toml"  # committed reference prices per token (registered with Langfuse by make up)
 DASHBOARD = ROOT / "config" / "dashboard.json"  # the Langfuse cost dashboard, made by make up
+TOPOLOGY = DATA / "simprod" / "topology.json"  # the service map the cause search checks causes against
 MAP_PAGE = PACKAGE / "console" / "static" / "architecture.html"  # the static map of Parts 1 to 6 (console /parts-1-6)
 ROOM_PAGE = PACKAGE / "console" / "static" / "oncall.html"  # the incident room (console /)
 LANGFUSE_ENV = WORKSPACE / "infra" / "langfuse" / ".env"  # the local trace backend's secrets (git-ignored)

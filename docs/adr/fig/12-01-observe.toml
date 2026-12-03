@@ -1,0 +1,123 @@
+# Day 8, part 8: a local metrics and logs stack the agent reads (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 8: Prometheus scrapes simprod through its edge, Alloy turns log lines into counters with fixed labels and ships the lines to Loki, Grafana shows both to a person, and the agent reads only Prometheus. Solid is built, dashed is planned."
+width = 1120
+height = 460
+
+[[zone]]
+label = "simprod"
+x = 20
+y = 20
+w = 260
+h = 420
+
+[[zone]]
+label = "observability stack"
+kind = "harness"
+x = 300
+y = 20
+w = 540
+h = 420
+
+[[zone]]
+label = "readers"
+x = 860
+y = 20
+w = 240
+h = 420
+
+[[box]]
+id = "services"
+name = "Services"
+sub = "metrics; JSON log lines"
+icon = "Gateway"
+x = 50
+y = 160
+status = "built"
+
+[[box]]
+id = "prom"
+name = "Prometheus"
+sub = "24 h of every series"
+icon = "Tracing"
+x = 340
+y = 60
+status = "planned"
+
+[[box]]
+id = "alloy"
+name = "Alloy"
+sub = "lines to counters, fixed labels"
+icon = "Validate"
+x = 340
+y = 280
+status = "planned"
+
+[[box]]
+id = "loki"
+name = "Loki"
+sub = "the lines, for people"
+icon = "Triage record"
+x = 600
+y = 280
+status = "planned"
+
+[[box]]
+id = "grafana"
+name = "Grafana"
+sub = "dashboard from a file"
+icon = "Human review"
+x = 890
+y = 280
+status = "planned"
+
+[[box]]
+id = "agent"
+name = "Agent"
+sub = "range queries, read-only"
+icon = "Investigate"
+x = 890
+y = 60
+status = "planned"
+
+[[edge]]
+from = "services"
+to = "prom"
+label = "scrape via edge"
+status = "planned"
+
+[[edge]]
+from = "services"
+to = "alloy"
+label = "stdout"
+status = "planned"
+
+[[edge]]
+from = "alloy"
+to = "loki"
+label = "lines"
+status = "planned"
+
+[[edge]]
+from = "alloy"
+to = "prom"
+label = "counters"
+status = "planned"
+
+[[edge]]
+from = "prom"
+to = "agent"
+label = "series"
+status = "planned"
+
+[[edge]]
+from = "loki"
+to = "grafana"
+label = "logs"
+status = "planned"
+
+[[edge]]
+from = "prom"
+to = "grafana"
+label = "metrics"
+status = "planned"

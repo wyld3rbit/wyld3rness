@@ -1,0 +1,119 @@
+# Day 8, part 6: the cause search (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 6: the model ranks causes, code checks each against the live system without seeing its name, and with no clear winner code makes one read and asks once more; the actuator's rules still check every action. Solid is built, dashed is planned."
+width = 1120
+height = 520
+
+[[zone]]
+label = "app: data in"
+x = 20
+y = 20
+w = 300
+h = 480
+
+[[zone]]
+label = "harness: the cause search"
+kind = "harness"
+x = 340
+y = 20
+w = 760
+h = 480
+
+[[box]]
+id = "evidence"
+name = "Evidence"
+sub = "metrics, deploys, past incidents"
+icon = "Recall"
+x = 60
+y = 60
+status = "built"
+
+[[box]]
+id = "map"
+name = "Service map"
+sub = "who calls whom; health lines"
+icon = "Route"
+x = 60
+y = 220
+status = "planned"
+
+[[box]]
+id = "logs"
+name = "Service logs"
+sub = "read by code into counts"
+icon = "Deploy tool"
+x = 60
+y = 380
+status = "planned"
+
+[[box]]
+id = "rank"
+name = "Rank"
+sub = "2-3 causes, p, service, fix"
+icon = "Small model"
+x = 380
+y = 60
+status = "planned"
+
+[[box]]
+id = "check"
+name = "Checks"
+sub = "locality, target, timing, fit"
+icon = "Validate"
+x = 640
+y = 60
+status = "planned"
+
+[[box]]
+id = "read"
+name = "One read"
+sub = "only when the top two are close"
+icon = "Investigate"
+x = 640
+y = 380
+status = "planned"
+
+[[box]]
+id = "actuator"
+name = "Actuator rules"
+sub = "check every action, unchanged"
+icon = "Policy"
+x = 880
+y = 220
+status = "built"
+
+[[edge]]
+from = "evidence"
+to = "rank"
+label = "case"
+status = "built"
+
+[[edge]]
+from = "map"
+to = "check"
+label = "roots"
+status = "planned"
+
+[[edge]]
+from = "rank"
+to = "check"
+label = "hypotheses"
+status = "planned"
+
+[[edge]]
+from = "logs"
+to = "read"
+label = "digest"
+status = "planned"
+
+[[edge]]
+from = "read"
+to = "rank"
+label = "ask once more"
+status = "planned"
+
+[[edge]]
+from = "check"
+to = "actuator"
+label = "top cause's fix"
+status = "planned"

@@ -20,8 +20,14 @@
 
 name: wyld3rness
 
+# Each container's own log files capped at 3 of 10 MB (docs/infra.md, Observability).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   openbao:
+    logging: *logging
     build: .
     image: wyld3rness-openbao:local
     init: true
