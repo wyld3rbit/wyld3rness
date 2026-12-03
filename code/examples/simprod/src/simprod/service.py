@@ -430,6 +430,11 @@ def _handler_for(service: Service) -> type[BaseHTTPRequestHandler]:
         """One connection's requests, served by `service`."""
 
         protocol_version = "HTTP/1.1"  # keep-alive: every response carries Content-Length
+        # The headers and the body go out as two sends. With Nagle's algorithm on, the body
+        # waits for the client to acknowledge the headers, and the client delays that
+        # acknowledgment by up to 40 ms: every call on a reused connection would take 40 ms.
+        # Production servers turn Nagle off for request and reply traffic; so does this one.
+        disable_nagle_algorithm = True
 
         def do_GET(self) -> None:
             """Serve a GET through the service's dispatch."""

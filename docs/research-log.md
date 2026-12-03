@@ -486,3 +486,19 @@ Evidence: `d8-queue-path-commit` (the gated commit `b45c7c2`). The ranking promp
 ### Live start of the observability stack (Day 8, step 3, part 1b)
 
 First `make up` with the stack: Prometheus, Loki and Grafana started and Grafana answered 200; Prometheus scraped the gateway, the broker, the ledger and notifications; the broker served one line per partition, each empty. Memory against each container's limit: Grafana 283 of 384 MiB, Loki 143 of 384, Prometheus 104 of 384. Alloy exited at once: it runs as root with every capability dropped, which lets it read the root-owned container log files as their owner (checked: 23 of 23 files readable), but not write the image's own state folder, which belongs to another user. Its state now goes to a root-owned volume of its own.
+
+### Practice storms on the queue path, stopped: the healthy queue path is not clean (Day 8, step 3, part 1b)
+
+Evidence: `d8-queue-practice-storms` (stopped by hand after 3 of 8 storms, to restart the stack; results file incidents-queue-20261203T025901Z). None of the 3 storms could be judged: on each first try and each second try, the 20-second warm-up before the fault was not clean, so the queue path failed customers with no fault injected. At the snapshot, each line's oldest message was 2.29 to 2.31 s old against a 500 ms gateway timeout, and the gateway had counted 5,978 to 6,815 timed-out writes. The map rule's root candidate was the broker in all 3, as predicted, but these are not incidents and are not counted. Each storm took about 5 minutes instead of about 2, because each was run twice. The queue path does not carry the operating rate of 200 payments a second as built; its capacity is measured before any storm is run again.
+
+### Why the queue path fails with no fault: a 40 ms stall on every reused connection (Day 8, step 3, part 1b)
+
+Question: why does the queue path fail customers at 200 payments a second, when the direct path carries the same load with every second good?
+
+Evidence: `d8-queue-capacity-diag` (one 60-second phase at 200 a second on the queue path, no fault) and `d8-queue-call-latency` (50 calls each, from inside the container network, on one kept-alive connection).
+
+In the 60-second phase only 487 of 11,975 payments succeeded (4%), with p50 274 ms and p99 583 ms. The ledger was not the limit: each shard wrote about 44.6 payments a second, against the 50 it was sent and the 100 its one slot can serve, and its mean write took 10.3 ms. The VM's CPU averaged 36%. Four consumers per shard at 44.6 a second means about 90 ms per payment per consumer, of which 10 ms is the write, so about 80 ms went to the pull and the acknowledgment.
+
+Timing the calls alone confirmed it. On one reused connection, an empty pull took p50 41.7 ms, an acknowledgment of an unknown id p50 41.3 ms, and the ledger's health check p50 41.4 ms; the first call on a fresh connection took 1 to 5 ms. That is the stall between Nagle's algorithm and delayed acknowledgments: the server sends a response's headers and body as two sends, the body waits for the headers to be acknowledged, and the client delays that acknowledgment by about 40 ms. The direct path mostly opens fresh connections and so hid it; the consumers reuse theirs and paid it twice per payment.
+
+Change: the server turns Nagle off. A timing test on the developer machine's loopback passed with Nagle on and off alike, so the test checks the setting itself. Every earlier run, direct and queue, ran with the stall; whether the direct path's numbers move is measured next, against the load test's 900 of 900 good seconds and p50 of about 20 ms.
