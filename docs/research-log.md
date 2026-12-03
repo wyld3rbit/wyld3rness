@@ -446,3 +446,23 @@ What it means: code that narrows first moved the cause from 13 to 31 of 40, and 
 Committed before the rerun. Why: the part 1 numeric recall did not reproduce Day 7's "99 of 100", and Day 7's method was found. It was a one-off script run in the working session of 2026-11-28 on the 100 storms of seed 23 (the results file incidents-20261128T080801Z, git-ignored), never committed or captured; its code survives only in that session's record. It differs from part 1's in three ways: a series that differs between incidents only by which account key or which ledger shard it names is collapsed into one feature, its maximum over keys or shards; the number of deploys is a feature; and the scale is computed over every row. Part 1 kept one feature per key and per shard, and those names change from incident to incident, so most of its features were present in one incident and absent in the rest.
 
 Change: numeric recall (`code/examples/findyfixy/src/findyfixy/retrieval/numeric.py`) takes Day 7's features (key and shard collapsed to their maximum, the deploy count added); the scale still leaves the held-out row out. Runs 1 and 2 are repeated on the new commit with the same pass lines. The part 1 results above stay as measured.
+
+### Results: with Day 7's features, the no-model pick gets 39 of 40 (Day 8, step 3, part 1, rerun)
+
+Evidence: `d8-narrow-baselines-day7-features` (run 1) and `d8-narrow-commit-day7-features` (run 2: the gated commit `8783fa0`, report eval-20261203T003919Z). Deviation: run 1 ran on the staged tree just before that commit, whose code is the same bytes.
+
+| Measure | Pass line | Result |
+|---|---|---|
+| Numeric recall over the memory, leave one out | reproduces Day 7 | 112 of 113 (99%) |
+| Cause right, model | at least 24 of 40 (60%) | 34 of 40 (85%), 95% interval 75% to 95%: passes |
+| Above the best no-model pick by more than 3 cases | more than 42 of 40 | `checks_numeric` and `nearest_numeric` 39 of 40 (98%): **fails, and no answer could pass it** |
+| Valid replies | at least 38 of 40 (95%) | 40 of 40 (100%) |
+
+Reported, not gated:
+- Fix right: model 30 of 40 (75%), `checks_numeric` 29 of 40 (73%); each is right on cases the other misses (4 and 3).
+- Context recall: the numeric search brought the true cause into its 3 incidents on 40 of 40 cases, the text search on 13 of 40 (33%). The checks let it through on 40 of 40.
+- The model's own top cause was right on 38 of 40; the re-ranking after it made that 34. In all four compound cases the model listed compound first but wrote the gateway as its service, the map's root was the ledger, and the locality check demoted it below retry storm. The same mechanism cost 2 cases in the first run.
+- Calibration: Brier 0.13 before the re-ranking and 0.18 after; the 19 cases stated at 0.8 or above were all right.
+- Cost: 40 model calls, $0.004899 at the reference prices.
+
+What it means: on the recorded cases, memory lookup by the numbers names the cause almost every time, so the cause bar against the best no-model pick cannot be passed here by any system, as the protocol warned. The model's measurable contribution is the fix's target (inside the noise) and, before the checks re-rank it, a cause list as good as the lookup. The re-ranking after the model now does harm: the checks already narrowed the causes, and checking the service the model writes punishes a field the catalog already fixes. Whether the model adds anything is a question only the held-out storms, recorded after the memory and with a decoy deploy, can answer.
