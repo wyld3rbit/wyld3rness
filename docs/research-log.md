@@ -416,3 +416,27 @@ Code checks every cause's usual fix, on its usual service, with Part 6's generic
 - Valid replies: at least 38 of 40 (95%).
 - Reported, not gated: the fix score against the no-model baselines' fix scores (the model reads targets; the baselines guess them), context recall of the text recall, the numeric recall and the checks, and the Brier score and reliability.
 - Known limits, stated before the run. The memory holds about 14 incidents of each kind with the case's own held out, and on Day 7 a numeric nearest neighbor told the kinds apart in 99 of 100 snapshots; if `nearest_numeric` is near 40 of 40, no model can clear the second line on these cases, and only the held-out storms, recorded after the memory, can tell lookup from reading. The empty deploy log of every recorded storm still points a live deploy at config push.
+
+### Results: the model matches the best no-model pick, it does not beat it (Day 8, step 3, part 1)
+
+Evidence: `d8-narrow-commit` (run 2: the gated commit `ab8ac25`, whose hook ran the 40 cases on the staged tree, captured this time; its report, eval-20261203T000602Z, is named in that commit's attestation) and `d8-narrow-baselines` (run 1). Decoding is deterministic here (part 0), so the gated run is run 2 and no second model run was made. Deviations from the protocol: run 1 ran after run 2, both on the same committed tree; the context recall of the checks is reported as `choices` (the causes the model could name, all eight when none passed), because an empty list of passing causes is not a miss of the narrowing. A fix made before the runs, found by the code review: in part 0 the memory's text search read the case with the map appended, so part 0's text recall was not an independent retriever; here it reads the case as rendered.
+
+| Measure | Pass line | Result |
+|---|---|---|
+| Cause right | at least 24 of 40 (60%) | 31 of 40 (78%), 95% interval 65% to 90%: passes |
+| Above the best no-model pick by more than 3 cases | more than 35 of 40 | `checks_numeric` got 32 of 40 (80%): **fails; the step comes back to the learner** |
+| Valid replies | at least 38 of 40 (95%) | 40 of 40 (100%) |
+
+Reported, not gated:
+- Fix right: 29 of 40 (73%) for the model against 26 of 40 (65%) for `checks_numeric`, 23 of 40 (58%) for `nearest_numeric`, 18 of 40 (45%) for `checks_nn`. The model reads the target (key, shard, deploy) the baselines guess; the 3-case gap is inside the noise.
+- The other baselines on the cause: `nearest_numeric` 28 of 40 (70%), `checks_nn` 20 of 40 (50%), `checks_only` an expected 17.5 of 40 (44%), the runbook 40 of 40 and the text nearest neighbor 5 of 40 (13%).
+- Case by case against `checks_numeric`: both right on 27, only the model on 4, only the baseline on 5, neither on 4. The model's top cause was the nearest incident's cause on 27 of 40.
+- All 9 misses are inside the ledger family (retry storm, hot shard, compound, and one disk full read as hot shard): on these snapshots the three differ only in whether one key runs away and whether the gateway backs off.
+- The checks let the true cause through on 40 of 40 cases; they left 1 cause on 10 cases, 2 on 5 and 5 on 25.
+- The model's own top cause, before the checks re-ranked its list, was right on 33 of 40; the re-ranking after it moved 2 right answers to wrong ones, because it demotes a cause whose service the model wrote differently from the map.
+- Context recall: the text search brought the true cause into its 3 incidents on 13 of 40 cases (33%), the numeric search on 35 of 40 (88%).
+- Calibration: Brier 0.27 before the checks and 0.29 after, against 0.93 in part 0 and 0.875 for a uniform guess; the 15 cases stated at 0.8 or above were all right.
+- Numeric recall over the memory, leave one out: the nearest other incident had the same cause in 81 of 113 (72%). Day 7 reported 99 of 100 for a nearest neighbor on the metrics at the fix; that measure's features and scaling are not in the repository, so the two are not the same test, and the 99 of 100 is not reproduced here.
+- Cost: 40 model calls, 68,138 input tokens (16,354 read from the prompt cache), 5,692 output tokens, $0.004948 at the reference prices.
+
+What it means: code that narrows first moved the cause from 13 to 31 of 40, and the model's probabilities now carry information. But the narrowing and the numeric memory did that work: a no-model pick of the nearest incident by numbers among the passing causes scores the same within one case. On these recorded cases the model adds the fix target and nothing measurable on the cause. Two limits stand: the memory and these cases come from the same generator, so numeric lookup is near its best here; and the misses sit where one snapshot cannot separate the causes, which is what series over time are for (ADR 12-01, Part 7).
