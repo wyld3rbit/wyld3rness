@@ -502,3 +502,55 @@ In the 60-second phase only 487 of 11,975 payments succeeded (4%), with p50 274 
 Timing the calls alone confirmed it. On one reused connection, an empty pull took p50 41.7 ms, an acknowledgment of an unknown id p50 41.3 ms, and the ledger's health check p50 41.4 ms; the first call on a fresh connection took 1 to 5 ms. That is the stall between Nagle's algorithm and delayed acknowledgments: the server sends a response's headers and body as two sends, the body waits for the headers to be acknowledged, and the client delays that acknowledgment by about 40 ms. The direct path mostly opens fresh connections and so hid it; the consumers reuse theirs and paid it twice per payment.
 
 Change: the server turns Nagle off. A timing test on the developer machine's loopback passed with Nagle on and off alike, so the test checks the setting itself. Every earlier run, direct and queue, ran with the stall; whether the direct path's numbers move is measured next, against the load test's 900 of 900 good seconds and p50 of about 20 ms.
+
+### After the fix: both paths carry the operating rate (Day 8, step 3, part 1b)
+
+Evidence: `d8-queue-call-latency-nodelay`, `d8-capacity-nodelay-queue` and `d8-capacity-nodelay-direct` (one 60-second phase at 200 payments a second on each path, no fault, after `make up` rebuilt simprod with Nagle off).
+
+On one reused connection, the empty pull, the unknown acknowledgment and the health check each took p50 0.1 ms, down from about 41 ms. On the queue path, 11,975 of 11,975 payments succeeded (100%), up from 487 (4%), with p50 18.6 ms, p90 33.2 ms and p99 51.5 ms; every line's oldest message was 0 ms old at the end and the gateway retried nothing. On the direct path, 11,975 of 11,975 succeeded with p50 17.7 ms, p90 32.5 ms and p99 50.6 ms, against the load test's 19.8 to 20.0, 34.6 to 35.0 and 56.9 to 59.8 ms with the stall. The direct path's latencies moved by 1 to 9 ms, a small shift from one run each, so the direct path's earlier recordings stand. The queue path adds about 1 ms at p50 and uses about 5 points more of the VM's CPU (32.9% against 28.0%). The 8 practice storms run next, with the protocol logged above unchanged.
+
+### Practice storms on the queue path: the map rule names the fault's service in 2 of 8 (Day 8, step 3, part 1b)
+
+Question: on the queue path, does a fault's symptom surface away from the fault, so that the map rule (the deepest degraded service whose dependencies are healthy) stops naming where it started?
+
+Evidence: `d8-queue-practice-storms-nodelay` (8 storms, seed 3, one per kind, queue path, results file incidents-queue-20261203T034519Z). All 8 were judged on the first try and every storm's own fix ended it.
+
+The map rule named the fault's service in 2 of 8 (25%), against 113 of 113 on the direct path. The pre-registered expectation, far fewer than 8, held. The 2 it got right are the two faults whose service sits outside the queue: the slow notifications dependency (notifications) and pool exhaustion (gateway). In the other 6 it named the broker. In the four ledger faults that slow or refuse writes, the ledger's own request counters stayed clean because it answers no requests on that path: in the retry storm, the hot shard and compound, each line's oldest message reached 1.01 to 1.03 s against the gateway's 500 ms timeout, with 1,406 to 2,764 timed-out writes; in the expired credential and full disk storms, the ledger's refusals went back through the broker, so its `/request` route carried them (2,949 answers of 401 in the credential storm). In the config push, a gateway fault, the gateway's own bad setting showed as the broker's 504 answers, so the rule named the broker there too.
+
+What it means: on the queue path, where a failure starts is no longer readable from which service fails. The ledger's work rate and the queue's age, read together, are the evidence a cause search must weigh.
+
+### Protocol: queue-path recordings for memory (Day 8, step 3, part 1b)
+
+Committed before the run. Question: what do the 8 faults look like on the queue path across many storms, as past incidents a memory can hold beside the direct path's 113?
+
+Run: `simprod-record --path queue --n 104 --seed 23`, 13 storms per kind. Seed 23 is the direct path's recording seed, so the first 100 storms carry the same draws as the direct recording (same kind, intensity and timing), and each queue incident has a direct twin; the held-out seed 41 stays unused. Expected, from the practice storms: nearly every storm judged on the first try, its own fix ending it, and the map rule naming the broker for every fault inside the queue (the ledger's four write faults, the credential and the disk, and the gateway's config push), so right in no more than 2 of each 8. Every storm is kept; one that cannot be judged gets its one retry and is reported, not dropped.
+
+### Results: 104 queue-path recordings (Day 8, step 3, part 1b)
+
+Evidence: `d8-queue-record-memory` (results file incidents-queue-20261204T174748Z, seed 23, 13 storms per kind).
+
+All 104 storms were judged on the first try and recorded, and each storm's own fix ended it, as expected. The map rule named the fault's service in 26 of 104 (25%), exactly the 2 of each 8 predicted: 13 of 13 for the slow notifications dependency and 13 of 13 for pool exhaustion, 0 of 13 for each of the other six kinds, where it named the broker every time. Inside the queue the rule's answer is the same for six kinds, so it separates none of them; telling the ledger's four write faults, the credential, the disk and the gateway's config push apart has to come from other evidence.
+
+What customers felt matched the direct path. Against each storm's direct twin (the same draw; 100 twins, since the direct recording holds 100), the median failed share differed by at most 0.013 for seven kinds (for example, the retry storm 0.711 on the queue path against 0.716 direct). The full disk was the exception, at 0.347 against 0.269. Severities matched the direct path's pattern: SEV1 for the retry storm, the config push, the slow dependency and the credential, SEV2 for the rest, with 2 of 13 pool storms at SEV1. So the queue moves where a fault shows without changing how much it hurts, the condition for comparing the two paths case by case.
+
+### Protocol: the gate on 80 cases, 40 on each path (Day 8, step 3, part 1b)
+
+Committed before the run. Question: with the queue path's incidents in memory and 40 queue-path cases in the gate, how often are the model's cause and fix right on each path?
+
+Setup: the memory holds 217 incidents (113 direct, 104 queue; `d8-ingest-queue-memory`: 868 chunks, 416 written). The gate set holds 80 cases: the direct path's 40, unchanged, then 40 queue-path cases, 5 per cause, drawn by the same seed (7), skipping any storm already drawn on the direct path, so the 80 cases come from 80 different storms. Each case holds out its own incident and its twin on the other path from both the text and the numeric recall. Queue cases run to 3,684 characters, so the case cap rises from 3,000 to 4,000; the largest prompt in the last gate run was 1,919 tokens of the model's 4,096. The run is the gated commit of this change.
+
+Expected: on the direct path, the last result again (cause 38 of 40, fix 34 of 40, Brier 0.141), within a case or two, since the direct cases are unchanged and the memory's extra incidents are all queue-path ones. On the queue path, the cause stays high, because the four generic checks and the numeric neighbors read the ledger's and the gateway's own series, not the map rule, and the model ranks only what the checks let through; the six faults whose symptom the queue carries (the retry storm, the hot shard, compound, the expired credential, the full disk and the gateway's config push) are where it errs if anywhere. The gate itself reports the baseline as not comparable, because the case set changed; the floors are frozen again only on the learner's yes after review. After the run, two checks a review asked for: the largest prompt in tokens, against the window of 4,096, and any case whose recall returned fewer than 3 incidents once the twin was held out.
+
+### Results: the gate on 80 cases (Day 8, step 3, part 1b)
+
+Evidence: `d8-gate-80-cases-commit` (report eval-20261204T212113Z). The gate refused the commit, as the protocol expected: the case set changed, so the baseline is not comparable and the means were not compared. No run errors; the largest prompt was 2,218 tokens of the 4,096-token window, and every case's recall returned 3 incidents with the twin held out.
+
+On the direct path the result repeated the last run, as expected: cause 38 of 40 (95%), fix 35 of 40 (88%, against 34), Brier 0.141; the checks let at least one cause through in all 40, and 9 answers were disputed, 1 of them wrong. On the queue path the cause was right in 35 of 40 (88%) and the fix in 34 of 40 (85%), with Brier 0.269. Seven kinds scored 5 of 5 on the cause; the full disk scored 0 of 5, the model naming pool exhaustion every time, though the case shows two shards' disks at 1.0 and all three numeric neighbors were full-disk incidents.
+
+The mechanism: the locality check, the one built on the map rule, failed every cause whose service is not the broker, so on 30 of 40 queue cases (75%) no cause passed the checks and the model ranked all 8 unnarrowed, every one of those answers disputed. The other 10 were the slow dependency and pool exhaustion, where the rule is right. Narrowing by the checks is what took the cause from 13 to 34 of 40 on Day 8, step 3, part 1; across a queue it narrows nothing. The model still found 35 of 40 on its own, but where it erred it erred confidently (stated 0.65 on each wrong full-disk answer).
+
+What it means: across a queue, a check that localizes by request health gives no help where help is needed most. Localization has to read a consumer's own work (its writes by outcome, its write time, the queue's age per line), which is Day 8, step 3, part 4.
+
+On the learner's yes after review, this report was frozen as the gate's baseline (evidence `d8-freeze-80-cases`), the queue path's full disk at 0 of 5 included, so later changes are measured against it.
+
+The commit's own gate run against that baseline (evidence `d8-queue-memory-commit`, report eval-20261204T224658Z) passed and repeated every count: direct cause 38 and fix 35 of 40, queue cause 35 and fix 34 of 40, the queue path's full disk 0 of 5, so at this model's settings the result does not move between runs. The 217 rows in memory were imported from three results files, the direct path's incidents-20261128T080801Z and incidents-partial-20261128T164345Z and the queue path's incidents-queue-20261204T174748Z; the practice storms' file is left out.

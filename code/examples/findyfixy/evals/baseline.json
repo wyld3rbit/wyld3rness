@@ -1,12 +1,12 @@
 {
   "floors": {
-    "cause_match": 0.3,
-    "fix_match": 0.325
+    "cause_match": 0.8625,
+    "fix_match": 0.8125
   },
   "max_failure_rate": 0.15,
   "provenance": {
-    "git_sha": "tree-6c2f222f790f",
-    "golden_sha256": "4a3478cfa3f097b18932ce0b204593c40c4778f76b05db2bd997f92ad872d848",
+    "git_sha": "tree-c7bb6550ad2b",
+    "golden_sha256": "f762b5eb27829b042053858b939c990080f60e484d0cef09e7dbd60f3fbe84a7",
     "judge_digest": "none",
     "judge_model": "none",
     "large_model": "qwen3:4b-instruct",
@@ -15,22 +15,22 @@
     "recall_k": 3,
     "small_model": "qwen3:4b-instruct",
     "threshold": 0.7,
-    "timestamp_utc": "2026-11-28T20:37:39+00:00"
+    "timestamp_utc": "2026-12-04T21:05:47+00:00"
   },
   "scores": {
     "cause_match": {
       "ci": [
-        0.2,
-        0.525
+        0.85,
+        0.975
       ],
-      "mean": 0.35
+      "mean": 0.9125
     },
     "fix_match": {
       "ci": [
-        0.225,
-        0.525
+        0.7875,
+        0.9375
       ],
-      "mean": 0.375
+      "mean": 0.8625
     }
   }
 }

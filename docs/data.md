@@ -3,7 +3,7 @@
 Synthetic data only. Nothing here comes from a real incident, customer or employer.
 
 - `code/examples/findyfixy/data/simprod/incidents.jsonl` holds the incidents recorded from simprod (`make record-incidents`, then `make import-incidents`): the alert, the signals, and the cause, fix and severity, each measured or computed by code. FindyFixy's memory is ingested from it.
-- `code/examples/findyfixy/data/simprod/golden.jsonl` holds the 40 golden cases built from it (`make golden`).
+- `code/examples/findyfixy/data/simprod/golden.jsonl` holds the golden cases built from it, 5 per cause on each simprod path (`make golden`).
 
 Frozen as history since Day 7: the synthetic corpus, golden set and labelled queries below. Their severities were drawn at random for 12 of 20 kinds, so they no longer grade the agent.
 

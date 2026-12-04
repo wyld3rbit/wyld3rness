@@ -129,6 +129,13 @@ def test_numeric_recall_holds_out_the_case_and_weighs_every_metric_alike() -> No
     assert all(r["id"] != "a" for r in got)
 
 
+def test_a_search_holds_out_the_incidents_twin_on_the_other_path() -> None:
+    sig = {"metrics": {"g": {"x": 1.0}}}
+    rows = [{"id": i, "signals": sig} for i in ("SIM-s1-00", "SIM-s1-00-queue", "SIM-s1-01")]
+    got = NumericMemory(rows).nearest(sig, 3, exclude="SIM-s1-00")
+    assert [r["id"] for r in got] == ["SIM-s1-01"]
+
+
 def test_a_series_over_keys_or_shards_is_compared_by_its_maximum() -> None:
     a = {"metrics": {"g": {'top{key="k1"}': 5.0, 'top{key="k2"}': 900.0}, "l": {'used{shard="3",x="y"}': 1.0}}}
     b = {"metrics": {"g": {'top{key="k9"}': 900.0}}, "deploys": [{"id": "d1"}]}
