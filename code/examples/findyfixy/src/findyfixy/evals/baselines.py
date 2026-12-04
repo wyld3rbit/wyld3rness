@@ -67,7 +67,7 @@ class Baseline:
 
 
 def nearest(candidates: Candidates, by_id: Mapping[str, Mapping[str, Any]]) -> Baseline:
-    """The closest past incident's labels, the case's own incident held out, as the agent's recall does."""
+    """The closest past incident's labels, the case's own storm held out on both paths, as the agent's recall does."""
 
     def decide(case: Case) -> Mapping[str, str] | None:
         kept = holdout(candidates(case.question, RECALL_K + HELD_OUT), case.meta["source_id"], RECALL_K)
@@ -132,7 +132,7 @@ def checks_only(by_id: Mapping[str, Mapping[str, Any]]) -> ChecksBaseline:
     return ChecksBaseline("checks_only", decide, expected)
 
 
-Near = Callable[[Case], list[str]]  # a case -> the causes of its nearest past incidents, its own held out
+Near = Callable[[Case], list[str]]  # a case -> the causes of its nearest past incidents, its own storm held out
 
 
 def text_near(candidates: Candidates, by_id: Mapping[str, Mapping[str, Any]]) -> Near:

@@ -552,3 +552,5 @@ The mechanism: the locality check, the one built on the map rule, failed every c
 What it means: across a queue, a check that localizes by request health gives no help where help is needed most. Localization has to read a consumer's own work (its writes by outcome, its write time, the queue's age per line), which is Day 8, step 3, part 4.
 
 On the learner's yes after review, this report was frozen as the gate's baseline (evidence `d8-freeze-80-cases`), the queue path's full disk at 0 of 5 included, so later changes are measured against it.
+
+The commit's own gate run against that baseline (evidence `d8-queue-memory-commit`, report eval-20261204T224658Z) passed and repeated every count: direct cause 38 and fix 35 of 40, queue cause 35 and fix 34 of 40, the queue path's full disk 0 of 5, so at this model's settings the result does not move between runs. The 217 rows in memory were imported from three results files, the direct path's incidents-20261128T080801Z and incidents-partial-20261128T164345Z and the queue path's incidents-queue-20261204T174748Z; the practice storms' file is left out.

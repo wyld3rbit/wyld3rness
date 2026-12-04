@@ -349,7 +349,7 @@ gate-at-commit:
 gate-at-push:
 	$(STAGED) push $(GATED)
 
-# golden: rebuild examples/findyfixy/data/simprod/golden.jsonl (40 cases, 5 per cause)
+# golden: rebuild examples/findyfixy/data/simprod/golden.jsonl (5 cases per cause on each simprod path)
 # from the recorded incidents and print each one. Deterministic: the same incidents
 # give the same file, and a test checks the committed one.
 golden:
@@ -357,7 +357,8 @@ golden:
 
 # import-incidents: copy simprod's recorded incidents (git-ignored results) into the
 # versioned examples/findyfixy/data/simprod/incidents.jsonl that memory and the golden
-# set are built from. FILES defaults to every incidents results file.
+# set are built from. FILES defaults to every incidents results file, practice runs
+# included; the research log names the files the committed one was built from.
 import-incidents:
 	$(RUN) findyfixy-import-incidents $(or $(FILES),$(wildcard examples/simprod/results/incidents-*.json))
 

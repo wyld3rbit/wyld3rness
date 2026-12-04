@@ -15,7 +15,6 @@ from findyfixy.evals.baselines import Baseline, run_baseline
 from findyfixy.evals.diagnosis import (
     GOLDEN_PATH,
     MAX_QUESTION_CHARS,
-    PATHS,
     PER_CAUSE,
     build_golden,
     load_golden,
@@ -23,7 +22,16 @@ from findyfixy.evals.diagnosis import (
     runbook,
     to_case,
 )
-from findyfixy.recorded import QUEUE_SUFFIX, from_simprod, labels, memory_row, read_recorded, render_case, storm_of
+from findyfixy.recorded import (
+    LEDGER_PATHS,
+    QUEUE_SUFFIX,
+    from_simprod,
+    labels,
+    memory_row,
+    read_recorded,
+    render_case,
+    storm_of,
+)
 from findyfixy.triage.diagnosis import CAUSES, DIAGNOSIS, Diagnosis, fix_action, fix_label
 from findyfixy.triage.graph import build_graph
 from findyfixy.triage.record import ask_validated
@@ -174,7 +182,7 @@ def test_the_committed_golden_set_is_the_build_from_the_committed_incidents(reco
 
 def test_every_cause_has_its_cases_on_each_path_small_incidents_among_them(recorded) -> None:
     cases = build_golden(recorded)
-    for path in PATHS:
+    for path in LEDGER_PATHS:
         mine = [g for g in cases if g.path == path]
         assert {c: sum(g.cause == c for g in mine) for c in CAUSES} == {c: PER_CAUSE for c in CAUSES}
     assert any(g.severity == "sev3" for g in cases)
@@ -192,9 +200,7 @@ def test_no_storm_is_in_the_set_twice_on_its_two_paths(recorded) -> None:
     assert len({storm_of(g.source_id) for g in cases}) == len(cases)
 
 
-def test_an_incident_from_an_unknown_path_is_refused(recorded) -> None:
-    with pytest.raises(ValueError, match="path"):
-        build_golden([*recorded, {**recorded[0], "id": "SIM-x", "path": "other"}])
+def test_a_results_file_from_an_unknown_path_is_refused() -> None:
     with pytest.raises(ValueError, match="unknown simprod path"):
         from_simprod({**report(), "path": "other"})
 

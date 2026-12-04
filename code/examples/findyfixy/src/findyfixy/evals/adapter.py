@@ -3,7 +3,7 @@
 What it does
     Implements `wyld3rness.eval.sut.SystemUnderTest` for the triage graph:
     converts each golden row into a harness `Case`, runs the graph with that
-    case's own incident held out of recall, and returns the answer, what the
+    case's own storm held out of recall, on both simprod paths, and returns the answer, what the
     model saw, the severity label and the twin data the report keeps.
 
 Why this is the only app module the harness touches
@@ -39,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from findyfixy.evals.golden import GoldenCase
-from findyfixy.recorded import storm_of
+from findyfixy.recorded import LEDGER_PATHS, storm_of
 from findyfixy.triage.diagnosis import CAUSES, Diagnosis, fix_label
 from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
@@ -132,7 +132,7 @@ def to_case(golden: GoldenCase) -> Case:
 # ---- Holdout recall ---------------------------------------------------------
 
 
-HELD_OUT = 2  # the most candidates a holdout drops: the case's incident and its twin on simprod's other path
+HELD_OUT = len(LEDGER_PATHS)  # the most candidates a holdout drops: the case's storm on each simprod path
 
 
 def holdout(candidates: Sequence[Prior], source_id: str, k: int) -> list[Prior]:
@@ -156,7 +156,7 @@ def make_holdout_recall(candidates: Candidates, source_id: str, k: int, sink: li
     """
 
     def recall(question: str) -> list[Prior]:
-        """Recall minus the source incident."""
+        """Recall minus the source incident's storm, on both paths."""
         kept = holdout(candidates(question, k + HELD_OUT), source_id, k)
         sink.clear()
         sink.extend(kept)

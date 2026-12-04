@@ -58,6 +58,7 @@ from findyfixy.paths import DATA
 from findyfixy.triage.diagnosis import CAUSE_SERVICE, CAUSES, PlainAction, TargetedAction, fix_action, fix_label
 
 RECORDED_PATH = DATA / "simprod" / "incidents.jsonl"
+LEDGER_PATHS = ("direct", "queue")  # simprod's paths from the gateway to the ledger, direct first
 QUEUE_SUFFIX = "-queue"  # a queue-path incident's id: its direct twin's id and this
 # simprod's action endpoints as the diagnosis's typed actions, and where each one's target is.
 ENDPOINTS: dict[str, tuple[str, str | None]] = {
@@ -89,7 +90,7 @@ def from_simprod(report: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows = []
     date = str(report["started_utc"])[:10]
     path = report.get("path", "direct")
-    if path not in ("direct", "queue"):  # the id below tells the two apart, and no other
+    if path not in LEDGER_PATHS:  # the id below tells the two apart, and no other
         raise ValueError(f"a results file from an unknown simprod path: {path}")
     for inc in report["incidents"]:
         if not inc.get("recorded"):

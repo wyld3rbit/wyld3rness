@@ -11,9 +11,9 @@ from typing import Any
 import pytest
 
 from findyfixy.diagnose import RULE, diagnose
-from findyfixy.evals.diagnosis import PATHS, PER_CAUSE, load_golden
+from findyfixy.evals.diagnosis import PER_CAUSE, load_golden
 from findyfixy.gather import SERVICES, live_sources, replay_sources, replayed_case
-from findyfixy.recorded import read_recorded, render_case
+from findyfixy.recorded import LEDGER_PATHS, read_recorded, render_case
 from findyfixy.triage.diagnosis import CAUSES
 from wyld3rness.record import Journal, SQLiteStore
 
@@ -33,7 +33,7 @@ def test_every_golden_question_is_what_the_live_path_builds_from_its_recorded_sn
     rows: dict[str, dict[str, Any]],
 ) -> None:
     golden = load_golden()
-    assert len(golden) == len(PATHS) * len(CAUSES) * PER_CAUSE
+    assert len(golden) == len(LEDGER_PATHS) * len(CAUSES) * PER_CAUSE
     assert [g.id for g in golden if replayed_case(rows[g.source_id]) != g.question] == []
 
 

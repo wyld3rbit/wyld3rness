@@ -74,13 +74,12 @@ from pydantic import BaseModel
 
 from findyfixy.gather import replayed_case
 from findyfixy.paths import DATA
-from findyfixy.recorded import RECORDED_PATH, labels, read_recorded, storm_of
+from findyfixy.recorded import LEDGER_PATHS, RECORDED_PATH, labels, read_recorded, storm_of
 from findyfixy.triage.diagnosis import CAUSES, PlainAction, TargetedAction, fix_action, fix_label
 from wyld3rness.eval.case import Case
 
 GOLDEN_PATH = DATA / "simprod" / "golden.jsonl"
 PER_CAUSE = 5
-PATHS = ("direct", "queue")  # simprod's paths, in the order cases are drawn
 SEED = 7
 # The answering model's 4096-token window is cut silently from the start, and a retry
 # repeats the question. The queue path's cases carry the broker's per-line series and run
@@ -114,13 +113,10 @@ def build_golden(
     so a cause that has small incidents gets some in the set. The direct path
     is drawn first, so a set without queue incidents is the same as before.
     """
-    unknown = {r["path"] for r in rows} - set(PATHS)
-    if unknown:
-        raise ValueError(f"incidents on a path the set does not draw from: {sorted(unknown)}")
     rng = random.Random(seed)
     cases: list[DiagnosisCase] = []
     drawn: set[str] = set()  # the storms already in the set, on either path
-    for path, cause in [(p, c) for p in PATHS if any(r["path"] == p for r in rows) for c in CAUSES]:
+    for path, cause in [(p, c) for p in LEDGER_PATHS if any(r["path"] == p for r in rows) for c in CAUSES]:
         mine = sorted(
             (r for r in rows if r["cause"] == cause and r["path"] == path and storm_of(r["id"]) not in drawn),
             key=lambda r: r["id"],
@@ -173,7 +169,8 @@ def to_case(golden: DiagnosisCase) -> Case:
     """One golden row as a harness case, grouped by its cause and, off the direct path, its path.
 
     `twin_id` is None: the twin on the other path is held out with the case
-    (adapter.holdout), never offered as a paraphrase to recall.
+    (adapter.holdout), never offered as a paraphrase to recall. `path` goes
+    into the report's case record, so a saved report splits by path.
     """
     return Case(
         id=golden.id,
@@ -256,7 +253,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cases = build_golden(read_recorded(RECORDED_PATH))
     write_golden(cases)
     for c in cases:
-        print(f"{c.id} {c.source_id:<12} {c.severity} {c.cause:<19} {c.fix}")
+        print(f"{c.id} {c.source_id:<17} {c.severity} {c.cause:<19} {c.fix}")
     print(f"wrote {len(cases)} cases to {GOLDEN_PATH.relative_to(DATA.parent)}")
     print(json.dumps({"per_cause": PER_CAUSE, "seed": SEED}))
     return 0

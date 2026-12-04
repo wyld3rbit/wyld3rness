@@ -234,7 +234,7 @@ def open_live_session(
             """The cause search for one case: code narrows, then the model ranks what passed (ADR 12-01, Part 7).
 
             The causes the checks let through set the grammar; the incidents
-            nearest by numbers, the case's own held out, go after the map.
+            nearest by numbers, the case's own storm held out on both paths, go after the map.
             The negative control drops both recalls, text and numbers.
             """
             own = signals[case.meta["source_id"]]
