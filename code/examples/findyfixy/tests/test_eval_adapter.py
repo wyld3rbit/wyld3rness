@@ -17,6 +17,7 @@ from typing import Any
 from findyfixy import wiring
 from findyfixy.evals import answers as eval_answers
 from findyfixy.evals.adapter import (
+    HELD_OUT,
     FindyFixy,
     holdout,
     make_holdout_recall,
@@ -165,17 +166,24 @@ def test_holdout_drops_the_source_keeps_the_twin_and_trims_to_k() -> None:
     assert [p.incident_id for p in kept] == ["T", "X", "Y"]
 
 
+def test_holdout_drops_the_twin_on_simprods_other_path_too() -> None:
+    """The same storm on the queue path carries the same answer: it goes with the source, either way round."""
+    priors = [prior("SIM-s1-00-queue"), prior("SIM-s1-00"), prior("SIM-s1-01"), prior("X"), prior("Y")]
+    assert [p.incident_id for p in holdout(priors, "SIM-s1-00", 3)] == ["SIM-s1-01", "X", "Y"]
+    assert [p.incident_id for p in holdout(priors, "SIM-s1-00-queue", 3)] == ["SIM-s1-01", "X", "Y"]
+
+
 def test_holdout_with_source_absent_still_trims_to_k() -> None:
     """Without the source in the list, the first k are kept."""
     assert [p.incident_id for p in holdout([prior("A"), prior("B"), prior("C")], "S", 2)] == ["A", "B"]
 
 
-def test_recall_asks_for_k_plus_one_and_fills_the_sink() -> None:
-    """k + 1 are fetched, so k remain after the drop; the sink sees what the model saw."""
+def test_recall_asks_for_k_plus_the_held_out_and_fills_the_sink() -> None:
+    """k + HELD_OUT are fetched, so k remain after the drop; the sink sees what the model saw."""
     cands = ranked()
     sink: list[Prior] = []
     out = make_holdout_recall(cands, "S", 3, sink)("q")
-    assert cands.asked == [4]
+    assert cands.asked == [3 + HELD_OUT]
     assert [p.incident_id for p in out] == ["T", "X", "Y"]
     assert sink == out
 

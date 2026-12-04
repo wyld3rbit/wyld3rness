@@ -37,7 +37,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 
 | What happens in an incident | Who does it | Status |
 |---|---|---|
-| An alert starts the incident | code | the alert rule built; 113 incidents recorded from simprod's 8 fault kinds, at severities 1 to 3 (SEV1 to SEV3) |
+| An alert starts the incident | code | the alert rule built; 217 incidents recorded from simprod's 8 fault kinds, 113 with direct calls and 104 through the message queue, at severities 1 to 3 (SEV1 to SEV3) |
 | Gather what is needed first: metrics, past incidents, recent deploys | code | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
 | Find the cause | a runbook's rule first; the model on what it has no rule for or does not fix | built: the model graded on recorded incidents, below its pre-set bar; runbook first, then the model, beat doing nothing on held-out storms |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |

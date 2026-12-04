@@ -37,6 +37,13 @@ fresh containers): a rate would need two scrapes, and every recorded incident
 has one. Step 4 gathers live signals in the same form (findyfixy/gather.py)
 and leaves rates out: on these snapshots a nearest neighbour already tells the
 kinds apart in 99 of 100 (ADR 11-29, step 4).
+
+Why a queue-path incident has a twin
+    simprod runs the same seeded storm on the direct path or the queue path,
+    so a storm recorded on both gives two incidents with one draw: the same
+    kind, the same hot key, the same deploy. They keep separate ids (the queue
+    one ends in QUEUE_SUFFIX) and share a storm (`storm_of`). A case holds out
+    its twin with itself: the twin carries the same answer, targets included.
 """
 
 from __future__ import annotations
@@ -51,6 +58,7 @@ from findyfixy.paths import DATA
 from findyfixy.triage.diagnosis import CAUSE_SERVICE, CAUSES, PlainAction, TargetedAction, fix_action, fix_label
 
 RECORDED_PATH = DATA / "simprod" / "incidents.jsonl"
+QUEUE_SUFFIX = "-queue"  # a queue-path incident's id: its direct twin's id and this
 # simprod's action endpoints as the diagnosis's typed actions, and where each one's target is.
 ENDPOINTS: dict[str, tuple[str, str | None]] = {
     "/gateway/actions/backoff": ("backoff_on", None),
@@ -80,13 +88,16 @@ def from_simprod(report: Mapping[str, Any]) -> list[dict[str, Any]]:
     """One row per recorded incident in a simprod results file. Pure. Unrecorded storms are left out."""
     rows = []
     date = str(report["started_utc"])[:10]
+    path = report.get("path", "direct")
+    if path not in ("direct", "queue"):  # the id below tells the two apart, and no other
+        raise ValueError(f"a results file from an unknown simprod path: {path}")
     for inc in report["incidents"]:
         if not inc.get("recorded"):
             continue
         fix = fix_of(inc["fix"])
         rows.append(
             {
-                "id": f"SIM-{inc['storm']['id']}",
+                "id": f"SIM-{inc['storm']['id']}{QUEUE_SUFFIX if path == 'queue' else ''}",
                 "date": date,
                 "cause": inc["cause"],
                 "fix": [a.model_dump() for a in fix],
@@ -96,7 +107,7 @@ def from_simprod(report: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "alert": inc["alert"],
                 "signals": inc["signals"],
                 "partial": bool(report.get("partial", False)),
-                "path": report.get("path", "direct"),
+                "path": path,
                 "faults_version": inc["faults_version"],
                 "impact_version": inc["impact_version"],
             }
@@ -174,6 +185,11 @@ def memory_row(row: Mapping[str, Any]) -> dict[str, str]:
 def labels(row: Mapping[str, Any]) -> dict[str, str]:
     """The labels a diagnosis is graded on."""
     return {"cause": row["cause"], "fix": row["fix_label"]}
+
+
+def storm_of(incident_id: str) -> str:
+    """The storm an incident was recorded from: its direct-path id, which its queue-path twin shares. Pure."""
+    return incident_id.removesuffix(QUEUE_SUFFIX)
 
 
 def read_recorded(path: Path = RECORDED_PATH) -> list[dict[str, Any]]:

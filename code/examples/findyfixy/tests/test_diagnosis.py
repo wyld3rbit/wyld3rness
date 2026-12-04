@@ -15,6 +15,7 @@ from findyfixy.evals.baselines import Baseline, run_baseline
 from findyfixy.evals.diagnosis import (
     GOLDEN_PATH,
     MAX_QUESTION_CHARS,
+    PATHS,
     PER_CAUSE,
     build_golden,
     load_golden,
@@ -22,7 +23,7 @@ from findyfixy.evals.diagnosis import (
     runbook,
     to_case,
 )
-from findyfixy.recorded import from_simprod, labels, memory_row, read_recorded, render_case
+from findyfixy.recorded import QUEUE_SUFFIX, from_simprod, labels, memory_row, read_recorded, render_case, storm_of
 from findyfixy.triage.diagnosis import CAUSES, DIAGNOSIS, Diagnosis, fix_action, fix_label
 from findyfixy.triage.graph import build_graph
 from findyfixy.triage.record import ask_validated
@@ -138,6 +139,13 @@ def test_an_incident_is_imported_with_its_typed_fix_and_unrecorded_ones_are_left
         from_simprod(report(fix=[{"path": "/gateway/actions/rate-cap", "body": {"key": "a"}, "status": 403}]))
 
 
+def test_a_queue_path_incident_has_its_own_id_and_shares_its_storm_with_its_direct_twin() -> None:
+    direct, queue = from_simprod(report())[0], from_simprod({**report(), "path": "queue"})[0]
+    assert (direct["path"], queue["path"]) == ("direct", "queue")
+    assert queue["id"] == direct["id"] + QUEUE_SUFFIX
+    assert storm_of(queue["id"]) == storm_of(direct["id"]) == direct["id"]
+
+
 def test_the_case_holds_every_signal_but_noise_and_never_the_fault_time() -> None:
     text = render_case(from_simprod(report())[0])
     assert 'gateway_payments_total{outcome="shed"} 100' in text and "gateway_notify_ms_mean 6.0" in text
@@ -164,15 +172,36 @@ def test_the_committed_golden_set_is_the_build_from_the_committed_incidents(reco
     assert load_golden(GOLDEN_PATH) == build_golden(recorded)
 
 
-def test_every_cause_has_its_cases_small_incidents_among_them(recorded) -> None:
+def test_every_cause_has_its_cases_on_each_path_small_incidents_among_them(recorded) -> None:
     cases = build_golden(recorded)
-    assert {c: sum(g.cause == c for g in cases) for c in CAUSES} == {c: PER_CAUSE for c in CAUSES}
+    for path in PATHS:
+        mine = [g for g in cases if g.path == path]
+        assert {c: sum(g.cause == c for g in mine) for c in CAUSES} == {c: PER_CAUSE for c in CAUSES}
     assert any(g.severity == "sev3" for g in cases)
     by_id = {r["id"]: r for r in recorded}
     for g in cases:
         assert len(g.question) <= MAX_QUESTION_CHARS and g.cause not in g.question
         assert (g.cause, g.fix) == (by_id[g.source_id]["cause"], by_id[g.source_id]["fix_label"])
-        assert to_case(g).expected == {"cause": g.cause, "fix": g.fix} and to_case(g).group == g.cause
+        assert to_case(g).expected == {"cause": g.cause, "fix": g.fix}
+        assert to_case(g).group == (g.cause if g.path == "direct" else f"{g.cause} ({g.path})")
+        assert g.path == by_id[g.source_id]["path"]
+
+
+def test_no_storm_is_in_the_set_twice_on_its_two_paths(recorded) -> None:
+    cases = build_golden(recorded)
+    assert len({storm_of(g.source_id) for g in cases}) == len(cases)
+
+
+def test_an_incident_from_an_unknown_path_is_refused(recorded) -> None:
+    with pytest.raises(ValueError, match="path"):
+        build_golden([*recorded, {**recorded[0], "id": "SIM-x", "path": "other"}])
+    with pytest.raises(ValueError, match="unknown simprod path"):
+        from_simprod({**report(), "path": "other"})
+
+
+def test_adding_the_queue_path_leaves_the_direct_paths_cases_as_they_were(recorded) -> None:
+    direct = [r for r in recorded if r["path"] == "direct"]
+    assert build_golden(recorded)[: len(CAUSES) * PER_CAUSE] == build_golden(direct)
 
 
 # ---- Baselines ----------------------------------------------------------------

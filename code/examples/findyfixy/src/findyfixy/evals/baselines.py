@@ -27,7 +27,7 @@ import random
 import sys
 from typing import Any
 
-from findyfixy.evals.adapter import Candidates, holdout
+from findyfixy.evals.adapter import HELD_OUT, Candidates, holdout
 from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden, nearest_neighbour, runbook, to_case
 from findyfixy.paths import REPORTS, ROOT
 from findyfixy.recorded import read_recorded
@@ -70,7 +70,7 @@ def nearest(candidates: Candidates, by_id: Mapping[str, Mapping[str, Any]]) -> B
     """The closest past incident's labels, the case's own incident held out, as the agent's recall does."""
 
     def decide(case: Case) -> Mapping[str, str] | None:
-        kept = holdout(candidates(case.question, RECALL_K + 1), case.meta["source_id"], RECALL_K)
+        kept = holdout(candidates(case.question, RECALL_K + HELD_OUT), case.meta["source_id"], RECALL_K)
         return nearest_neighbour([by_id[p.incident_id] for p in kept])
 
     return Baseline("nearest_neighbour", decide)
@@ -139,7 +139,7 @@ def text_near(candidates: Candidates, by_id: Mapping[str, Mapping[str, Any]]) ->
     """The causes of the 3 incidents the memory's text search returns, as the agent's recall gets them."""
 
     def near(case: Case) -> list[str]:
-        kept = holdout(candidates(case.question, RECALL_K + 1), case.meta["source_id"], RECALL_K)
+        kept = holdout(candidates(case.question, RECALL_K + HELD_OUT), case.meta["source_id"], RECALL_K)
         return [by_id[p.incident_id]["cause"] for p in kept]
 
     return near

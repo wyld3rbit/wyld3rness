@@ -16,9 +16,11 @@ Why this is the only app module the harness touches
 Why holdout
     The golden question is built from one incident. If recall returns that
     incident, the model reads the answer. The score then measures lookup of
-    the exact record, not triage. Recall fetches k + 1 candidates, drops the
-    source id, keeps k. The twin (same incident, other voice) stays eligible:
-    that is what the twin group measures.
+    the exact record, not triage. Recall fetches k + HELD_OUT candidates,
+    drops the source incident and its twin on simprod's other path (the same
+    storm, the same answer: findyfixy/recorded.py `storm_of`), keeps k. A
+    synthetic case's twin (same incident, other voice) stays eligible: that is
+    what the twin group measures.
 
 What the judge sees
     `contexts` are the prior incidents the model saw, one string per
@@ -37,6 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from findyfixy.evals.golden import GoldenCase
+from findyfixy.recorded import storm_of
 from findyfixy.triage.diagnosis import CAUSES, Diagnosis, fix_label
 from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
@@ -129,19 +132,24 @@ def to_case(golden: GoldenCase) -> Case:
 # ---- Holdout recall ---------------------------------------------------------
 
 
-def holdout(candidates: Sequence[Prior], source_id: str, k: int) -> list[Prior]:
-    """Drop the case's own incident, keep the first `k` of the rest. Pure.
+HELD_OUT = 2  # the most candidates a holdout drops: the case's incident and its twin on simprod's other path
 
-    The caller must fetch `k + 1` candidates, so that after the drop `k`
-    remain. The twin is not special: it stays if the retriever returned it.
+
+def holdout(candidates: Sequence[Prior], source_id: str, k: int) -> list[Prior]:
+    """Drop the case's own storm, on either simprod path, and keep the first `k` of the rest. Pure.
+
+    The caller must fetch `k + HELD_OUT` candidates, so that after the drop `k`
+    remain. A synthetic case's twin has an id of its own and stays if the
+    retriever returned it.
     """
-    return [p for p in candidates if p.incident_id != source_id][:k]
+    storm = storm_of(source_id)
+    return [p for p in candidates if storm_of(p.incident_id) != storm][:k]
 
 
 def make_holdout_recall(candidates: Candidates, source_id: str, k: int, sink: list[Prior]) -> Recall:
     """Build the recall step for one case, bound to that case's source id.
 
-    Every call asks for `k + 1` candidates and filters. The kept priors are
+    Every call asks for `k + HELD_OUT` candidates and filters. The kept priors are
     also written to `sink`, so the adapter knows what the model saw. Clearing
     the sink first means a graph that calls recall twice reports the last call,
     which is the one whose prompt the model answered.
@@ -149,7 +157,7 @@ def make_holdout_recall(candidates: Candidates, source_id: str, k: int, sink: li
 
     def recall(question: str) -> list[Prior]:
         """Recall minus the source incident."""
-        kept = holdout(candidates(question, k + 1), source_id, k)
+        kept = holdout(candidates(question, k + HELD_OUT), source_id, k)
         sink.clear()
         sink.extend(kept)
         return kept
