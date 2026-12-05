@@ -3,6 +3,10 @@
 Run from the training root: `make check`.
 """
 
+from pathlib import Path
+import re
+import tomllib
+
 import pytest
 
 import diagram
@@ -105,3 +109,44 @@ def test_a_spec_naming_something_that_does_not_exist_fails(change, message) -> N
 def test_a_page_without_the_region_is_refused() -> None:
     with pytest.raises(diagram.SpecError, match="no <!-- diagram missing --> region"):
         diagram.with_copy(PAGE, "missing", "<svg/>")
+
+
+# The stack picture names exact versions, so each one is checked against the pin it names.
+STACK = diagram.DOC_SPECS / "stack.toml"
+VERSION = re.compile(r"\b\d+\.\d+")
+
+
+def pinned(pin: str, root: Path = diagram.ROOT) -> str:
+    """The version a `pin` names: an image tag (before its first `-`), a locked package, an env default or a base note."""
+    kind, _, name = pin.partition(":")
+    if kind == "image":
+        files = [f for f in (root / "code").rglob("*") if f.name.startswith(("docker-compose", "Dockerfile"))
+                 and not {".venv", ".gate"} & set(f.parts)]
+        line = re.compile(rf"(?:image:\s*|^FROM\s+){re.escape(name)}:([^\s@]+)", re.M)
+        tags = {m.group(1).split("-")[0] for f in files for m in line.finditer(f.read_text())}
+        assert len(tags) == 1, f"{pin}: found tags {tags}"
+        return tags.pop()
+    if kind == "uv":
+        lock = tomllib.loads((root / "code" / "uv.lock").read_text())
+        return next(p["version"] for p in lock["package"] if p["name"] == name)
+    if kind == "env":
+        env = (root / "code" / "examples" / "findyfixy" / ".env.example").read_text()
+        return re.search(rf"^{re.escape(name)}=(\S+)", env, re.M).group(1)
+    if kind == "base":
+        return re.search(r"^# Base: \S+ (\S+)", (root / name).read_text(), re.M).group(1)
+    raise AssertionError(f"unknown pin kind in {pin!r}")
+
+
+def test_every_version_in_the_stack_picture_matches_its_pin() -> None:
+    for box in tomllib.loads(STACK.read_text())["box"]:
+        words = f"{box['name']} {box.get('sub', '')}"
+        for pin in box.get("pin", []):
+            assert pinned(pin) in words, f"{box['id']}: {pin} is {pinned(pin)}, the picture says {words!r}"
+        if VERSION.search(words):
+            assert box.get("pin"), f"{box['id']}: names a version but no pin to check it against"
+
+
+def test_every_stack_box_names_records_that_exist() -> None:
+    records = {p.name[:5] for p in (diagram.ROOT / "docs" / "adr").glob("[0-9][0-9]-[0-9][0-9]-*.md")}
+    for box in tomllib.loads(STACK.read_text())["box"]:
+        assert set(box.get("adr", [])) <= records, f"{box['id']}: unknown record in {box['adr']}"

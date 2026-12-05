@@ -1,0 +1,406 @@
+# The stack as it runs now: every tool, its version and the decision record that brought it in.
+# Drawn by tools/diagram.py into docs/img/stack.svg; edit this file, not the picture.
+# A box's `pin` names where its version is pinned (image:<name> in a compose file or Dockerfile, uv:<package> in
+# code/uv.lock, env:<key> in FindyFixy's .env.example, base:<Dockerfile> for an image pinned only by digest, from
+# its `# Base: <name> <version>` line); tools/test_diagram.py fails when the box disagrees with it.
+# A box's `adr` lists the decision records that adopted it; the tracker shows them on each record.
+caption = "The stack as it runs now: each tool, its pinned version, and in each row the pattern and the decision record behind it."
+width = 1440
+height = 724
+
+[[zone]]
+label = "agent: 12-Factor Agents, code owns the flow and the model makes two choices (ADR 10-17, 10-20, 11-29)"
+x = 20
+y = 20
+w = 700
+h = 112
+
+[[zone]]
+label = "memory: hybrid recall, keywords and vectors, then a reranker (ADR 10-21, 10-25)"
+x = 20
+y = 144
+w = 700
+h = 112
+
+[[zone]]
+label = "gateway: one door to every model, a key and a token cap per caller (ADR 12-01)"
+x = 20
+y = 268
+w = 700
+h = 112
+
+[[zone]]
+label = "models: local, open weights, small first (ADR 10-17)"
+x = 20
+y = 392
+w = 700
+h = 112
+
+[[zone]]
+label = "trust boundary: one-use signed passes, rules in code, a separate actuator (ADR 11-29, 12-01)"
+x = 20
+y = 516
+w = 700
+h = 112
+
+[[zone]]
+label = "traces: every run is an OpenTelemetry trace in a self-hosted backend (ADR 11-10)"
+x = 740
+y = 20
+w = 700
+h = 188
+
+[[zone]]
+label = "metrics and logs: the agent reads what a person reads (ADR 12-01)"
+x = 740
+y = 220
+w = 700
+h = 112
+
+[[zone]]
+label = "release gate: measured answer quality, attested in CI (ADR 10-26, 11-09)"
+x = 740
+y = 344
+w = 700
+h = 112
+
+[[zone]]
+label = "test system: simulated payments with injected faults (ADR 11-29, 12-01)"
+x = 740
+y = 468
+w = 700
+h = 112
+
+[[zone]]
+label = "tooling: every dependency locked, scanned and checked"
+x = 740
+y = 592
+w = 700
+h = 112
+
+[[box]]
+id = "langgraph"
+name = "LangGraph"
+sub = "1.2.16 · incident flow"
+icon = "Route"
+x = 36
+y = 54
+pin = ["uv:langgraph"]
+adr = ["10-17", "11-29"]
+
+[[box]]
+id = "langchain"
+name = "LangChain core"
+sub = "1.6.12 · model calls"
+icon = "Route"
+x = 202
+y = 54
+pin = ["uv:langchain-core"]
+adr = ["11-10"]
+
+[[box]]
+id = "mcp"
+name = "MCP"
+sub = "1.30.0 · tools as servers"
+icon = "Investigate"
+x = 368
+y = 54
+pin = ["uv:mcp"]
+adr = ["10-20", "12-01"]
+
+[[box]]
+id = "pydantic"
+name = "Pydantic"
+sub = "2.14.1 · typed output"
+icon = "Validate"
+x = 534
+y = 54
+pin = ["uv:pydantic"]
+adr = ["10-20"]
+
+[[box]]
+id = "pgvector"
+name = "Postgres"
+sub = "pgvector pg16 · store"
+icon = "Recall"
+x = 36
+y = 178
+pin = ["image:pgvector/pgvector"]
+adr = ["10-21"]
+
+[[box]]
+id = "bm25"
+name = "rank-bm25"
+sub = "0.2.2 · keyword search"
+icon = "Recall"
+x = 202
+y = 178
+pin = ["uv:rank-bm25"]
+adr = ["10-25"]
+
+[[box]]
+id = "bge"
+name = "bge-small-en-v1.5"
+sub = "embeddings"
+icon = "Recall"
+x = 368
+y = 178
+adr = ["10-21", "10-25"]
+
+[[box]]
+id = "rerank"
+name = "bge-reranker-base"
+sub = "reranks the top hits"
+icon = "Recall"
+x = 534
+y = 178
+adr = ["10-25"]
+
+[[box]]
+id = "agentgateway"
+name = "agentgateway"
+sub = "v1.7.0 · model door"
+icon = "Gateway"
+x = 36
+y = 302
+pin = ["image:cr.agentgateway.dev/agentgateway"]
+adr = ["12-01"]
+
+[[box]]
+id = "ollama"
+name = "Ollama"
+sub = "local model runtime"
+icon = "Small model"
+x = 36
+y = 426
+adr = ["10-17", "12-01"]
+
+[[box]]
+id = "decider"
+name = "decider"
+sub = "qwen3:4b-instruct"
+icon = "Small model"
+x = 202
+y = 426
+pin = ["env:SMALL_MODEL"]
+adr = ["11-10", "12-01"]
+
+[[box]]
+id = "judge"
+name = "judge"
+sub = "qwen2.5:7b"
+icon = "Large model"
+x = 368
+y = 426
+pin = ["env:JUDGE_MODEL"]
+adr = ["10-26"]
+
+[[box]]
+id = "policy"
+name = "policy"
+sub = "rules read per action"
+icon = "Policy"
+x = 36
+y = 550
+adr = ["11-29"]
+
+[[box]]
+id = "pass"
+name = "signed pass"
+sub = "one use, names caller"
+icon = "Policy"
+x = 202
+y = 550
+adr = ["11-29", "12-01"]
+
+[[box]]
+id = "openbao"
+name = "OpenBao"
+sub = "2.7.2 · signing keys"
+icon = "Policy"
+x = 368
+y = 550
+pin = ["base:code/infra/openbao/Dockerfile"]
+adr = ["12-01"]
+
+[[box]]
+id = "actuator"
+name = "actuator"
+sub = "acts, keeps the undo"
+icon = "Deploy tool"
+x = 534
+y = 550
+adr = ["12-01"]
+
+[[box]]
+id = "otel"
+name = "OpenTelemetry"
+sub = "1.45.2 · SDK"
+icon = "Tracing"
+x = 756
+y = 54
+pin = ["uv:opentelemetry-sdk"]
+adr = ["11-10"]
+
+[[box]]
+id = "langfuse"
+name = "Langfuse"
+sub = "4.72.0 · trace UI"
+icon = "Tracing"
+x = 922
+y = 54
+pin = ["image:docker.langfuse.com/langfuse/langfuse"]
+adr = ["11-10"]
+
+[[box]]
+id = "clickhouse"
+name = "ClickHouse"
+sub = "25.12.11.4 · events"
+icon = "Triage record"
+x = 1088
+y = 54
+pin = ["image:docker.io/clickhouse/clickhouse-server"]
+adr = ["11-10"]
+
+[[box]]
+id = "valkey"
+name = "Valkey"
+sub = "8.1.11 · work queue"
+icon = "Triage record"
+x = 1254
+y = 54
+pin = ["image:docker.io/valkey/valkey"]
+adr = ["11-10"]
+
+[[box]]
+id = "minio"
+name = "MinIO"
+sub = "blobs, by digest"
+icon = "Triage record"
+x = 756
+y = 130
+adr = ["11-10"]
+
+[[box]]
+id = "lfpg"
+name = "Postgres"
+sub = "17.11 · Langfuse data"
+icon = "Triage record"
+x = 922
+y = 130
+pin = ["image:docker.io/library/postgres"]
+adr = ["11-10"]
+
+[[box]]
+id = "prometheus"
+name = "Prometheus"
+sub = "v3.16.0 · metrics"
+icon = "Tracing"
+x = 756
+y = 254
+pin = ["image:prom/prometheus"]
+adr = ["12-01"]
+
+[[box]]
+id = "loki"
+name = "Loki"
+sub = "3.7.10 · logs"
+icon = "Tracing"
+x = 922
+y = 254
+pin = ["image:grafana/loki"]
+adr = ["12-01"]
+
+[[box]]
+id = "alloy"
+name = "Alloy"
+sub = "v1.22.0 · collector"
+icon = "Tracing"
+x = 1088
+y = 254
+pin = ["image:grafana/alloy"]
+adr = ["12-01"]
+
+[[box]]
+id = "grafana"
+name = "Grafana"
+sub = "13.3.2 · dashboards"
+icon = "Investigate"
+x = 1254
+y = 254
+pin = ["image:grafana/grafana"]
+adr = ["12-01"]
+
+[[box]]
+id = "gate"
+name = "eval gate"
+sub = "bootstrap intervals"
+icon = "Eval gate"
+x = 756
+y = 378
+adr = ["10-26", "11-09"]
+
+[[box]]
+id = "attest"
+name = "attestation"
+sub = "CI checks the run"
+icon = "CI gate"
+x = 922
+y = 378
+adr = ["11-09"]
+
+[[box]]
+id = "simprod"
+name = "simprod"
+sub = "8 fault kinds"
+icon = "Question"
+x = 756
+y = 502
+adr = ["11-29", "12-01"]
+
+[[box]]
+id = "python"
+name = "Python"
+sub = "3.13.18 · base image"
+icon = "Deploy tool"
+x = 922
+y = 502
+pin = ["image:python"]
+adr = []
+
+[[box]]
+id = "uv"
+name = "uv"
+sub = "lockfile, 7-day cooldown"
+icon = "CI gate"
+x = 756
+y = 626
+adr = []
+
+[[box]]
+id = "lint"
+name = "Ruff, mypy"
+sub = "0.17.3, 2.4.1 · checks"
+icon = "CI gate"
+x = 922
+y = 626
+pin = ["uv:ruff", "uv:mypy"]
+adr = []
+
+[[box]]
+id = "pipaudit"
+name = "pip-audit"
+sub = "known vulnerabilities"
+icon = "CI gate"
+x = 1088
+y = 626
+adr = []
+
+[[box]]
+id = "grype"
+name = "Grype"
+sub = "container image scan"
+icon = "CI gate"
+x = 1254
+y = 626
+adr = []
