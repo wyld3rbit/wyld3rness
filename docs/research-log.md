@@ -1157,3 +1157,13 @@ The two scores fail on different kinds. A combination was not pre-registered and
 ![Share of unseen incidents flagged at a 5% false-alarm rate, per kind, with 95% intervals, against the bar of 50% per kind and 90% overall.](img/rl-d8-unseen-flagged.svg)
 
 ![What the classifier called each kind it never learned: every slow dependency was called a full disk.](img/rl-d8-unseen-called.svg)
+
+## 2026-12-05 · Results: the gate after the filelock upgrade
+
+**Question.** Does upgrading `filelock` from 4.2.1 to 4.3.2, the only package changed in the lock file, change any answer on the 80 golden cases?
+
+**Answer.** No. Every case scored as in the last 80-case run: cause right on 73 of 80 (91%) and fix right on 69 of 80 (86%), on the same cases.
+
+Expectation, set before the run: no answer changes, since `filelock` only guards files that the embedding stack downloads and never touches a prompt or a reply. The lock file is answer-affecting, so the change needed a gate run before it could be committed.
+
+Evidence: `d8-filelock-gate` (the gated commit's full output; it was run by the commit hook directly, not through the capture tool, so it has no metadata file). Report `eval-20261205T220750Z` against `eval-20261204T212113Z`: no case differs in cause or fix. The run took 948 s for 80 model calls, $0.010344 at the reference prices. `make audit` then reported none of the 30 advisories.
