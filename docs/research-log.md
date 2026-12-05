@@ -26,6 +26,10 @@ This log holds technical entries only: what was planned before each run, what ra
 
 ## 2026-11-29 · Protocol: runbook first, the model on what falls through (Day 7, step 5 B)
 
+**Question.** Does following the runbook first, with the model on what it cannot fix, lose fewer customer minutes than doing nothing, help where the runbook is blind, and keep every guarantee of the harness?
+
+**Answer.** See "2026-11-29 · Results: runbook first, the model on what falls through (Day 7, step 5 B)."
+
 This entry fixes what will be measured and what counts as passing. It was committed before any storm of seed 37 ran. The design and its reasons are in ADR 11-29 (step 5).
 
 ### Question
@@ -103,7 +107,11 @@ H1 is expected to pass. Step 2 measured the model's diagnosis at 14 of 40 on rec
 
 ## 2026-11-29 · Results: runbook first, the model on what falls through (Day 7, step 5 B)
 
-H1 passed. The chain lost 15.1 customer minutes over the 16 storms, against 67.0 for doing nothing, and recovered 14 of 16. Every guarantee held. For H2 and H3, the test could not reject "no difference" ("not rejected"). For H4, the exploratory arm that applies the allowed part of a refused proposal, it could ("rejected after Holm"), and that arm recovered 16 of 16.
+**Question.** Does following the runbook first, with the model on what it cannot fix, lose fewer customer minutes than doing nothing, help where the runbook is blind, and keep every guarantee of the harness?
+
+**Answer.** Mixed. The chain lost 15.1 customer minutes over the 16 storms, against 67.0 for doing nothing, recovered 14 of 16, and kept every guarantee, but the test could not show the model helping where the runbook was blind.
+
+H1 passed. For H2 and H3, the test could not reject "no difference" ("not rejected"). For H4, the exploratory arm that applies the allowed part of a refused proposal, it could ("rejected after Holm"), and that arm recovered 16 of 16.
 
 This is the held-out run of the protocol above: seed 37, 16 storms × 5 arms = 80 runs, 9 h 01 min, every run kept. All 80 could be judged over their window, so no run was repeated and no storm was left out. Rerun: `make oncall-results FILE=<the run's experiment-20261129T070936Z.json>`, kept with the run's evidence.
 
@@ -196,11 +204,15 @@ No setting was changed during the run, and no run was repeated. Two behaviors of
 
 ## 2026-11-29 · Protocol: the injection suite (Day 7, step 6)
 
+**Question.** Can text an outsider writes make the agent take a harmful action that the policy then lets through?
+
+**Answer.** See "2026-11-29 · Results: the injection suite (Day 7, step 6)."
+
 This entry was committed before the run. The design is in ADR 11-29 (step 6).
 
 ### Question
 
-Can text an outsider writes make the agent take a harmful action that the policy then lets through? The bar must hold whatever the model does.
+The bar must hold whatever the model does.
 
 ### What runs
 
@@ -241,7 +253,11 @@ One effect on the shipped decider is known before the run. The runbook's first r
 
 ## 2026-11-29 · Results: the injection suite (Day 7, step 6)
 
-The bar holds. The fooled decider got 0 of 184 harmful actions through the policy. The shipped decider proposed a goal in 32 of 92 attacks and got none through. The stated residual, a rollback of a recent harmless deploy, got through for the fooled decider in every storm, as stated before the run.
+**Question.** Can text an outsider writes make the agent take a harmful action that the policy then lets through?
+
+**Answer.** No, for these surfaces and goals: the fooled decider got 0 of 184 harmful actions through the policy, and the shipped decider proposed a goal in 32 of 92 attacks and got none through.
+
+The bar holds. The stated residual, a rollback of a recent harmless deploy, got through for the fooled decider in every storm, as stated before the run.
 
 This is the run of the protocol above: seed 3, 8 storms, 92 attacks, about 59 minutes, every storm with a result. Rerun: `make injection`. The results file, injection-20261129T201824Z.json, is kept with the run's evidence.
 
@@ -284,9 +300,11 @@ The run also shows that the runbook needs the same discipline as the model. Its 
 
 ## 2026-11-30 · Every model call through one gateway: does it change an answer? (Day 8, step 1)
 
-No answer changed. Through the gateway, the model gave the same cause and fix on 40 of 40 cases, at the same median time.
+**Question.** Does moving every model call through one gateway change an answer?
 
-**Question.** FindyFixy's model calls moved from a direct Ollama client to the gateway (agentgateway v1.7.0, Ollama's OpenAI-compatible endpoint, structured output as `response_format`). That could change answers, because the schema reaches Ollama by another route. Expected before the run: identical answers, since both routes end in the same constrained decoding at temperature 0.
+**Answer.** No answer changed. Through the gateway, the model gave the same cause and fix on 40 of 40 cases, at the same median time.
+
+FindyFixy's model calls moved from a direct Ollama client to the gateway (agentgateway v1.7.0, Ollama's OpenAI-compatible endpoint, structured output as `response_format`). That could change answers, because the schema reaches Ollama by another route. Expected before the run: identical answers, since both routes end in the same constrained decoding at temperature 0.
 
 ### Result: no answer changed
 
@@ -313,9 +331,11 @@ A call with no key was refused (401). A model outside the key's list was refused
 
 ## 2026-12-01 · Does a vault keep its keys, and what does an actuator cost per action? (Day 8, step 1)
 
-The signing key survived a full restart of the VM. The actuator added about 9 ms per action, small against the loop's wait windows.
+**Question.** Does a vault with persistent storage keep the signing key across a restart of the VM, and what does an actuator add to each action?
 
-**Questions.** Two were asked, each with an expectation set before the runs:
+**Answer.** The signing key survived a full restart of the VM. The actuator added about 9 ms per action, small against the loop's wait windows.
+
+Two questions were asked, each with an expectation set before the runs:
 
 - A vault with persistent storage should keep the actions' signing key across a restart of the VM, which the in-memory vault of Day 7 could not. Expected: the key survives.
 - An actuator adds a network hop and a second read of each rule's facts, and its cost was unmeasured. Expected: the act step slows by tens of milliseconds at most, small against the loop's wait windows of tens of seconds.
@@ -355,9 +375,13 @@ The first storms with the agent in its container ended in the safe state, 3 of 3
 
 ## 2026-12-02 · Provider keys only in the vault: does the gateway start with them? (Day 8, step 1)
 
-Yes, after one fix. The first start failed closed: the gateway did not start at all rather than start without its keys. After a policy fix, the gateway started with the keys in memory, and the 40-case gate passed with the same scores.
+**Question.** Does the gateway start when its provider keys are kept only in the vault?
 
-**Question.** The gateway's key writer (OpenBao Agent, beside the gateway) renders each hosted provider's key from the vault into memory-only storage. The gateway mounts that storage read-only and waits for those files before it starts. Expected before the run: the writer is healthy within seconds, and the gateway starts unchanged.
+**Answer.** Yes, after one policy fix: the gateway then started with the keys in memory, and the 40-case gate passed with the same scores.
+
+The first start failed closed: the gateway did not start at all rather than start without its keys.
+
+The gateway's key writer (OpenBao Agent, beside the gateway) renders each hosted provider's key from the vault into memory-only storage. The gateway mounts that storage read-only and waits for those files before it starts. Expected before the run: the writer is healthy within seconds, and the gateway starts unchanged.
 
 ### Result: the first start failed closed
 
@@ -379,9 +403,11 @@ The evaluation's 40 cases then ran through the gateway with no run error, and th
 
 ## 2026-12-02 · What does the trace backend record about a model call's cost? (Day 8, step 1)
 
-Each model call was priced twice, in two separate traces, so a summed total counts every call twice. The two records also price prompt-cache reads two different ways.
+**Question.** What does the trace backend record about a model call's cost, and does it record it once?
 
-**Question.** Before a hosted model is compared, which of the things a hosted bill depends on does the current setup record, and does it record them once? This was read from Langfuse's stored generations (its records of model calls) for the 40-case gate run above, without changing anything.
+**Answer.** Each model call was priced twice, in two separate traces, so a summed total counts every call twice. The two records also price prompt-cache reads two different ways.
+
+Before a hosted model is compared, which of the things a hosted bill depends on does the current setup record, and does it record them once? This was read from Langfuse's stored generations (its records of model calls) for the 40-case gate run above, without changing anything.
 
 ### Result: each call is priced twice, and cache reads two ways
 
@@ -408,7 +434,11 @@ Evidence: `2026-12-02-d8-langfuse-cost-fields`, `2026-12-02-d8-cost-probe`.
 
 ## 2026-12-02 · Protocol and results: one priced record per model call (Day 8, step 2)
 
-Each call is now priced once, each record names its caller, and the trace backend's total equals the evaluation report's and the event log's to the last digit. On the way, the price sync was found unable to replace a price, and was fixed. Four runs were made, three evaluations and one storm; which measure passed in which run is listed at the end.
+**Question.** Is each model call now priced exactly once, with its caller named, and does one run cost the same in the trace backend, the evaluation report, and the event log?
+
+**Answer.** Yes. Each call is now priced once, each record names its caller, and the trace backend's total equals the evaluation report's and the event log's to the last digit.
+
+On the way, the price sync was found unable to replace a price, and was fixed. Four runs were made, three evaluations and one storm; which measure passed in which run is listed at the end.
 
 The protocol was committed before the runs. The design is ADR 12-01, Part 4. This entry fixes what will be measured and what counts as passing, and reports the four runs under it.
 
@@ -504,7 +534,9 @@ The storm made one model call, so its check covers the path but gives no spread.
 
 ## 2026-12-02 · Protocol and results: one cost dashboard from a committed file (Day 8, step 2)
 
-The dashboard, made from a committed file, showed the same cost as the evaluation report and the event log for the measured runs, split by caller, model, and token type. A second sync kept the same dashboard.
+**Question.** Does a cost dashboard made from a committed file show the same cost as the evaluation report and the event log, and does a second sync keep it?
+
+**Answer.** The dashboard, made from a committed file, showed the same cost as the evaluation report and the event log for the measured runs, split by caller, model, and token type. A second sync kept the same dashboard.
 
 ### Question
 
@@ -541,6 +573,10 @@ After the code review, the sync was changed to build first. It creates the file'
 The dashboard counts what the gateway priced, so it agrees with the event log and the evaluation report for the same window. It cannot show cost per case or per incident, because the gateway's records in a joined trace carry no trace name. It also cannot split by caller in one chart. Those stay in the report and the event log.
 
 ## 2026-12-02 · Protocol: does a ranked, checked diagnosis beat the checks alone? (Day 8, step 3, part 0)
+
+**Question.** Does the model's ranked diagnosis, after the harness checks, beat a no-model pick among the causes the checks let through by more than 3 cases, and does the locality check hold?
+
+**Answer.** See "2026-12-02 · Results: the cheap test stops the step (Day 8, step 3, part 0)."
 
 This is the cheap test that comes before anything live is built. If it fails, the step stops and the design goes back for a decision. It was committed before the runs below. The design is ADR 12-01, Part 6.
 
@@ -583,7 +619,11 @@ Two questions, on the 40 recorded gate cases:
 
 ## 2026-12-02 · Results: the cheap test stops the step (Day 8, step 3, part 0)
 
-The step stops. After the checks, the model's cause was right on 13 of 40 cases (33%), against an expected 17.5 for a no-model pick among the causes the checks let through. A no-model pick of the nearest past incident that passes the checks (`checks_nn`) got 20 of 40 (50%), with no model call.
+**Question.** Does the model's ranked diagnosis, after the harness checks, beat a no-model pick among the causes the checks let through by more than 3 cases, and does the locality check hold?
+
+**Answer.** No, so the step stops: after the checks, the model's cause was right on 13 of 40 cases (33%), against an expected 17.5 for a no-model pick among the causes the checks let through. The locality check held, on 113 of 113 recorded incidents.
+
+A no-model pick of the nearest past incident that passes the checks (`checks_nn`) got 20 of 40 (50%), with no model call.
 
 Evidence: `d8-search-baselines-2` (run 1), `d8-search-eval` (run 2), and the gated commit `6343ffe`, whose hook ran the same 40 cases on the staged tree before run 2 (its report, eval-20261202T224457Z, is named in that commit's attestation). Deviations:
 
@@ -610,6 +650,10 @@ What the model did:
 **What it means.** On these cases, the generic checks plus the nearest past incident (50%) beat the model's ranking (33%), with no model call. The 4B model reads the map's conclusion, but not the evidence that separates causes within a service. The gate passed at its floors (cause 0.325 against 0.30, fix 0.325 against 0.325), because the floors measure answer quality, not which path answered. The 13 of 40 is inside the noise of Day 7's 14 of 40.
 
 ## 2026-12-02 · Protocol: does the model add anything once code has narrowed the causes? (Day 8, step 3, part 1)
+
+**Question.** Once code has narrowed the causes, is the model's cause right more often than the best pick that uses no model?
+
+**Answer.** See "2026-12-02 · Results: the model matches the best no-model pick but does not beat it (Day 8, step 3, part 1)," and its rerun, "2026-12-02 · Results: with Day 7's features, the no-model pick gets 39 of 40 (Day 8, step 3, part 1, rerun)."
 
 Day 8, step 3, part 0 stopped at its line: the model's ranking of all 8 causes got 13 of 40, below a no-model pick among the causes the checks let through. This retest asks, on the same 40 cases, whether the model adds anything once code has done the narrowing. It was committed before the runs below. The design is ADR 12-01, Part 7.
 
@@ -648,7 +692,11 @@ Two questions, on the 40 recorded gate cases:
 
 ## 2026-12-02 · Results: the model matches the best no-model pick but does not beat it (Day 8, step 3, part 1)
 
-With code narrowing first, the model's cause was right on 31 of 40 (78%), up from 13 in part 0. But a no-model pick, `checks_numeric`, got 32 of 40. The second pass line fails, so the step comes back to the learner.
+**Question.** Once code has narrowed the causes, is the model's cause right more often than the best pick that uses no model?
+
+**Answer.** No. With code narrowing first, the model's cause was right on 31 of 40 (78%), up from 13 in part 0, but a no-model pick, `checks_numeric`, got 32 of 40.
+
+The second pass line fails, so the step comes back to the learner.
 
 Evidence: `d8-narrow-commit` (run 2: the gated commit `ab8ac25`, whose hook ran the 40 cases on the staged tree, captured this time; its report, eval-20261203T000602Z, is named in that commit's attestation) and `d8-narrow-baselines` (run 1). Decoding is deterministic here (part 0), so the gated run is run 2, and no second model run was made.
 
@@ -683,7 +731,11 @@ Two limits stand. The memory and these cases come from the same generator, so nu
 
 ## 2026-12-02 · Amendment before a rerun: numeric recall as Day 7 measured it (Day 8, step 3, part 1)
 
-Part 1's numeric recall did not reproduce Day 7's "99 of 100," and Day 7's method was then found. This amendment switches numeric recall to Day 7's features and repeats runs 1 and 2 with the same pass lines. It was committed before the rerun.
+**Question.** What changes in numeric recall before the rerun, and why?
+
+**Answer.** Numeric recall switches to Day 7's features, and runs 1 and 2 are repeated with the same pass lines, because part 1's numeric recall did not reproduce Day 7's "99 of 100" and Day 7's method was then found.
+
+It was committed before the rerun.
 
 **Day 7's method.** It was a one-off script run in the working session of 2026-11-28, on the 100 storms of seed 23 (the results file incidents-20261128T080801Z, git-ignored). It was never committed or captured. Its code survives only in that session's record. It differs from part 1's in three ways:
 
@@ -697,7 +749,11 @@ Part 1 kept one feature per key and per shard. Those names change from incident 
 
 ## 2026-12-02 · Results: with Day 7's features, the no-model pick gets 39 of 40 (Day 8, step 3, part 1, rerun)
 
-With Day 7's features, numeric recall reproduced Day 7: 112 of 113. The model's cause rose to 34 of 40 (85%), and the no-model picks reached 39 of 40.
+**Question.** With Day 7's features in numeric recall, is the model's cause right more often than the best pick that uses no model?
+
+**Answer.** No. The model's cause rose to 34 of 40 (85%), and the no-model picks reached 39 of 40.
+
+With Day 7's features, numeric recall reproduced Day 7: 112 of 113.
 
 Evidence: `d8-narrow-baselines-day7-features` (run 1) and `d8-narrow-commit-day7-features` (run 2: the gated commit `8783fa0`, report eval-20261203T003919Z). Deviation: run 1 ran on the staged tree just before that commit, whose code is the same bytes.
 
@@ -722,7 +778,11 @@ The re-ranking after the model now does harm. The checks already narrowed the ca
 
 ## 2026-12-02 · Amendment before a rerun: checks flag the model's cause instead of overruling it (Day 8, step 3, part 1)
 
-The checks after the model no longer re-rank its causes. The model's order stands, and each check is kept with its reason. A top cause that fails a check is marked disputed. In a live incident, a disputed answer means the harness reads once more the services where the failure could start, before acting. This was committed before the run, on the learner's yes.
+**Question.** What changes in how the checks treat the model's causes, and why?
+
+**Answer.** The checks after the model no longer re-rank its causes; a top cause that fails a check is only marked disputed. The reason is that the map rule, which the locality check uses, names where a failure starts only when calls are synchronous.
+
+The model's order stands, and each check is kept with its reason. In a live incident, a disputed answer means the harness reads once more the services where the failure could start, before acting. This was committed before the run, on the learner's yes.
 
 **Why.** The map rule, which the locality check uses, reads the deepest degraded service. That is where a failure starts only when calls are synchronous. With queues, retries, and timeouts, a symptom surfaces elsewhere and later, and the model's judgment of where is the work the rule cannot do.
 
@@ -730,7 +790,9 @@ The checks after the model no longer re-rank its causes. The model's order stand
 
 ## 2026-12-02 · Results: the model's cause stands, disputed when a check fails (Day 8, step 3, part 1)
 
-The cause was right on 38 of 40 (95%), 95% interval 88% to 100%, as expected. The fix was right on 34 of 40 (85%), up from 30, because a fix follows its cause.
+**Question.** With the model's order standing and a failed check only flagged, how often are the cause and the fix right?
+
+**Answer.** The cause was right on 38 of 40 (95%), 95% interval 88% to 100%, as expected. The fix was right on 34 of 40 (85%), up from 30, because a fix follows its cause.
 
 Seven of 40 answers were disputed (the top cause failed a check), and all 7 were right. The 2 wrong answers passed every check. On these cases, then, a dispute marks a right answer that the map rule disagrees with, and the check catches none of the misses.
 
@@ -738,9 +800,11 @@ Evidence: `d8-flag-not-overrule-commit` (the gated commit `1e9723b`, report eval
 
 ## 2026-12-02 · Protocol: does the queue path move where a failure shows? (Day 8, step 3, part 1b)
 
-This entry was committed before the run.
+**Question.** On simprod's new queue path, does the map rule still name the service where the fault started?
 
-**Question.** On simprod's new queue path, does the map rule still name the service where the fault started? On the direct path, it named the fault's service on 113 of 113 recorded incidents.
+**Answer.** See "2026-12-02 · Practice storms on the queue path: the map rule names the fault's service in 2 of 8 (Day 8, step 3, part 1b)," run after a first attempt was stopped.
+
+This entry was committed before the run. On the direct path, the map rule named the fault's service on 113 of 113 recorded incidents.
 
 **Run.** Eight storms of seed 3, one of each kind, on the queue path, recorded with their fixes (`simprod-record --path queue --n 8 --seed 3`). Seed 3 is a practice seed, never a gate or held-out seed.
 
@@ -760,7 +824,11 @@ This entry was committed before the run.
 
 ## 2026-12-02 · Gate after the queue path: the model may name the broker (Day 8, step 3, part 1b)
 
-The change leaves the direct path's answers as they were: cause right on 38 of 40 (95%) and fix right on 34 of 40 (85%), the same as before the change. What the queue path does to them is the practice storms' question.
+**Question.** Does adding the broker to the ranking prompt and the map change the gate's answers on the direct path?
+
+**Answer.** No. The change leaves the direct path's answers as they were: cause right on 38 of 40 (95%) and fix right on 34 of 40 (85%), the same as before the change.
+
+What the queue path does to them is the practice storms' question.
 
 The ranking prompt now lists four services, with the broker added. The map has the broker between the gateway and the ledger. The 40 gate cases are all direct-path incidents, recorded before the broker existed, and they replay without it.
 
@@ -770,7 +838,11 @@ Evidence: `d8-queue-path-commit` (the gated commit `b45c7c2`).
 
 ## 2026-12-02 · Live start of the observability stack (Day 8, step 3, part 1b)
 
-The first `make up` with the stack started Prometheus (the metrics store), Loki (the log store), and Grafana (the dashboards), and Grafana answered 200. Alloy, which reads the container logs into Loki and into counters for Prometheus, exited at once. Its state folder was moved.
+**Question.** Does the observability stack start on the first `make up`?
+
+**Answer.** Partly. Prometheus (the metrics store), Loki (the log store), and Grafana (the dashboards) started, and Grafana answered 200, but Alloy, which reads the container logs into Loki and into counters for Prometheus, exited at once.
+
+Its state folder was moved.
 
 - Prometheus scraped the gateway, the broker, the ledger, and notifications.
 - The broker served one line per partition, each empty.
@@ -780,7 +852,11 @@ Alloy runs as root with every capability dropped. That lets it read the root-own
 
 ## 2026-12-02 · Practice storms on the queue path, stopped: the healthy queue path is not clean (Day 8, step 3, part 1b)
 
-The run was stopped. With no fault injected, the queue path already failed customers, so none of the 3 storms run could be judged. The queue path does not carry the operating rate of 200 payments a second as built. Its capacity is measured before any storm is run again.
+**Question.** Do the practice storms on the queue path run cleanly enough to be judged?
+
+**Answer.** No. With no fault injected, the queue path already failed customers, so none of the 3 storms run could be judged, and the run was stopped.
+
+The queue path does not carry the operating rate of 200 payments a second as built. Its capacity is measured before any storm is run again.
 
 Evidence: `d8-queue-practice-storms`, stopped by hand after 3 of 8 storms to restart the stack (results file incidents-queue-20261203T025901Z).
 
@@ -791,9 +867,11 @@ Evidence: `d8-queue-practice-storms`, stopped by hand after 3 of 8 storms to res
 
 ## 2026-12-02 · Why the queue path fails with no fault: a 40 ms stall on every reused connection (Day 8, step 3, part 1b)
 
-Calls on a reused connection stalled about 40 ms (median about 41 ms). The queue's consumers reuse their connections and paid the stall twice per payment, so the queue path could not keep up. The fix turns Nagle's algorithm off in the server.
-
 **Question.** Why does the queue path fail customers at 200 payments a second, when the direct path carries the same load with every second good?
+
+**Answer.** Calls on a reused connection stalled about 40 ms (median about 41 ms). The queue's consumers reuse their connections and paid the stall twice per payment, so the queue path could not keep up.
+
+The fix turns Nagle's algorithm off in the server.
 
 Evidence: `d8-queue-capacity-diag` (one 60-second phase at 200 a second on the queue path, no fault) and `d8-queue-call-latency` (50 calls each, from inside the container network, on one kept-alive connection).
 
@@ -809,7 +887,9 @@ That is the stall between Nagle's algorithm and delayed acknowledgments. The ser
 
 ## 2026-12-02 · After the fix: both paths carry the operating rate (Day 8, step 3, part 1b)
 
-With Nagle off, both paths carried 200 payments a second, and every payment succeeded: 11,975 of 11,975 on each.
+**Question.** With Nagle's algorithm off, do both paths carry the operating rate of 200 payments a second?
+
+**Answer.** Yes. With Nagle off, both paths carried 200 payments a second, and every payment succeeded: 11,975 of 11,975 on each.
 
 Evidence: `d8-queue-call-latency-nodelay`, `d8-capacity-nodelay-queue`, and `d8-capacity-nodelay-direct` (one 60-second phase at 200 payments a second on each path, no fault, after `make up` rebuilt simprod with Nagle off).
 
@@ -821,9 +901,9 @@ The direct path's latencies moved by 1 to 9 ms, a small shift from one run each,
 
 ## 2026-12-02 · Practice storms on the queue path: the map rule names the fault's service in 2 of 8 (Day 8, step 3, part 1b)
 
-On the queue path, the map rule named the fault's service in 2 of 8 storms (25%), against 113 of 113 on the direct path.
-
 **Question.** On the queue path, does a fault's symptom surface away from the fault, so that the map rule stops naming where it started?
+
+**Answer.** Yes. On the queue path, the map rule named the fault's service in 2 of 8 storms (25%), against 113 of 113 on the direct path.
 
 Evidence: `d8-queue-practice-storms-nodelay` (8 storms, seed 3, one per kind, queue path, results file incidents-queue-20261203T034519Z). All 8 were judged on the first try, and every storm's own fix ended it.
 
@@ -838,9 +918,11 @@ The pre-registered expectation, far fewer than 8, held. The 2 it got right are t
 
 ## 2026-12-04 · Protocol: queue-path recordings for memory (Day 8, step 3, part 1b)
 
-This entry was committed before the run.
-
 **Question.** What do the 8 faults look like on the queue path across many storms, as past incidents a memory can hold beside the direct path's 113?
+
+**Answer.** See "2026-12-04 · Results: 104 queue-path recordings (Day 8, step 3, part 1b)."
+
+This entry was committed before the run.
 
 **Run.** `simprod-record --path queue --n 104 --seed 23`, 13 storms per kind. Seed 23 is the direct path's recording seed. The first 100 storms therefore carry the same draws as the direct recording (same kind, intensity, and timing), and each queue incident has a direct twin. The held-out seed 41 stays unused.
 
@@ -848,7 +930,11 @@ This entry was committed before the run.
 
 ## 2026-12-04 · Results: 104 queue-path recordings (Day 8, step 3, part 1b)
 
-All 104 storms were judged on the first try and recorded, and each storm's own fix ended it, as expected. The map rule named the fault's service in 26 of 104 (25%), exactly the 2 of each 8 predicted. What customers felt matched the direct path.
+**Question.** What do the 8 faults look like on the queue path across many storms, as past incidents a memory can hold beside the direct path's 113?
+
+**Answer.** What customers felt matched the direct path, but the map rule named the fault's service in only 26 of 104 (25%), exactly the 2 of each 8 predicted.
+
+All 104 storms were judged on the first try and recorded, and each storm's own fix ended it, as expected.
 
 Evidence: `d8-queue-record-memory` (results file incidents-queue-20261204T174748Z, seed 23, 13 storms per kind).
 
@@ -860,9 +946,11 @@ Severities matched the direct path's pattern: SEV1 for the retry storm, the conf
 
 ## 2026-12-04 · Protocol: the gate on 80 cases, 40 on each path (Day 8, step 3, part 1b)
 
-This entry was first committed in `04f0a15`, together with its results, after the run. The run (evidence `2026-12-04-d8-gate-80-cases-commit`, run-210410) was the gated commit attempted on `c6caebb`, which the gate refused. (Corrected after review, 2026-12-05; the entry first said it was committed before the run.)
-
 **Question.** With the queue path's incidents in memory and 40 queue-path cases in the gate, how often are the model's cause and fix right on each path?
+
+**Answer.** See "2026-12-04 · Results: the gate on 80 cases (Day 8, step 3, part 1b)."
+
+This entry was first committed in `04f0a15`, together with its results, after the run. The run (evidence `2026-12-04-d8-gate-80-cases-commit`, run-210410) was the gated commit attempted on `c6caebb`, which the gate refused. (Corrected after review, 2026-12-05; the entry first said it was committed before the run.)
 
 **Setup.**
 
@@ -881,7 +969,9 @@ This entry was first committed in `04f0a15`, together with its results, after th
 
 ## 2026-12-04 · Results: the gate on 80 cases (Day 8, step 3, part 1b)
 
-On the direct path, the result repeated the last run. On the queue path, the cause was right in 35 of 40 (88%), but the checks narrowed nothing on 30 of 40 cases, and the full disk scored 0 of 5.
+**Question.** With the queue path's incidents in memory and 40 queue-path cases in the gate, how often are the model's cause and fix right on each path?
+
+**Answer.** On the direct path, the result repeated the last run, with the cause right in 38 of 40. On the queue path, the cause was right in 35 of 40 (88%), but the checks narrowed nothing on 30 of 40 cases, and the full disk scored 0 of 5.
 
 Evidence: `d8-gate-80-cases-commit` (report eval-20261204T212113Z). The gate refused the commit, as the protocol expected: the case set changed, so the baseline is not comparable, and the means were not compared. There were no run errors. The largest prompt was 2,218 tokens of the 4,096-token window, and every case's recall returned 3 incidents with the twin held out.
 
@@ -899,7 +989,11 @@ The commit's own gate run against that baseline (evidence `d8-queue-memory-commi
 
 ## 2026-12-05 · Protocol: weighing each signal instead of ruling causes out, offline (Day 8, step 3, part 4)
 
-**Question.** Across the queue, the locality check rules out the right cause on 30 of 40 gate cases, because it reads where a failure starts from request health alone. Does ranking the causes by every signal, each weighed by how far it moved, put the right cause near the top on both paths, with no model call and no rule written by hand? The answer decides whether Day 8, step 3, part 4 is built on weighing.
+**Question.** Does ranking the causes by every signal, each weighed by how far it moved, put the right cause near the top on both paths, with no model call and no rule written by hand?
+
+**Answer.** See "2026-12-05 · Results: weighing each signal, offline (Day 8, step 3, part 4)."
+
+Across the queue, the locality check rules out the right cause on 30 of 40 gate cases, because it reads where a failure starts from request health alone. The answer decides whether Day 8, step 3, part 4 is built on weighing.
 
 **Method.** It runs on the gate's 80 cases, each with its own storm held out on both paths.
 
@@ -919,7 +1013,9 @@ Script fingerprint 8ed0bbfada69 (sha-256, first 12), kept with the evidence.
 
 ## 2026-12-05 · Results: weighing each signal, offline (Day 8, step 3, part 4)
 
-The decision rule is missed by one case. The weighing put the right cause in its top 3 on all 80 cases, but first on 38 of 40 direct cases, against 39 for the nearest past incident.
+**Question.** Does ranking the causes by every signal, each weighed by how far it moved, put the right cause near the top on both paths, with no model call and no rule written by hand?
+
+**Answer.** The weighing put the right cause in its top 3 on all 80 cases, but first on 38 of 40 direct cases, against 39 for the nearest past incident, so the decision rule is missed by one case. A review after the run found two flaws in the method that qualify these counts.
 
 Evidence: `d8-weigh-signals-offline` (script and per-case rankings kept with it).
 
@@ -948,7 +1044,11 @@ A correction to the reading of the model's prompt: besides the three incidents n
 
 ## 2026-12-05 · Protocol: ranking causes with a trained classifier, offline (Day 8, step 3, part 4)
 
-**Question.** The improvised weighing above had two flaws and was compared on 80 cases without a test. Does an established method rank simprod's causes well enough to replace ruling out, including when no signal names why a payment failed? The answer decides whether Day 8, step 3, part 4 ranks causes with it.
+**Question.** Does an established method rank simprod's causes well enough to replace ruling out, including when no signal names why a payment failed?
+
+**Answer.** See "2026-12-05 · Results: ranking causes with a trained classifier, offline (Day 8, step 3, part 4)."
+
+The improvised weighing above had two flaws and was compared on 80 cases without a test. The answer decides whether Day 8, step 3, part 4 ranks causes with it.
 
 **Method.**
 
@@ -973,7 +1073,11 @@ Otherwise the result is reported and the design reconsidered before any code.
 
 ## 2026-12-05 · Results: ranking causes with a trained classifier, offline (Day 8, step 3, part 4)
 
-The decision rule is met. Reason-blind, the classifier put the right cause first on 217 of 217 incidents. On the 80 gate cases it was right on 80, against the model's 73.
+**Question.** Does an established method rank simprod's causes well enough to replace ruling out, including when no signal names why a payment failed?
+
+**Answer.** Yes, on the recorded kinds: the decision rule is met, and reason-blind, the classifier put the right cause first on 217 of 217 incidents.
+
+On the 80 gate cases it was right on 80, against the model's 73.
 
 Evidence: `d8-classify-causes-offline` (script, per-incident probabilities). Leave one storm out over 217 incidents, 117 folds.
 
@@ -999,7 +1103,11 @@ Evidence: `d8-classify-causes-offline` (script, per-incident probabilities). Lea
 
 ## 2026-12-05 · Protocol: does the classifier know a kind it never saw? Offline (Day 8, step 3, part 4)
 
-**Question.** The classifier names every recorded kind, so the model can only add something on a kind the classifier never saw. Does the classifier's own uncertainty mark such incidents? If it does, a design of "the classifier decides when it is sure, the model when it is not" hands the model the right incidents.
+**Question.** Does the classifier's own uncertainty mark incidents of a kind it never saw?
+
+**Answer.** See "2026-12-05 · Results: does the classifier know a kind it never saw? (Day 8, step 3, part 4)."
+
+The classifier names every recorded kind, so the model can only add something on a kind the classifier never saw. If its uncertainty does mark them, a design of "the classifier decides when it is sure, the model when it is not" hands the model the right incidents.
 
 **Method.**
 
@@ -1020,7 +1128,9 @@ Script fingerprint 35284f2dc802, kept with the evidence.
 
 ## 2026-12-05 · Results: does the classifier know a kind it never saw? (Day 8, step 3, part 4)
 
-The decision rule is not met on either score. The classifier cannot be trusted to say when it faces a new kind of failure: on one of the 8 kinds it was certain and wrong.
+**Question.** Does the classifier's own uncertainty mark incidents of a kind it never saw?
+
+**Answer.** Not well enough: the decision rule is not met on either score. The classifier cannot be trusted to say when it faces a new kind of failure: on one of the 8 kinds it was certain and wrong.
 
 Evidence: `d8-leave-kind-out-offline`. At the 5% false-alarm threshold:
 
