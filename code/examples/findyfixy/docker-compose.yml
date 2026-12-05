@@ -1,17 +1,18 @@
-# FindyFixy's services: Postgres with the pgvector extension, Adminer to look at it, and the model
-# gateway every model call goes through.
+# FindyFixy's services: Postgres with the pgvector extension, Adminer to look at it, the model
+# gateway every model call goes through, the writer of its provider keys, the actuator that
+# carries out each action, and the on-call agent's own container.
 #
 # Run from code/ with `make up` and `make down`, which pass -f with this file.
 # Stop, wipe data:  docker compose -f examples/findyfixy/docker-compose.yml down -v
 #                   (this deletes the pgdata volume)
 #
-# Supply chain. Both images are pinned by digest, not by tag. A tag can be moved
+# Supply chain. Every pulled image is pinned by digest, not by tag. A tag can be moved
 # to different bytes after we scanned it. A digest cannot. The digest below is the
 # multi-arch index, so the same line works on Apple silicon and on x86 CI.
-# Both were scanned with Grype v0.120.1 before first use. Results are in
+# Each was scanned with Grype v0.120.1 before first use. Results are in
 # CHANGELOG.md. To move a digest: pick a build older than 7 days, rescan, update.
 #
-# Network. Both ports bind to 127.0.0.1. Without that prefix Docker publishes on
+# Network. Every published port binds to 127.0.0.1. Without that prefix Docker publishes on
 # every interface, so anything on your Wi-Fi could reach a database with the
 # password "dev". Local-only keeps a dev password acceptable.
 

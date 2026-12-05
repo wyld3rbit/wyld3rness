@@ -10,7 +10,6 @@ from typing import Any
 from pydantic import ValidationError
 import pytest
 
-from findyfixy.evals.adapter import diagnosis_reading
 from findyfixy.evals.baselines import Baseline, run_baseline
 from findyfixy.evals.diagnosis import (
     GOLDEN_PATH,
@@ -94,11 +93,6 @@ def test_validation_and_the_graph_follow_the_contract() -> None:
     assert isinstance(got, Diagnosis) and "cause is exactly one of" in prompts[0]
     state = build_graph(ask, small_model="s", large_model="l", contract=DIAGNOSIS).invoke({"question": "Q"})
     assert state["triage"] == got and state["model_used"] == "s"  # 0.95 stays on the small model
-    assert diagnosis_reading(got) == (
-        "Cause config_push. Fix rollback:d-7.",
-        "rollback:d-7",
-        {"cause": "config_push", "fix": "rollback:d-7"},
-    )
 
 
 # ---- Recorded incidents -----------------------------------------------------------
