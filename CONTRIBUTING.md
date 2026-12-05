@@ -43,7 +43,7 @@ Four kinds of document have a fixed shape. A new document of these kinds takes i
 
 A code comment says why, not how, and changes with the code.
 
-**A README** answers whether this is for you and how to start. A new README takes this shape; the root README is moving to it.
+**A README** answers whether this is for you and how to start.
 1. One sentence on what it is.
 2. Who it is for, and who it is not for.
 3. Prerequisites and install.
