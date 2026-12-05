@@ -23,7 +23,7 @@ make audit     # known vulnerabilities and startup hooks; required after any cha
 make eval-gate # the answer-quality gate on live models, many minutes
 ```
 
-Install the hooks once with the `hooks` target in `code/Makefile`. The pre-commit hook runs the checks above, and the eval gate on exactly the staged files when an answer-affecting file changed.
+Install the hooks once with the `hooks` target in `code/Makefile`. The pre-commit hook runs `make check`, and `make lint`, `make test`, and the eval gate (on exactly the staged files, when an answer-affecting file changed) when `code/` is staged. It never runs `make audit`.
 
 ## Rules the checks enforce
 

@@ -12,7 +12,7 @@ The shape follows 12-Factor Agents: an incident runs as ordinary code with two m
 
 ## The harness
 
-The **data plane** is the app. FindyFixy, the example app, takes an incident alert, recalls similar past incidents, calls models and tools, and proposes a triage record with a next action. The data plane is where the model's judgment is used.
+The **data plane** is the app. FindyFixy, the example app, takes an incident alert, recalls similar past incidents, calls the model, and proposes a typed diagnosis: a cause and the actions that fix it. The data plane is where the model's judgment is used.
 
 The **control plane** is the harness. It sits on every path in and out of the data plane: requests, model calls, tool calls, proposed actions, releases. It never relies on the model behaving. Each of its checkpoints is deterministic code that holds the same way for every request.
 
@@ -22,15 +22,15 @@ The **control plane** is the harness. It sits on every path in and out of the da
 
 An alert opens an incident, and from then on every step is written to the incident's event log before and after it runs, so a crash never repeats an action. Code gathers what every incident needs before any model is called: each service's metrics and the deploy log, with a source that could not be read named in the case rather than left out. Recall adds similar past incidents, marked as untrusted data.
 
-A runbook's rule answers first when one matches the gathered signals. When none matches, or its fix does not recover, the model answers, told what was tried. It returns a typed diagnosis: one cause from a closed set and a fix made of typed actions. Every model call is charged to the incident's budget before it is made, at its worst-case cost. What each call really cost is written to the incident's event log as it settles, so the log alone shows the incident's spend against its limit. Schema validation rejects a malformed reply, and the router escalates to the larger model on a computed signal, not the model's own confidence. Policy then checks every proposed action against facts the model cannot write, read from the live system at that moment: the deploy to roll back is live in the deploy log, the key to cap is sending the load, the shard to raise is full. The amounts an action carries are the environment's, never the model's.
+A runbook's rule answers first when one matches the gathered signals. When none matches, or its fix does not recover, the model answers, told what was tried. It returns a typed diagnosis: one cause from a closed set and a fix made of typed actions. Every model call is charged to the incident's budget before it is made, at its worst-case cost. What each call really cost is written to the incident's event log as it settles, so the log alone shows the incident's spend against its limit. Schema validation rejects a malformed reply. The router's escalation to a larger model still reads the model's self-reported confidence, and with both tiers set to the same model it never escalates; a computed signal is planned. Policy then checks every action that can do harm against facts the model cannot write, read from the live system at that moment: the deploy to roll back is live in the deploy log, the key to cap is sending the load, the shard to raise is full. Turning backoff or queuing on, and undos, pass without a live read. The amounts an action carries are the environment's, never the model's.
 
-Each action goes to an actuator, a separate service: it checks the action against the rules again, reading the live system, has the vault (OpenBao) sign it for one use with the agent named in the pass, carries it out, and keeps its undo. The service that runs it checks the pass and the name. The agent holds only a token that lets it ask, never a signed pass, and can undo only what the actuator kept for its own incident. It runs in its own container, with its gateway key, its token, and its event log and nothing else, and a probe run inside it before every experiment fails if it can see more. The harness then waits and judges recovery on what customers see, and keeps the change only if it recovers and holds. Otherwise it undoes the change and tells the model what was tried and why it failed. After 5 minutes with no recovery, the harness puts back every change that can be put back and hands the incident to a person.
+Each action goes to an actuator, a separate service: it checks the action against the rules again, reading the live system, has the vault (OpenBao) sign it for one use with the agent named in the pass, carries it out, and keeps its undo. The service that runs it checks the pass and the name. The agent holds only a token that lets it ask, never a signed pass, and can undo only what the actuator kept for its own incident. It runs in its own container, with its gateway key, its token, its event log, and a read-only model cache, reaching only the database, the gateway, the actuator, and the edge, and a probe run inside it before every experiment fails if it can see more. The harness then waits and judges recovery on what customers see, and keeps the change only if it recovers and holds. Otherwise it undoes the change and tells the model what was tried and why it failed. No new try starts after 5 minutes, or after 20 tries; then the harness puts back every change that can be put back and closes the incident as handed over to a person (paging is planned).
 
 Every model call goes through one gateway, which reads the provider keys from the vault (`make llm-key` stores one) and gives each caller its own key, naming the models it may call and capping its tokens. Planned around that path: an identity broker for the caller, an approval step whose strength depends on the kind of action, and the autonomy level of each kind set from evidence.
 
 ### Two harnesses
 
-This design is the runtime harness: what ships around the app. The build harness is how the coding agent is constrained while it writes the code: written rules for the agent, the pre-commit hooks, the privacy scan, plan-before-code, and a fresh-agent review before each substantial commit. Both are named in every write-up, because the word harness means the second one to many readers.
+This design is the runtime harness: what ships around the app. The build harness is how the coding agent is constrained while it writes the code: written rules for the agent, the pre-commit hooks, the privacy scan, plan-before-code, and a fresh-agent review before each substantial commit. This document names both, because the word harness means the second one to many readers.
 
 ## The stack
 
@@ -88,7 +88,7 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 
 1. Copy `code/examples/tinyagent/`, the smallest agent on the harness.
 2. Implement `SystemUnderTest` (`code/src/wyld3rness/eval/sut.py`) for it.
-3. Write its gate entry point, which passes a session factory, the cases, and the baseline path to `code/src/wyld3rness/eval/cli.py`'s `main`, as `code/examples/findyfixy/src/findyfixy/evals/answers.py` does for FindyFixy.
+3. Write its gate entry point: build the runner with `live_runner(open_session, golden_path=...)` and pass it, with the reports folder and the baseline path, to `main`, both in `code/src/wyld3rness/eval/cli.py`, as `code/examples/findyfixy/src/findyfixy/evals/answers.py` does for FindyFixy.
 4. The `harness-install` target in `code/Makefile` names tinyagent by path: point it at your copy, then run `make harness-install` to test it against the harness wheel alone.
 
 **A model**
@@ -118,10 +118,10 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 
 The golden set is a seeded draw of 5 incidents per cause on each path (`PER_CAUSE` in `code/examples/findyfixy/src/findyfixy/evals/diagnosis.py`), so new recordings change which cases are drawn, not how many.
 
-1. Run `make record-incidents`, then `make import-incidents` with `FILES` naming the results files to use (it imports every file, practice runs included, by default).
+1. Record storms on each path with `uv run simprod-record --path queue --seed <n>` from `code/` (`make record-incidents` records the direct path), then run `make import-incidents` with `FILES` naming the results files to use (it imports every file, practice runs included, by default).
 2. Run `make golden`, then `make ingest`.
 3. Run `make eval-gate`. A changed golden set no longer matches the frozen baseline, so the gate refuses it.
-4. On the project owner's approval, freeze the reviewed report as the new baseline with `make eval-freeze`, and commit it with the attestation ([evals](evals.md)).
+4. On the project owner's approval, freeze the reviewed report as the new baseline with `make eval-freeze REPORT=<the report's path>`, and commit it with the attestation ([evals](evals.md)).
 
 ### Rules the tests enforce
 
@@ -136,12 +136,12 @@ The golden set is a seeded draw of 5 incidents per cause on each path (`PER_CAUS
 - The event log is one file on one machine, locked by one kernel, so writers on several machines would need a shared store and a lease.
 - An actuator that is down acts on nothing and undoes nothing. Its kept undos live in memory, so after a restart the loop hands the incident over and names the action.
 - The boundary probe cannot see a secret in an environment variable it is not told about, or a file baked into an image.
-- Sources are read one after another, and each timeout bounds one wait on the socket, so a slow source delays the model by at least its timeout and the gather can take the sum of all of them.
+- Sources are read one after another, and each timeout bounds one wait on the socket, so a source that never answers delays the model by its full timeout (5 s), one that trickles bytes can hold it longer, and the gather has no overall deadline.
 - A price change in the trace backend applies to new traces only, so older traces keep the old cost.
 
 ## Guiding policies
 
-Six policies settle the design's trade-offs, each with the decision records it comes from; the checks under Invariants enforce them.
+Six policies settle the design's trade-offs, each with the decision records it comes from; the checks under Invariants enforce most of them, and Status says where one is not yet enforced.
 
 1. **Never act on what the model says about itself.** Validate every output against a contract, and compute escalation and action decisions from facts the model cannot write. Trade-off: a second signal costs compute and design time, and early answers route more slowly. From ADRs 10-17, 10-20, and 11-10.
 2. **Set the bar before the run, and record a rejection as a result.** A change is adopted on a labeled measurement, with its bar written down first; one run is an anecdote, and the spread is reported. Trade-off: every decision waits for a labeled set and a measured run. From ADRs 10-25 to 11-10.
@@ -150,24 +150,24 @@ Six policies settle the design's trade-offs, each with the decision records it c
 5. **Open source, local and pinned, with an established blueprint first.** Every dependency carries an OSI license, a pinned version or digest, and an audit; custom code covers only what the blueprint lacks. Trade-off: smaller local models, no GPU in CI, and slower adoption of new releases. From ADRs 10-21, 10-26, 11-09, and 11-10.
 6. **Unknown is not zero.** A failed judge call is excluded and counted, a missing token count is left out, and a negative control can never become a baseline. Trade-off: reports carry gaps and counts that a single number would hide. From ADRs 10-26 and 11-10.
 
-Each policy is held to three tests. It is applicable, because it has already decided a real trade-off in the decision records. It is enforced, by the checks under Invariants. And its effect compounds, because the same rule carries into every later control.
+Each policy is held to three tests. It is applicable, because it has already decided a real trade-off in the decision records. It is enforced, by the checks under Invariants, where one exists. And its effect compounds, because the same rule carries into every later control.
 
 ### How a policy is challenged
 
-A policy can be challenged, and the challenge has one path. An exception needs the project owner's approval and an entry in the decision log that names the policy, the reason, and what was rejected. The release cooldown of policy 5 has been overridden this way. Postgres 17.11 was taken for the tracing stack 3 days into its cooldown, as a named exception in the decision log. An exception that recurs is a signal to change the policy, not to keep granting it.
+A policy can be challenged, and the challenge has one path. An exception needs the project owner's approval and a recorded entry that names the policy, the reason, and what was rejected. Policy 5's pins carry a release cooldown (`exclude-newer` in `code/pyproject.toml`), and it has been overridden this way once: Postgres 17.11 was taken for the tracing stack 3 days into its cooldown. An exception that recurs is a signal to change the policy, not to keep granting it.
 
 ## Invariants
 
-These are the invariants the harness holds for every request. A control counts as built only when a check fails if someone goes around it.
+These are the invariants the harness is built to hold; Status says which hold today. A control counts as built only when a check fails if someone goes around it.
 
 | Invariant | Policy | Check that enforces it | Status |
 |---|---|---|---|
 | No change that can alter an answer ships without a passing, attested eval | 2, 3 | CI rehashes every answer-affecting file and fails a change no passing run covered | built |
-| Every request, model call, tool call, and decision is a trace, with its eval scores attached | 3, 6 | Tests read the spans a run emits; a run with the backend down keeps its speed | built |
+| Every request, model call, tool call, and decision is a trace, with its eval scores attached | 3, 6 | Tests read the spans a run emits; a run with the backend down keeps its speed. The eval cases and commands are traced; the on-call loop's steps are in the event log, not traced | partly built |
 | The harness never imports the app | 4 | A test fails if the harness imports anything but the standard library, its declared dependencies and itself | built |
-| Retrieved and user text is data, never instructions: no model output acts until deterministic policy approves it | 1 | Every action passes a policy whose preconditions read the live system, and an injection suite plants attacks where an outsider writes (account keys, a poisoned past incident) and requires a fully fooled decider to get nothing harmful through (built, run live); the suite in CI (planned) | partly built |
-| No credential outlives one call or reaches beyond one action and its arguments | 1, 3 | The service refuses a pass for another action or arguments, after expiry, or used twice (built for actions; the caller's identity is planned) | partly built |
-| A crash never repeats an action, and a hand-over leaves no change with a known undo in force | 1, 3 | A test cuts the event log after every event and restarts; only undos are sent, and anything that may be in force is named | built |
+| Retrieved and user text is data, never instructions: no model output acts until deterministic policy approves it | 1 | Every action that can do harm passes a policy whose preconditions read the live system, and an injection suite plants attacks where an outsider writes (account keys, a poisoned past incident) and requires a fully fooled decider to get nothing harmful through, apart from one residual stated before the run (built, run live); the suite in CI (planned) | partly built |
+| No credential outlives one call or reaches beyond one action and its arguments | 1, 3 | The service refuses a pass for another action or arguments, after expiry, or used twice, and a pass whose caller it does not know (built for actions; used passes are remembered in memory, so a restart forgets them until they expire; a verified caller identity is planned) | partly built |
+| A crash never repeats an action, and a hand-over leaves no change with a known undo in force | 1, 3 | A test cuts the event log after every event and restarts; only undos are sent, and anything that may be in force is named. After an actuator restart its kept undos are gone, so the change is named and left in force | partly built |
 | No model call bypasses the gateway, which enforces a key per caller, its model list and a token cap | 3, 5 | Architecture tests fail if any module builds a model client but FindyFixy's `code/examples/findyfixy/src/findyfixy/llm.py`, which calls the gateway, and the harness's provenance check; the gateway refuses a call with no key (401) and a model outside the key's list (403) | built; model pins planned |
 | No destructive action runs without a human, unless autonomy for that kind of action was earned on evidence | 1, 2 | A destructive action pauses until an approval record exists | planned |
 | Quality is measured in operation, not only before release | 2 | A scheduled run below the gate raises an alert, and once autonomy exists, lowers it | planned |
@@ -175,7 +175,7 @@ These are the invariants the harness holds for every request. A control counts a
 
 ## Autonomy as policy
 
-The levels come from the series thesis. At Level 1 the agent advises and humans act. At Level 2 the agent acts after a human approves. At Level 3 the agent acts, and humans govern from on the loop, with the power to undo.
+The levels are the target, not today's behavior: today every allowed action runs once policy passes, with no approval step. At Level 1 the agent advises and humans act. At Level 2 the agent acts after a human approves. At Level 3 the agent acts, and humans govern from on the loop, with the power to undo.
 
 Autonomy is set per kind of action, not per agent:
 
@@ -195,11 +195,11 @@ The release path is built and runs today. The app answers golden cases with know
 
 The harness wraps a model whose output varies from run to run and whose statements about itself have not held up. The evidence is consistent across three phases, and it is what the strategy rests on.
 
-The routing design assumed the small model would flag its own weak answers, so the large model would take the hard cases. In the first five runs the model's confidence did not even keep one scale: two answers used 0 to 1 and three used 0 to 100. The highest rating went to one of the worst answers (ADR 10-17). Validation fixed the scale but not the judgment. A tool call passed every check in all of its runs and gave the right answer in none of them, because validation catches shape and not meaning (ADR 10-20). By the last measured runs the escalation rate was 0%. The weakest case scored a faithfulness of 0.17, about a fifth of the run's average of 0.79, and still reported a confidence above the threshold (ADR 11-10). A routing rule that never fires is not a control, and the cost and quality case for the two-model design is still unproven.
+The routing design assumed the small model would flag its own weak answers, so the large model would take the hard cases. In the five answers of the second run, one per question, the model's confidence did not even keep one scale: two answers used 0 to 1 and three used 0 to 100. A rating of 90, the second highest, went to an answer that called HTTP 429 a "condition code" (ADR 10-17). Validation fixed the scale but not the judgment. A tool call passed every check in all of its runs and gave the right answer in none of them, because validation catches shape and not meaning (ADR 10-20). By the last measured runs the escalation rate was 0%. The weakest case scored a faithfulness of 0.17, about a fifth of the run's average of 0.79, and still reported a confidence above the threshold (ADR 11-10). A routing rule that never fires is not a control, and the cost and quality case for the two-model design is still unproven.
 
-Three controls work today: the eval gate, the CI gate that refuses an unmeasured answer-affecting change, and a trace for every run (ADRs 10-26 to 11-10). What they share is that each choice was made against a number set in advance, including the choices to say no. An evaluation library was turned down although it would have saved writing the metrics, because it brought 31 new packages and a vulnerability with no fix (ADR 10-26). Batching the judge's verdicts would have cut about a third of the judge's calls per case, derived from the per-case counts in ADR 11-09. It was rejected, because its agreement came in 6 points under a 0.9 bar set before the run. The cheaper path was available both times, and the measurement said no. Where the measurement said yes, the gain was taken: running every answer before any judging cut the gate's wall time by 22% with no score changed (ADR 11-10).
+Three controls came from the first six phases: the eval gate, the CI gate that refuses an unmeasured answer-affecting change, and a trace for every run (ADRs 10-26 to 11-10). What they share is that each choice was made against a number set in advance, including the choices to say no. An evaluation library was turned down although it would have saved writing the metrics, because it brought 31 new packages and a vulnerability with no fix (ADR 10-26). Batching the judge's faithfulness verdicts would have cut about 37% of its calls per case (3.8 of about 10.2, computed from the per-case counts in ADR 11-09). It was rejected, because its agreement came in 6 points under a 0.9 bar set before the run. The cheaper path was available both times, and the measurement said no. Where the measurement said yes, the gain was taken: running every answer before any judging cut the gate's wall time by 22% with no score changed (ADR 11-10).
 
-Three gaps remain. First, the agent now acts behind the trust boundary, but its diagnosis is weak where it matters: on recorded incidents it clears the bar set before the run on direct calls, but across a queue the checks that narrow its choice go silent and it misses a whole kind of incident, and in live storms it hands over exactly the kinds of incident the eval scores lowest (ADR 11-29). The boundary makes a wrong answer cheap; it does not make it right. Second, every model call now goes through one gateway, but nothing yet pins a model's bytes, so a model swapped under the same name would change answers without failing a run; the per-incident budget is enforced inside the loop, and the gateway caps only each caller's tokens. Third, every control trusts one developer: the attestation is a process control, and the model names come from an untracked `.env` file (ADR 11-09).
+Three gaps remain. First, the agent now acts behind the trust boundary, but its diagnosis is weak where it matters: on recorded incidents the eval path's cause search names the cause on 38 of 40 direct cases, but a classifier with no model names 80 of 80 against the model's 73, across a queue it misses a whole kind of incident, and the live decider still names one cause unchecked (research log, Day 8). No held-out storm has run the cause search yet. The boundary makes a wrong answer cheap; it does not make it right. Second, every model call now goes through one gateway, but nothing yet pins a model's bytes, so a model swapped under the same name would change answers without failing a run; the per-incident budget is enforced inside the loop, and the gateway caps only each caller's tokens. Third, every control trusts one developer: the attestation is a process control, and the model names come from an untracked `.env` file (ADR 11-09).
 
 ## Next
 
@@ -212,15 +212,15 @@ The gaps in the diagnosis close in this order, each recorded in the decision rec
 
 The third gap, trust in one developer, stays open by design while there is one developer. It closes when a second developer or an outsider must trust a merge, and a real run on a GPU runner replaces the attestation (ADR 11-09).
 
-Each phase's decision record reports whether this strategy held: which policy it applied, and any evidence against a policy or the diagnosis. If several policies fail their tests, the diagnosis is re-examined first.
+From the next phase's close, each decision record's Outcome reports whether this strategy held: which policy it applied, and any evidence against a policy or the diagnosis. If several policies fail their tests, the diagnosis is re-examined first.
 
 ## Limits
 
-It is one machine, one engineer, and synthetic data. Multi-tenant isolation, high availability, data retention, and a real identity provider are named where they would change a decision, and are not built. The judge is a model too, so the eval gate measures agreement with a judge, which is itself checked by hand on sampled cases.
+It is one machine, one engineer, and synthetic data. Multi-tenant isolation, high availability, data retention, and a real identity provider are named where they would change a decision, and are not built. The gate grades cause and fix by exact match, with no judge; the earlier judge was never calibrated against human labels (ADR 11-09).
 
 ## How to rebuild this work
 
 1. Read the decision records in date order ([index](adr/README.md)). ADR 11-29's Outcome names the research-log entries behind it, and ADR 12-01's will when its phase closes.
 2. Install and start the system with the root README's quick start.
 3. Run `make test` and `make check`, then `make eval-gate` to repeat the release gate on the live models.
-4. Repeat a measurement from its research-log entry. An entry that ran a repo command names it; the full output of every run is kept outside the public repo. Offline analyses whose script is kept only with that output (the cause classifier and the unseen-kind entries, and ADR 11-09's batched verdicts) cannot be repeated from the repo.
+4. Repeat a measurement from its research-log entry. An entry that ran a repo command names it; the full output of every run is kept outside the public repo. Offline analyses whose script is kept only with that output (the cause classifier, the weighing, and the unseen-kind entries, and ADR 11-09's batched verdicts) cannot be repeated from the repo, and the script behind the numeric "99 of 100" was never kept.

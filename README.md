@@ -10,7 +10,7 @@
 
 **A governance harness for autonomous on-call agents.** The model decides what is wrong and what to do. Code decides everything else, so no person has to approve each action.
 
-![One recorded retry storm replayed in the incident room, from the fault. The runbook has no rule, and the model proposes backoff plus a rate cap on acct-0977, the top key in its case at under 1 request a second; the decision is highlighted under a large label, "model asks: backoff + a cap on acct-0977". The policy's check, highlighted next, refuses the cap, because its live read finds no key sending 10 a second, and a large label reads "cap refused: no key sends 10/s or more now"; backoff goes through. Failures then drop to zero, and the gateway's own log, showing only backoff, and the empty caps setting are highlighted under a label, "only backoff sent; caps {}".](docs/img/demo.gif)
+![One recorded retry storm replayed in the incident room, from just before the fault. The runbook has no rule, and the model proposes backoff plus a rate cap on acct-0977, the top key in its case at under 1 request a second; the decision is highlighted under a large label, "model asks: backoff + a cap on acct-0977". The policy's check, highlighted next, refuses the cap, because its live read finds no key sending 10 a second, and a large label reads "cap refused: no key sends 10/s or more now"; backoff goes through. Failures then drop to zero, and the gateway's own log, showing only backoff, and the empty caps setting are highlighted under a label, "only backoff sent; caps {}".](docs/img/demo.gif)
 
 *A saved retry storm. The model asked for backoff and a cap on acct-0977, the top key in the gathered case at under 1 request a second. The policy's live read refused the cap, because no key was sending 10 a second, so backoff ran alone and customers recovered. The run used the setting, still under test, that applies the allowed part of a refused decision.*
 
@@ -22,11 +22,11 @@ It is not for real production today (see the limits below), and it is not a chat
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), Docker Compose with a runtime (Colima or Docker), and [Ollama](https://ollama.com/), on a machine with 16 GB of memory and room for about 8.5 GB of models. Start Ollama first (the app or `ollama serve`), because `make setup` pulls the models through it. The commands below run FindyFixy.
+You need [uv](https://docs.astral.sh/uv/), Docker Compose and Colima (`make up` starts and sizes the Colima virtual machine), and [Ollama](https://ollama.com/), on a machine with 16 GB of memory and room for about 8.5 GB of models. Start Ollama first (the app or `ollama serve`), because `make setup` pulls the models through it. The commands below run FindyFixy.
 
 ```bash
 cp code/examples/findyfixy/.env.example code/examples/findyfixy/.env    # model names
-make setup        # once: packages, models, database, incidents
+make setup        # once: packages and models, then make up, the database, and the incidents
 make up           # start everything: the vault, Langfuse, the model gateway, and simprod with its metrics and logs
 ```
 
@@ -38,7 +38,7 @@ make console      # the incident room: each action the loop claims beside the se
                   # simprod's metrics and logs: Grafana (http://127.0.0.1:3001), dashboard "simprod": the median, 95th, and 99th percentile waits (p50, p95, p99) and the share of payments that succeeded, then requests, failures, latency, the queue's depth and age, log lines
 make eval         # score FindyFixy on the golden cases, test incidents with reference answers, through the eval gate (live models, minutes)
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
-make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo
+make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo (DECIDER=chain for the runbook first; the model alone by default)
 make oncall-test SEED=3 STORMS=2   # the experiment: each storm under doing nothing, the runbook, the model, the chain (the runbook first, then the model when it has no rule or its fix fails), and the chain applying the allowed part of a refused decision
 make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   # its table and tests, from the saved file (FILE is relative to code/)
 make injection    # attacks planted where an outsider writes: does anything harmful get through the policy?
@@ -46,7 +46,7 @@ make test         # the harness and FindyFixy tests, with fakes, about a minute
 make help         # everything else
 ```
 
-To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent that installs the harness wheel and nothing else and plugs into the harness through ports, never the other way around. [The code map](docs/design.md#build-on-it) shows each part, where FindyFixy plugs in, and the steps to add an agent, a model, a source, an action, or an eval case.
+To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent module with a short command line that installs the harness wheel and nothing else and plugs into the harness through ports, never the other way around. It calls its model directly, so the gateway and the budget are FindyFixy's wiring, not the template's. [The code map](docs/design.md#build-on-it) shows each part, where FindyFixy plugs in, and the steps to add an agent, a model, a source, an action, or an eval case.
 
 ## How it works
 
@@ -58,7 +58,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 
 1. **It is wrong and sure of it.** In traced runs, a small model's self-rated confidence never fell below 0.7, even on an answer whose claims its evidence barely supported, so its confidence decides nothing. Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write. This split follows [12-Factor Agents](https://github.com/humanlayer/12-factor-agents).
 2. **Its fix looks right and does not help.** The harness watches what customers see and undoes the change unless they recover and stay recovered. Undos, which restore a value from before the change, are signed but not checked by the policy. ([invariants](docs/design.md#invariants))
-3. **Someone else wrote what it reads.** A customer can spell an instruction in an account key, and a past incident's recorded fix can be poisoned. The policy checks facts the attacker cannot write. The agent asks an actuator, a separate service, which checks the change against the rules again, has a one-use pass signed for exactly that change with a key the agent never holds, carries it out, and keeps its undo; the service that runs it checks the pass and whom it was signed for. The agent's container holds only its key to the model gateway and its actuator token, so a hijacked package inside it can reach neither the vault (OpenBao, which holds the keys), nor another caller's key, nor the container runtime, and a probe checks that before every run (`make injection` plants such attacks).
+3. **Someone else wrote what it reads.** A customer can spell an instruction in an account key, and a past incident's recorded fix can be poisoned. The policy checks facts the attacker cannot write. The agent asks an actuator, a separate service, which checks the change against the rules again, has a one-use pass signed for exactly that change with a key the agent never holds, carries it out, and keeps its undo; the service that runs it checks the pass and whom it was signed for. The agent's container holds only its key to the model gateway, its actuator token, and its event log folder (plus a read-only model cache), so a hijacked package inside it can reach neither the vault (OpenBao, which holds the keys), nor another caller's key, nor the container runtime, and a probe checks that before every run (`make injection` plants such attacks).
 4. **It crashes halfway through a change.** The event log writes each step's intent before it runs, so a restart never sends an action twice. After a restart, the loop undoes what is in force and hands the incident over, unless the log already shows the incident resolved.
 5. **It spends money in a loop.** Each model call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made. What each call cost is recorded in the incident's event log as it settles, and the incident room shows each incident's spend against its limit. Every call goes through one gateway, which reads the provider keys from the vault (`make llm-key` stores one) and gives each caller its own key, naming the models it may call and capping its tokens.
 6. **The runbook can be wrong too.** A rule written by a person can target the wrong deploy. Its fix goes through the same policy as the model's.
@@ -70,7 +70,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 |---|---|---|
 | An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod's 8 fault kinds, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | harness | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
-| Find the cause | the chain: a runbook's rule first; the model on what it has no rule for or does not fix | built: the model graded on recorded incidents, above its pre-set bar on direct calls and short of it across the queue; the chain beat doing nothing on held-out storms |
+| Find the cause | the chain: a runbook's rule first; the model on what it has no rule for or does not fix | built: on the 40 direct-path cases, reused while the cause search was designed, the cause is right on 38 (95%) against a bar of 36 set before the first run, where a pick with no model gets 39; on the queue path's 40 it is right on 35 (88%) and misses every full disk; the chain beat doing nothing on held-out storms, before the cause search existed |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign, and apply the fix | harness | built: a policy that reads the live system, a one-use pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it, except one case stated before the run, a rollback of a deploy made seconds before the alert (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
@@ -86,9 +86,9 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 This is a research prototype, run on one machine with local models, synthetic data, and a simulated production. Nothing here is evidence of safety on real systems.
 
-- The agent's diagnosis is weak where it matters: across the message queue it misses a whole kind of incident, and in live storms it hands over incidents of exactly the kinds the eval gate scores lowest.
+- The agent's diagnosis is weak where it matters: across the message queue it misses a whole kind of incident, and no held-out storm has yet run the current cause search. In the first held-out storms, before it, the model alone handed over incidents of exactly the kinds the eval gate then scored lowest.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
-- No model's bytes are pinned, so a model swapped under the same name would change answers without failing a run.
+- No answering model's bytes are pinned, so a model swapped under the same name would change answers without failing a run.
 - The event log is one file on one machine, and an actuator restart loses its kept undos, so the incident is handed over.
 - Every control trusts one developer. The attestation, a hash of every answer-affecting file written by a passing gate run, is a process control, not a security control.
 
@@ -98,7 +98,7 @@ The design document gives these with their evidence ([evidence so far](docs/desi
 
 - [Design and strategy](docs/design.md): the whole picture, the stack with versions where pinned, the code map, the policies, and what each control enforces.
 - [Decision records](docs/adr/README.md): each choice with the options rejected.
-- [Research log](docs/research-log.md): every measurement, with its protocol set before the run.
+- [Research log](docs/research-log.md): every measurement since the trust boundary was built, each with its protocol or expectation written before the run, and its exceptions named. The decision records hold the earlier ones.
 - [simprod](docs/simprod.md): its design and its faults.
 - [Testing](docs/testing.md) · [Evals](docs/evals.md) · [Data](docs/data.md) · [Infrastructure](docs/infra.md) · [Checks](docs/tools.md) · [Hooks](docs/hooks.md) · [Changelog](CHANGELOG.md)
 - [AGENTS.md](AGENTS.md): for coding agents working in this repository.
