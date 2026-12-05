@@ -130,6 +130,7 @@ def pinned(pin: str) -> str:
     attested:<key>       the setting the attested gate run recorded (FindyFixy's evals/attestation.json)
     const:<file>:<NAME>  a string constant in a source file: a model name (after its last `/`) or a 40-character
                          revision, shown by its first 7 characters as git shows a commit
+    ci:<tool>            the version the CI workflow installs (`pip install <tool>==<version>`)
     base:<Dockerfile>    an image pinned only by digest: the version its `# Base: <name> <version>` line records
     """
     kind, _, name = pin.partition(":")
@@ -154,6 +155,9 @@ def pinned(pin: str) -> str:
         path, _, const = name.rpartition(":")
         value = re.search(rf'^{re.escape(const)} = "([^"]+)"', (root / path).read_text(), re.M).group(1)
         return value[:7] if HASH.fullmatch(value) else value.rsplit("/", 1)[-1]
+    if kind == "ci":
+        workflow = (root / ".github" / "workflows" / "check.yml").read_text()
+        return re.search(rf"pip install {re.escape(name)}==(\S+)", workflow).group(1)
     if kind == "base":
         return re.search(r"^# Base: \S+ (\S+)", (root / name).read_text(), re.M).group(1)
     raise AssertionError(f"unknown pin kind in {pin!r}")
@@ -167,9 +171,13 @@ def test_there_are_stack_pictures_to_check() -> None:
 def test_every_version_in_the_stack_picture_matches_its_pin(stack: Path) -> None:
     for box in tomllib.loads(stack.read_text())["box"]:
         words = f"{box['name']} {box.get('sub', '')}"
+        # A long model name may be split across the two lines ("bge-small" over "en-v1.5 · ..."), so it is also
+        # matched with the lines joined by its hyphen.
+        joined = f"{box['name']}-{box.get('sub', '')}"
         for pin in box.get("pin", []):
             value = pinned(pin)
-            assert re.search(rf"(?<![\w.]){re.escape(value)}(?![\w.])", words), f"{box['id']}: {pin} is {value}, the picture says {words!r}"
+            exact = rf"(?<![\w.]){re.escape(value)}(?![\w.])"
+            assert re.search(exact, words) or re.search(exact, joined), f"{box['id']}: {pin} is {value}, the picture says {words!r}"
         if VERSION.search(words):
             assert box.get("pin"), f"{box['id']}: names a version but no pin to check it against"
 

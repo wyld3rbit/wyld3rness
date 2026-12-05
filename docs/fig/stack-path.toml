@@ -15,7 +15,7 @@ w = 700
 h = 112
 
 [[zone]]
-label = "2 · metrics and logs: the agent reads the metrics, and log lines only as counts (ADR 12-01)"
+label = "2 · metrics and logs: what people watch; the agent reads simprod directly for now (ADR 12-01)"
 x = 20
 y = 140
 w = 700
@@ -36,7 +36,7 @@ w = 700
 h = 112
 
 [[zone]]
-label = "5 · gateway and models: one door, a key per caller, local open weights (ADR 10-17, 10-26, 12-01)"
+label = "5 · gateway and models: one door, a key per caller, local open weights (ADR 10-26, 12-01)"
 x = 20
 y = 576
 w = 700
@@ -125,7 +125,7 @@ icon = "Route"
 x = 378
 y = 294
 pin = ["uv:langchain-core"]
-adr = ["10-17", "10-20"]
+adr = []
 
 [[box]]
 id = "pydantic"
@@ -140,7 +140,7 @@ adr = ["10-20"]
 [[box]]
 id = "mcp"
 name = "MCP"
-sub = "1.30.0 · tool servers"
+sub = "1.30.0 · Day 2 tools"
 icon = "Investigate"
 x = 46
 y = 370
@@ -174,7 +174,7 @@ sub = "en-v1.5 · 5c38ec7"
 icon = "Recall"
 x = 378
 y = 490
-pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_REVISION"]
+pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_NAME", "const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_REVISION"]
 adr = ["10-21"]
 
 [[box]]
@@ -184,7 +184,7 @@ sub = "base · 2cfc18c"
 icon = "Recall"
 x = 544
 y = 490
-pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_REVISION"]
+pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_NAME", "const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_REVISION"]
 adr = ["10-25"]
 
 [[box]]
@@ -204,7 +204,7 @@ sub = "host install · runtime"
 icon = "Small model"
 x = 212
 y = 610
-adr = ["10-17"]
+adr = []
 
 [[box]]
 id = "decider"
@@ -242,7 +242,7 @@ icon = "Policy"
 x = 378
 y = 730
 pin = ["base:code/infra/openbao/Dockerfile"]
-adr = ["11-29", "12-01"]
+adr = ["12-01"]
 
 [[box]]
 id = "actuator"

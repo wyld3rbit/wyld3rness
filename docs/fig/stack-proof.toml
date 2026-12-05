@@ -119,10 +119,11 @@ adr = []
 [[box]]
 id = "uv"
 name = "uv"
-sub = "unpinned · lockfile"
+sub = "CI 0.13.1 · lockfile"
 icon = "Deploy tool"
 x = 212
 y = 370
+pin = ["ci:uv"]
 adr = []
 
 [[box]]
@@ -138,7 +139,7 @@ adr = []
 [[box]]
 id = "pipaudit"
 name = "pip-audit"
-sub = "unpinned · CVEs"
+sub = "unpinned · advisories"
 icon = "CI gate"
 x = 544
 y = 370

@@ -25,13 +25,13 @@
 <rect class="dg-zone" x="20" y="20" width="700" height="112" rx="10"/>
 <text class="dg-zone-label" x="32" y="38">1 · test system: simulated payments with injected faults (ADR 11-29, 12-01)</text>
 <rect class="dg-zone" x="20" y="140" width="700" height="112" rx="10"/>
-<text class="dg-zone-label" x="32" y="158">2 · metrics and logs: the agent reads the metrics, and log lines only as counts (ADR 12-01)</text>
+<text class="dg-zone-label" x="32" y="158">2 · metrics and logs: what people watch; the agent reads simprod directly for now (ADR 12-01)</text>
 <rect class="dg-zone" x="20" y="260" width="700" height="188" rx="10"/>
 <text class="dg-zone-label" x="32" y="278">3 · agent: code owns the flow, the model makes two choices (ADR 10-17, 10-20, 11-29)</text>
 <rect class="dg-zone" x="20" y="456" width="700" height="112" rx="10"/>
 <text class="dg-zone-label" x="32" y="474">4 · memory: hybrid recall, keywords and vectors, then a reranker (ADR 10-21, 10-25)</text>
 <rect class="dg-zone" x="20" y="576" width="700" height="112" rx="10"/>
-<text class="dg-zone-label" x="32" y="594">5 · gateway and models: one door, a key per caller, local open weights (ADR 10-17, 10-26, 12-01)</text>
+<text class="dg-zone-label" x="32" y="594">5 · gateway and models: one door, a key per caller, local open weights (ADR 10-26, 12-01)</text>
 <rect class="dg-zone" x="20" y="696" width="700" height="112" rx="10"/>
 <text class="dg-zone-label" x="32" y="714">6 · trust boundary: one-use passes, rules in code, a separate actuator (ADR 11-29, 12-01)</text>
 <g class="dg-box"><rect x="46" y="54" width="150" height="64" rx="8"/><g transform="translate(51 58) scale(.56)"><path class="i" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path class="i" d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g><text class="dg-t" x="131" y="80">simprod</text><text class="dg-s" x="131" y="98">repo code · 8 faults</text></g>
@@ -43,7 +43,7 @@
 <g class="dg-box"><rect x="212" y="294" width="150" height="64" rx="8"/><g transform="translate(217 298) scale(.56)"><path class="i" d="M16 3h5v5"/><path class="i" d="M8 3H3v5"/><path class="i" d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path class="i" d="m15 9 6-6"/></g><text class="dg-t" x="297" y="320">LangGraph</text><text class="dg-s" x="297" y="338">1.2.16 · router graph</text></g>
 <g class="dg-box"><rect x="378" y="294" width="150" height="64" rx="8"/><g transform="translate(383 298) scale(.56)"><path class="i" d="M16 3h5v5"/><path class="i" d="M8 3H3v5"/><path class="i" d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path class="i" d="m15 9 6-6"/></g><text class="dg-t" x="463" y="320">LangChain core</text><text class="dg-s" x="463" y="338">1.6.12 · messages</text></g>
 <g class="dg-box"><rect x="544" y="294" width="150" height="64" rx="8"/><g transform="translate(549 298) scale(.56)"><circle class="i" cx="12" cy="12" r="10"/><path class="i" d="m9 12 2 2 4-4"/></g><text class="dg-t" x="629" y="320">Pydantic</text><text class="dg-s" x="629" y="338">2.14.1 · typed output</text></g>
-<g class="dg-box"><rect x="46" y="370" width="150" height="64" rx="8"/><g transform="translate(51 374) scale(.56)"><circle class="i" cx="11" cy="11" r="8"/><path class="i" d="m21 21-4.3-4.3"/></g><text class="dg-t" x="131" y="396">MCP</text><text class="dg-s" x="131" y="414">1.30.0 · tool servers</text></g>
+<g class="dg-box"><rect x="46" y="370" width="150" height="64" rx="8"/><g transform="translate(51 374) scale(.56)"><circle class="i" cx="11" cy="11" r="8"/><path class="i" d="m21 21-4.3-4.3"/></g><text class="dg-t" x="131" y="396">MCP</text><text class="dg-s" x="131" y="414">1.30.0 · Day 2 tools</text></g>
 <g class="dg-box"><rect x="46" y="490" width="150" height="64" rx="8"/><g transform="translate(51 494) scale(.56)"><ellipse class="i" cx="12" cy="5" rx="9" ry="3"/><path class="i" d="M3 5V19A9 3 0 0 0 21 19V5"/><path class="i" d="M3 12A9 3 0 0 0 21 12"/></g><text class="dg-t" x="131" y="516">Postgres</text><text class="dg-s" x="131" y="534">pg16 · pgvector</text></g>
 <g class="dg-box"><rect x="212" y="490" width="150" height="64" rx="8"/><g transform="translate(217 494) scale(.56)"><circle class="i" cx="11" cy="11" r="8"/><path class="i" d="m21 21-4.3-4.3"/></g><text class="dg-t" x="297" y="516">rank-bm25</text><text class="dg-s" x="297" y="534">0.2.2 · keyword search</text></g>
 <g class="dg-box"><rect x="378" y="490" width="150" height="64" rx="8"/><g transform="translate(383 494) scale(.56)"><ellipse class="i" cx="12" cy="5" rx="9" ry="3"/><path class="i" d="M3 5V19A9 3 0 0 0 21 19V5"/><path class="i" d="M3 12A9 3 0 0 0 21 12"/></g><text class="dg-t" x="463" y="516">bge-small</text><text class="dg-s" x="463" y="534">en-v1.5 · 5c38ec7</text></g>
