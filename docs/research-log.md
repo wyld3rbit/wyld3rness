@@ -589,6 +589,16 @@ The decision rule is met: reason-blind, the right cause was in the top 3 on 100%
 
 What it means. One snapshot separates simprod's 8 kinds perfectly, by a linear model, with or without failure reasons, so the recorded incidents cannot show the model adding anything over code on a kind memory already holds: on these cases it is behind the classifier by 7 to 0. Where the model can add something is a failure of a kind the classifier never saw, and that is measurable offline: leave one whole kind out of training and see whether the classifier's confidence drops on it.
 
+Charts, drawn from the saved results (evidence `d8-leave-kind-out-scores` keeps the drawing script):
+
+![The classifier names the right cause first in 217 of 217 incidents, with or without failure reasons; the closest past incident in 213 to 214.](img/rl-d8-classifier-accuracy.svg)
+
+![On the 80 gate cases the classifier is right on 80 and the 4B model on 73; 95% intervals.](img/rl-d8-classifier-vs-model.svg)
+
+![The model's answers on the 80 gate cases: its 7 misses are five queue full disks called out of connections, one full disk called hot shard and one hot shard called compound.](img/rl-d8-model-confusion.svg)
+
+![Calibration: the model states about 0.69 and is right 0.85 of the time; the classifier states above 0.99 and is right every time on kinds it has seen.](img/rl-d8-calibration.svg)
+
 ### Protocol: does the classifier know a kind it never saw? Offline (Day 8, step 3, part 4)
 
 Question: the classifier names every recorded kind, so the model can only add something on a kind the classifier never saw. Does the classifier's own uncertainty mark such incidents, so that a design of "the classifier decides when it is sure, the model when it is not" hands the model the right incidents?
@@ -604,3 +614,11 @@ Evidence: `d8-leave-kind-out-offline`. The decision rule is not met on either sc
 Per kind, the softmax score flagged all of six kinds (AUROC 0.98 to 1.0) and failed on two. A held-out hot shard was answered as compound in 20 of 26, which is close to the truth, since a compound fault contains a hot key. A held-out slow dependency was answered as a full disk on 38 of 38 with a median top probability of 1.0 (AUROC 0.0), the known failure of a linear model's softmax far from its training data: confidence grows with distance instead of shrinking. The distance score caught exactly that case (38 of 38, AUROC 1.0), and the config push, the expired credential and the retry storm, but flagged only 4 of 26 compounds, 1 of 25 full disks and 1 of 26 hot shards, which sit inside the spread of the known kinds. The two scores fail on different kinds; a combination was not pre-registered and is not claimed here.
 
 What it means: the classifier cannot be trusted to say when it faces a new kind of failure. On one of 8 kinds it was certain and wrong, so "the classifier decides when it is sure" would act on a confident misdiagnosis of an unseen failure. The design is reconsidered before any code, as the rule requires. Whatever ranks causes, the safeguard against a confident wrong answer cannot be the ranker's own confidence; it has to be the loop's check of what customers see after the fix, with the undo.
+
+Charts, drawn from a rerun that kept every score (evidence `d8-leave-kind-out-scores`; its counts match the first run exactly):
+
+![ROC curves with one kind held out per panel: the top-probability score separates six kinds almost perfectly and fails on the slow dependency (AUC 0.00); the distance score catches the slow dependency (AUC 1.00).](img/rl-d8-unseen-roc.svg)
+
+![Share of unseen incidents flagged at a 5% false-alarm rate, per kind, with 95% intervals, against the bar of 50% per kind and 90% overall.](img/rl-d8-unseen-flagged.svg)
+
+![What the classifier called each kind it never learned: every slow dependency was called a full disk.](img/rl-d8-unseen-called.svg)
