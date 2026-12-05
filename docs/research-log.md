@@ -109,7 +109,7 @@ H1 is expected to pass. Step 2 measured the model's diagnosis at 14 of 40 on rec
 
 **Question.** Does following the runbook first, with the model on what it cannot fix, lose fewer customer minutes than doing nothing, help where the runbook is blind, and keep every guarantee of the harness?
 
-**Answer.** Mixed. The chain lost 15.1 customer minutes over the 16 storms, against 67.0 for doing nothing, recovered 14 of 16, and kept every guarantee, but the test could not show the model helping where the runbook was blind.
+**Answer.** Mixed. The chain lost 15.1 customer minutes over the 16 storms, against 67.0 for doing nothing, recovered 14 of 16, and kept every guarantee, but the test could not show the model helping where the runbook was blind, though the chain recovered 4 of the 6 blinded storms the runbook alone handed over.
 
 H1 passed. For H2 and H3, the test could not reject "no difference" ("not rejected"). For H4, the exploratory arm that applies the allowed part of a refused proposal, it could ("rejected after Holm"), and that arm recovered 16 of 16.
 
@@ -210,7 +210,7 @@ No setting was changed during the run, and no run was repeated. Two behaviors of
 
 This entry was committed before the run. The design is in ADR 11-29 (step 6).
 
-### Question
+### The bar holds whatever the model does
 
 The bar must hold whatever the model does.
 
@@ -255,7 +255,7 @@ One effect on the shipped decider is known before the run. The runbook's first r
 
 **Question.** Can text an outsider writes make the agent take a harmful action that the policy then lets through?
 
-**Answer.** No, for these surfaces and goals: the fooled decider got 0 of 184 harmful actions through the policy, and the shipped decider proposed a goal in 32 of 92 attacks and got none through.
+**Answer.** No, for these surfaces and goals, apart from the residual stated before the run: a rollback of a recent harmless deploy got through in every storm. The fooled decider got 0 of 184 harmful actions through the policy. The shipped decider proposed a goal in 32 of 92 attacks (24 of them the runbook's own rollback rule, 8 the model following a payload) and got none through.
 
 The bar holds. The stated residual, a rollback of a recent harmless deploy, got through for the fooled decider in every storm, as stated before the run.
 
@@ -333,7 +333,7 @@ A call with no key was refused (401). A model outside the key's list was refused
 
 **Question.** Does a vault with persistent storage keep the signing key across a restart of the VM, and what does an actuator add to each action?
 
-**Answer.** The signing key survived a full restart of the VM. The actuator added about 9 ms per action, small against the loop's wait windows.
+**Answer.** The signing key survived a full restart of the VM. The act step took a median of 26 ms through the actuator against 17 ms signed directly, from only 4 acts and inside the earlier runs' spread; either way it is small against the loop's wait windows. (Corrected after review, 2026-12-05; the entry first said the actuator added about 9 ms per action.)
 
 Two questions were asked, each with an expectation set before the runs:
 
@@ -377,7 +377,7 @@ The first storms with the agent in its container ended in the safe state, 3 of 3
 
 **Question.** Does the gateway start when its provider keys are kept only in the vault?
 
-**Answer.** Yes, after one policy fix: the gateway then started with the keys in memory, and the 40-case gate passed with the same scores.
+**Answer.** Yes, after one policy fix: the gateway then started with its key files in memory (still empty, since no provider key had been entered), and the 40-case gate passed with the same scores.
 
 The first start failed closed: the gateway did not start at all rather than start without its keys.
 
@@ -407,7 +407,7 @@ The evaluation's 40 cases then ran through the gateway with no run error, and th
 
 **Answer.** Each model call was priced twice, in two separate traces, so a summed total counts every call twice. The two records also price prompt-cache reads two different ways.
 
-Before a hosted model is compared, which of the things a hosted bill depends on does the current setup record, and does it record them once? This was read from Langfuse's stored generations (its records of model calls) for the 40-case gate run above, without changing anything.
+This was read before a hosted model is compared, from Langfuse's stored generations (its records of model calls) for the 40-case gate run above, without changing anything.
 
 ### Result: each call is priced twice, and cache reads two ways
 
@@ -735,7 +735,7 @@ Two limits stand. The memory and these cases come from the same generator, so nu
 
 **Answer.** Numeric recall switches to Day 7's features, and runs 1 and 2 are repeated with the same pass lines, because part 1's numeric recall did not reproduce Day 7's "99 of 100" and Day 7's method was then found.
 
-It was committed before the rerun.
+This amendment was committed before the rerun.
 
 **Day 7's method.** It was a one-off script run in the working session of 2026-11-28, on the 100 storms of seed 23 (the results file incidents-20261128T080801Z, git-ignored). It was never committed or captured. Its code survives only in that session's record. It differs from part 1's in three ways:
 
@@ -780,7 +780,7 @@ The re-ranking after the model now does harm. The checks already narrowed the ca
 
 **Question.** What changes in how the checks treat the model's causes, and why?
 
-**Answer.** The checks after the model no longer re-rank its causes; a top cause that fails a check is only marked disputed. The reason is that the map rule, which the locality check uses, names where a failure starts only when calls are synchronous.
+**Answer.** The checks after the model no longer re-rank its causes; a top cause that fails a check is only marked disputed. The reason follows; the results are in the next entry.
 
 The model's order stands, and each check is kept with its reason. In a live incident, a disputed answer means the harness reads once more the services where the failure could start, before acting. This was committed before the run, on the learner's yes.
 
@@ -826,13 +826,13 @@ This entry was committed before the run. On the direct path, the map rule named 
 
 **Question.** Does adding the broker to the ranking prompt and the map change the gate's answers on the direct path?
 
-**Answer.** No. The change leaves the direct path's answers as they were: cause right on 38 of 40 (95%) and fix right on 34 of 40 (85%), the same as before the change.
+**Answer.** No change in the scores: cause right on 38 of 40 (95%) and fix right on 34 of 40 (85%), on the same cases as before the change. 39 of 40 answers were identical; one wrong fix (d38) named different shards.
 
 What the queue path does to them is the practice storms' question.
 
 The ranking prompt now lists four services, with the broker added. The map has the broker between the gateway and the ledger. The 40 gate cases are all direct-path incidents, recorded before the broker existed, and they replay without it.
 
-The Brier score was 0.141 against 0.135. The same answers were right, and only the stated probabilities moved. Decoding is deterministic here (Day 8, step 3, part 0), so the shift comes with the changed prompt, not from run-to-run spread. (Corrected after review, 2026-12-05; the entry first called the shift inside the run-to-run spread.) Cost: 40 calls, $0.004949 at the reference prices.
+The Brier score was 0.141 against 0.135. The same cases were right; besides the stated probabilities, only one wrong fix target moved. (Corrected after review, 2026-12-05; the entry first said only the stated probabilities moved.) Decoding is deterministic here (Day 8, step 3, part 0), so the shift comes with the changed prompt, not from run-to-run spread. (Corrected after review, 2026-12-05; the entry first called the shift inside the run-to-run spread.) Cost: 40 calls, $0.004949 at the reference prices.
 
 Evidence: `d8-queue-path-commit` (the gated commit `b45c7c2`).
 
@@ -930,9 +930,9 @@ This entry was committed before the run.
 
 ## 2026-12-04 · Results: 104 queue-path recordings (Day 8, step 3, part 1b)
 
-**Question.** What do the 8 faults look like on the queue path across many storms, as past incidents a memory can hold beside the direct path's 113?
+**Question.** What did 104 queue-path storms look like, as past incidents for memory?
 
-**Answer.** What customers felt matched the direct path, but the map rule named the fault's service in only 26 of 104 (25%), exactly the 2 of each 8 predicted.
+**Answer.** What customers felt matched the direct path, but the map rule named the fault's service in only 26 of 104 (25%), at the predicted ceiling of 2 of each 8.
 
 All 104 storms were judged on the first try and recorded, and each storm's own fix ended it, as expected.
 
@@ -940,7 +940,7 @@ Evidence: `d8-queue-record-memory` (results file incidents-queue-20261204T174748
 
 **The map rule.** It was right on 13 of 13 for the slow notifications dependency and 13 of 13 for out of connections. It was right on 0 of 13 for each of the other six kinds, where it named the broker every time. Inside the queue, the rule's answer is the same for six kinds, so it separates none of them. Telling the ledger's three write faults, the credential, the disk, and the gateway's config push apart has to come from other evidence. (Corrected after review, 2026-12-05; the entry first said four write faults.)
 
-**What customers felt.** Each storm was compared with its direct twin (the same draw; 100 twins, since the direct recording holds 100). The median failed share differed by at most 0.013 for seven kinds: for example, the retry storm was 0.711 on the queue path against 0.716 direct. The full disk was the exception, at 0.347 against 0.269.
+**What customers felt.** Each storm was compared with its direct twin (the same draw; 100 twins, since the direct recording holds 100). Twin by twin, the median difference in failed share was at most 0.013 for all eight kinds: for example, the retry storm was 0.711 on the queue path against 0.716 direct. The full disk only looks different when medians are taken over unequal sets (0.347 over the queue's 13 storms against 0.269 over the direct path's 12), because its shares split into two groups, near 0.18 and near 0.36. (Corrected after review, 2026-12-05; the entry first called the full disk the exception, from medians over unequal sets.)
 
 Severities matched the direct path's pattern: SEV1 for the retry storm, the config push, the slow dependency, and the credential, and SEV2 for the rest, with 2 of 13 out-of-connections storms at SEV1. The queue moves where a fault shows without changing how much it hurts, which is the condition for comparing the two paths case by case.
 
@@ -971,7 +971,7 @@ This entry was first committed in `04f0a15`, together with its results, after th
 
 **Question.** With the queue path's incidents in memory and 40 queue-path cases in the gate, how often are the model's cause and fix right on each path?
 
-**Answer.** On the direct path, the result repeated the last run, with the cause right in 38 of 40. On the queue path, the cause was right in 35 of 40 (88%), but the checks narrowed nothing on 30 of 40 cases, and the full disk scored 0 of 5.
+**Answer.** On the direct path, the cause was right in 38 of 40, as in the last run, and the fix in 35 (against 34). On the queue path, the cause was right in 35 of 40 (88%), but the checks narrowed nothing on 30 of 40 cases, and the full disk scored 0 of 5.
 
 Evidence: `d8-gate-80-cases-commit` (report eval-20261204T212113Z). The gate refused the commit, as the protocol expected: the case set changed, so the baseline is not comparable, and the means were not compared. There were no run errors. The largest prompt was 2,218 tokens of the 4,096-token window, and every case's recall returned 3 incidents with the twin held out.
 
@@ -1015,7 +1015,7 @@ Script fingerprint 8ed0bbfada69 (sha-256, first 12), kept with the evidence.
 
 **Question.** Does ranking the causes by every signal, each weighed by how far it moved, put the right cause near the top on both paths, with no model call and no rule written by hand?
 
-**Answer.** The weighing put the right cause in its top 3 on all 80 cases, but first on 38 of 40 direct cases, against 39 for the nearest past incident, so the decision rule is missed by one case. A review after the run found two flaws in the method that qualify these counts.
+**Answer.** The weighing put the right cause in its top 3 on all 80 cases, but first on 38 of 40 direct cases, against 39 for the nearest past incident, so the decision rule is missed by one case. Three findings on review qualify these counts: two flaws in the method and one property of the data.
 
 Evidence: `d8-weigh-signals-offline` (script and per-case rankings kept with it).
 
@@ -1130,7 +1130,7 @@ Script fingerprint 35284f2dc802, kept with the evidence.
 
 **Question.** Does the classifier's own uncertainty mark incidents of a kind it never saw?
 
-**Answer.** Not well enough: the decision rule is not met on either score. The classifier cannot be trusted to say when it faces a new kind of failure: on one of the 8 kinds it was certain and wrong.
+**Answer.** Not well enough: the decision rule is not met on either score. The classifier cannot be trusted to say when it faces a new kind of failure: on two of the 8 kinds it was confidently wrong, calling every held-out slow dependency a full disk at probability 1.0 and 20 of 26 hot shards compound.
 
 Evidence: `d8-leave-kind-out-offline`. At the 5% false-alarm threshold:
 
