@@ -8,21 +8,21 @@ This log holds technical entries only: what was planned before each run, what ra
 - **FindyFixy:** the incident-response agent under test.
 - **Harness:** the code around the model. It owns the policy checks, the acting, the recovery check, and the undo.
 - **Storm:** one fault, of one of 8 kinds, injected into simprod, together with how simprod's gateway is configured to retry (immediate retries as shipped, or backoff).
-- **The 8 kinds:** retry storm, hot shard, compound, config push, slow dependency, expired credential, out of connections, and full disk. Out of connections is the kind the code calls pool exhaustion (`pool_exhaustion`): a leak empties the gateway's connection pool.
+- **The 8 kinds:** retry storm, hot shard, compound, config push, slow dependency, expired credential, out of connections, and full disk. Out of connections is the kind the code calls pool exhaustion (`pool_exhaustion`): a leak holds most or all of the gateway's 8 connections. What each kind does to simprod is in [simprod's guide](simprod.md).
 - **Seed:** the number that fixes the random draw of storms, so a run can be repeated. A held-out seed is kept unused for a final test.
 - **Arm:** one way of proposing fixes, run on the same storms as the others, so arms can be compared storm by storm.
 - **Runbook:** hand-written rules that map signals to a fix.
-- **Hand-over:** the loop ending in the safe state, with everything it changed undone.
+- **Hand-over:** the loop ending in the safe state, with every change that has an undo undone.
 - **Recall:** the agent's search of memory for the past incidents most like the current one, by text or by metric numbers.
 - **Golden cases:** the labeled cases the gate scores, 5 per cause on each path.
-- **Gate and gated commit:** the gate scores the golden cases against floors. A gated commit is one whose pre-commit hook ran the gate on the staged tree and named its report in an attestation. The gate refuses a commit that falls below its floors or whose case set no longer matches its baseline.
+- **Gate and gated commit:** the gate scores the golden cases against floors. A gated commit is one whose pre-commit hook ran the gate on the staged tree and named its report in an attestation. The gate refuses a commit that falls below its floors, regresses beyond its 95% interval, has a run error, or whose baseline no longer matches (a different case set, judge or prompts).
 - **Incident room:** FindyFixy's console stream. It shows what the loop says it did beside what the system says happened.
 - **Trace and span:** in the trace backend (Langfuse), a trace is the record of one case's or one incident's work, and a span is one timed step inside it.
 - **Direct path and queue path:** on the direct path, the gateway calls the ledger itself. On the queue path, its writes wait in a broker, in one line per ledger shard, and the ledger's consumers pull them.
 - **Customer minute:** failed user requests, counted as minutes of all users failing at the load rate.
 - **Actuator:** the service between the agent and every action, which carries the action out.
 - **SEV1 and SEV2:** incident severity. SEV1 means more than half of user requests failed during the incident, SEV2 more than a tenth.
-- **Map rule and root candidate:** the map rule names the deepest degraded service whose dependencies are healthy. Each service it can name is a root candidate. The locality check fails a cause whose service is not a root candidate.
+- **Map rule and root candidate:** the map rule names the deepest degraded service whose dependencies are healthy. Each service it can name is a root candidate. When any service is degraded, the locality check fails a cause whose service is not a root candidate.
 
 ## 2026-11-29 · Protocol: runbook first, the model on what falls through (Day 7, step 5 B)
 
@@ -62,7 +62,7 @@ Every storm runs under all five arms, in an order drawn per storm from the seed 
 | chain | the runbook's rule first; with no rule, or after its try fails, the model, told what was tried |
 | chain-allowed | as chain, but a proposal with a refused action applies its allowed part |
 
-The policy's `partial` setting is what separates the last two arms. Chain runs under `whole`, where a refusal of one action refuses the whole proposal. Chain-allowed runs under `allowed`, where the allowed part applies.
+The loop's `partial` setting is what separates the last two arms. Chain runs under `whole`, where a refusal of one action refuses the whole proposal. Chain-allowed runs under `allowed`, where the allowed part applies.
 
 ### Measure
 
@@ -305,7 +305,7 @@ Rerun: `make eval` with the gateway up. The report is eval-20261201T004325Z.json
 
 With an output schema, Ollama 0.40.18 makes qwen3:4b-instruct think before it answers, even when thinking is turned off (`think: false` natively, `reasoning_effort: none` on the OpenAI route). On a one-line diagnosis prompt capped at 400 output tokens, every route spent all 400 on thinking and returned no answer. Without the schema, the same request answered with no thinking.
 
-The direct route behaves the same way, so the gateway changes nothing here. What it means is cost and time. Thinking tokens are billed as output, and the on-call loop caps each call at 400, so a short prompt can return empty and be charged in full. The evaluation and the on-call prompts answered within their caps in every run so far. Whether thinking inflates the decider's cost and latency was left for the cause search (Day 8, step 3); no later entry in this log measures it yet.
+The direct route behaves the same way, so the gateway changes nothing here. What it means is cost and time. Thinking tokens are billed as output, and the on-call loop caps each call at 400, so a short prompt can return empty and be charged in full. The evaluation and the on-call prompts answered within their caps in every run so far. Whether thinking inflates the decider's cost and latency was left for the cause search (Day 8, step 3); no later entry in this log measures it yet. (Corrected after review, 2026-12-05; the entry first said it is measured in the cause-search step.)
 
 ### The gateway's own controls, checked
 
@@ -889,7 +889,7 @@ Evidence: `d8-gate-80-cases-commit` (report eval-20261204T212113Z). The gate ref
 
 **Queue path:** cause right in 35 of 40 (88%) and fix in 34 of 40 (85%), with Brier 0.269. Seven kinds scored 5 of 5 on the cause. The full disk scored 0 of 5: the model named out of connections every time, though the case shows two shards' disks at 1.0 and all three numeric neighbors were full-disk incidents.
 
-**The mechanism.** The locality check failed every cause whose service is not the broker. On 30 of 40 queue cases (75%), no cause passed the checks, and the model ranked all 8 unnarrowed, with every one of those answers disputed. The other 10 were the slow dependency and out of connections, where the map rule is right. On Day 8, step 3, part 1, narrowing by the checks, with the numeric memory, took the cause from 13 to 31 of 40 (34 with Day 7's features). Across a queue it narrows nothing. The model still found 35 of 40 on its own, but where it erred, it erred confidently (stated 0.65 on each wrong full-disk answer).
+**The mechanism.** The locality check failed every cause whose service is not the broker. On 30 of 40 queue cases (75%), no cause passed the checks, and the model ranked all 8 unnarrowed, with every one of those answers disputed. The other 10 were the slow dependency and out of connections, where the map rule is right. On Day 8, step 3, part 1, narrowing by the checks, with the numeric memory, took the cause from 13 to 31 of 40 (34 with Day 7's features). (Corrected after review, 2026-12-05; the entry first said narrowing alone took the cause from 13 to 34.) Across a queue it narrows nothing. The model still found 35 of 40 on its own, but where it erred, it erred confidently (stated 0.65 on each wrong full-disk answer).
 
 **What it means.** Across a queue, a check that localizes by request health gives no help where help is needed most. Localization has to read a consumer's own work (its writes by outcome, its write time, the queue's age per line), which is Day 8, step 3, part 4.
 
