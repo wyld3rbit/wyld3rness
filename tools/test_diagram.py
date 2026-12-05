@@ -3,6 +3,7 @@
 Run from the training root: `make check`.
 """
 
+import json
 from pathlib import Path
 import re
 import tomllib
@@ -111,42 +112,80 @@ def test_a_page_without_the_region_is_refused() -> None:
         diagram.with_copy(PAGE, "missing", "<svg/>")
 
 
-# The stack picture names exact versions, so each one is checked against the pin it names.
-STACK = diagram.DOC_SPECS / "stack.toml"
-VERSION = re.compile(r"\b\d+\.\d+")
+# The stack pictures name exact versions, so each one is checked against the pin it names.
+STACKS = sorted(diagram.DOC_SPECS.glob("stack-*.toml"))
+HASH = re.compile(r"[0-9a-f]{40}")
+# A version is digits, a dot and digits, not glued to another number (so "qwen2.5" and "en-v1.5" count).
+VERSION = re.compile(r"(?<![\d.])\d+\.\d+")
+# The tracked files that pin images: each compose file and Dockerfile two folders under code/.
+IMAGE_FILES = [*diagram.ROOT.glob("code/*/*/docker-compose.yml"), *diagram.ROOT.glob("code/*/*/Dockerfile")]
 
 
-def pinned(pin: str, root: Path = diagram.ROOT) -> str:
-    """The version a `pin` names: an image tag (before its first `-`), a locked package, an env default or a base note."""
+def pinned(pin: str) -> str:
+    """The value a `pin` names. Kinds:
+
+    image:<name>         the tag (before its first `-`) every compose file and Dockerfile gives the image
+    digest:<name>        an image pinned only by digest: the digest's first 7 hex characters
+    uv:<package>         the version code/uv.lock locks
+    attested:<key>       the setting the attested gate run recorded (FindyFixy's evals/attestation.json)
+    const:<file>:<NAME>  a string constant in a source file: a model name (after its last `/`) or a 40-character
+                         revision, shown by its first 7 characters as git shows a commit
+    base:<Dockerfile>    an image pinned only by digest: the version its `# Base: <name> <version>` line records
+    """
     kind, _, name = pin.partition(":")
+    root = diagram.ROOT
     if kind == "image":
-        files = [f for f in (root / "code").rglob("*") if f.name.startswith(("docker-compose", "Dockerfile"))
-                 and not {".venv", ".gate"} & set(f.parts)]
         line = re.compile(rf"(?:image:\s*|^FROM\s+){re.escape(name)}:([^\s@]+)", re.M)
-        tags = {m.group(1).split("-")[0] for f in files for m in line.finditer(f.read_text())}
+        tags = {m.group(1).split("-")[0] for f in IMAGE_FILES for m in line.finditer(f.read_text())}
         assert len(tags) == 1, f"{pin}: found tags {tags}"
         return tags.pop()
+    if kind == "digest":
+        line = re.compile(rf"image:\s*{re.escape(name)}@sha256:([0-9a-f]{{7}})")
+        digests = {m.group(1) for f in IMAGE_FILES for m in line.finditer(f.read_text())}
+        assert len(digests) == 1, f"{pin}: found digests {digests}"
+        return digests.pop()
     if kind == "uv":
         lock = tomllib.loads((root / "code" / "uv.lock").read_text())
         return next(p["version"] for p in lock["package"] if p["name"] == name)
-    if kind == "env":
-        env = (root / "code" / "examples" / "findyfixy" / ".env.example").read_text()
-        return re.search(rf"^{re.escape(name)}=(\S+)", env, re.M).group(1)
+    if kind == "attested":
+        attestation = root / "code" / "examples" / "findyfixy" / "evals" / "attestation.json"
+        return str(json.loads(attestation.read_text())["run"][name])
+    if kind == "const":
+        path, _, const = name.rpartition(":")
+        value = re.search(rf'^{re.escape(const)} = "([^"]+)"', (root / path).read_text(), re.M).group(1)
+        return value[:7] if HASH.fullmatch(value) else value.rsplit("/", 1)[-1]
     if kind == "base":
         return re.search(r"^# Base: \S+ (\S+)", (root / name).read_text(), re.M).group(1)
     raise AssertionError(f"unknown pin kind in {pin!r}")
 
 
-def test_every_version_in_the_stack_picture_matches_its_pin() -> None:
-    for box in tomllib.loads(STACK.read_text())["box"]:
+def test_there_are_stack_pictures_to_check() -> None:
+    assert STACKS, "no docs/fig/stack-*.toml: the version checks below would pass on nothing"
+
+
+@pytest.mark.parametrize("stack", STACKS, ids=lambda p: p.stem)
+def test_every_version_in_the_stack_picture_matches_its_pin(stack: Path) -> None:
+    for box in tomllib.loads(stack.read_text())["box"]:
         words = f"{box['name']} {box.get('sub', '')}"
         for pin in box.get("pin", []):
-            assert pinned(pin) in words, f"{box['id']}: {pin} is {pinned(pin)}, the picture says {words!r}"
+            value = pinned(pin)
+            assert re.search(rf"(?<![\w.]){re.escape(value)}(?![\w.])", words), f"{box['id']}: {pin} is {value}, the picture says {words!r}"
         if VERSION.search(words):
             assert box.get("pin"), f"{box['id']}: names a version but no pin to check it against"
 
 
-def test_every_stack_box_names_records_that_exist() -> None:
+def _zone_of(box: dict, zones: list[dict]) -> dict:
+    """The zone whose rectangle holds the box's top-left corner."""
+    return next(z for z in zones if z["x"] <= box["x"] < z["x"] + z["w"] and z["y"] <= box["y"] < z["y"] + z["h"])
+
+
+@pytest.mark.parametrize("stack", STACKS, ids=lambda p: p.stem)
+def test_each_row_names_exactly_the_records_its_tools_name(stack: Path) -> None:
+    spec = tomllib.loads(stack.read_text())
     records = {p.name[:5] for p in (diagram.ROOT / "docs" / "adr").glob("[0-9][0-9]-[0-9][0-9]-*.md")}
-    for box in tomllib.loads(STACK.read_text())["box"]:
+    named: dict[str, set[str]] = {z["label"]: set() for z in spec["zone"]}
+    for box in spec["box"]:
         assert set(box.get("adr", [])) <= records, f"{box['id']}: unknown record in {box['adr']}"
+        named[_zone_of(box, spec["zone"])["label"]] |= set(box.get("adr", []))
+    for label, found in named.items():
+        assert set(re.findall(r"\d\d-\d\d", label)) == found, f"row {label!r} should name {sorted(found)}"

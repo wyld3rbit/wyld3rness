@@ -73,7 +73,7 @@ Notable changes to wyld3rness and its example app. The format follows [Keep a Ch
 
 ### Tooling and security
 
-- The harness and FindyFixy guides (`docs/harness.md`, `docs/findyfixy.md`) are folded into the design document's code map (`docs/design.md`, "Build on it"), beside a stack picture whose every version a test checks against its pin. `CONTRIBUTING.md` fixes the shape of each kind of document.
+- The harness and FindyFixy guides (`docs/harness.md`, `docs/findyfixy.md`) are folded into the design document's code map (`docs/design.md`, "Build on it"), beside two stack pictures (the layers an incident meets, then what watches and proves it), whose every version a test checks against its pin and whose every row names exactly its tools' decision records. `CONTRIBUTING.md` fixes the shape of each kind of document.
 - **An observability stack over simprod** (`code/infra/observability/`): Prometheus scrapes every service through the edge each second, Alloy reads the container log files read-only and ships simprod's lines to Loki and their counts by service and event to Prometheus, and Grafana (127.0.0.1:3001) shows both from committed files. `make up` starts it and writes Grafana's admin password once. Disk is capped everywhere: Prometheus at 1 GB or 7 days, Loki at 3 days, and every container of every stack at 3 log files of 10 MB.
 - Locked dependencies with a 7-day release cooldown, `make audit` for known vulnerabilities and unexpected startup hooks, and container images pinned by digest and scanned with Grype before first use.
 - A privacy scanner in the pre-commit and pre-push hooks blocks personal data and secrets in files and commit metadata.

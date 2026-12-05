@@ -95,11 +95,11 @@ make test         # the harness and FindyFixy tests, with fakes, about a minute
 
 ## Plug in your own agent
 
-Every model call goes through the gateway: give your agent its own key in the gateway's config and call models through `Gateway.complete` in `code/src/wyld3rness/model.py`. To put your own agent on the harness, start from `code/examples/tinyagent/`, an 87-line agent that handles one alert with one typed model call through the harness's validated contract and writes every step to its event log. It installs the harness wheel and nothing else (`make harness-install`). To grade your agent with the evaluation gate, implement `SystemUnderTest` in `code/src/wyld3rness/eval/sut.py`. To let your agent act, implement the `Environment` port in `code/src/wyld3rness/loop/env.py`. Its `apply` carries out one typed action with its pass and returns that action's undo. Then give the loop a `Policy` (`code/src/wyld3rness/loop/policy.py`) that names the kinds of action allowed, each with a precondition that reads the live system; FindyFixy's are in `code/examples/findyfixy/src/findyfixy/oncall/`. The harness never imports an agent, and a test fails if it does. [The code map](docs/design.md#build-on-it) shows each part, where FindyFixy plugs in, and the steps to add an agent, a model, a source, an action or an eval case.
+Start from `code/examples/tinyagent/`, an 87-line agent that installs the harness wheel and nothing else, and plugs into the harness through ports, never the other way round. [The code map](docs/design.md#build-on-it) shows each part, where FindyFixy plugs in, and the steps to add an agent, a model, a source, an action, or an eval case.
 
 ## Documentation
 
-- [Design and strategy](docs/design.md): the whole picture, the stack with every tool's pinned version, the code map, the policies, and what each control enforces.
+- [Design and strategy](docs/design.md): the whole picture, the stack with each tool's pinned version, the code map, the policies, and what each control enforces.
 - [Decision records](docs/adr/README.md): each choice with the options rejected.
 - [simprod](docs/simprod.md), the simulated production FindyFixy is tested against.
 - [Testing](docs/testing.md) · [Evals](docs/evals.md) · [Data](docs/data.md) · [Infrastructure](docs/infra.md) · [Checks](docs/tools.md) · [Hooks](docs/hooks.md) · [Changelog](CHANGELOG.md)

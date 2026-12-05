@@ -2,7 +2,7 @@
 
 This project is a prototype harness for an LLM app, built with open-source tools. It keeps changing. Each record here covers one phase of the build and shows the system as it stood when the phase closed.
 
-Records up to ADR 12-01 have a decision, a diagnosis, guiding policies, coherent actions, a build-buy-adopt call, a staffing rule, what would change the decision, evidence and limits, in a standard engineering strategy shape. A record opened after ADR 12-01 takes the decision-record shape in `CONTRIBUTING.md` ("Writing the docs"); earlier records keep the shape they were accepted in.
+Records 10-17 to 11-10 have a decision, a diagnosis, guiding policies, coherent actions, a build-buy-adopt call, a staffing rule, what would change the decision, evidence, and limits, in a standard engineering strategy shape. Records 11-29 and 12-01 have a direction, then for each step its decision, the blueprint searched, the options, and what would make it wrong, then an outcome. A record opened after ADR 12-01 takes the decision-record shape in `CONTRIBUTING.md` ("Writing the docs"); earlier records keep the shape they were accepted in.
 
 Records are append-only. A later phase adds a record and never edits an earlier one. A record's versions are its git history (`git log --follow -- docs/adr/<record>`): no version or date of last change is written into the file, and a commit that changes what a record says names it. Records 10-17 to 10-26 were written on 2026-10-29, after their phases closed, from the day notes, the changelog and the decision log. From Day 6 each record is written in the commit that closes its phase.
 

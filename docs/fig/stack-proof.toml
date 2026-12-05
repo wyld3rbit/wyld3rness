@@ -1,0 +1,170 @@
+# The tools that watch every run and prove every release, with each tool's version where it is pinned.
+# Drawn by tools/diagram.py into docs/img/stack-proof.svg; edit this file, not the picture.
+# A box's `pin` names where its version is pinned; tools/test_diagram.py fails when the box disagrees with it:
+#   image:<name>         the tag every compose file and Dockerfile gives the image
+#   digest:<name>        an image pinned only by digest: its first 7 hex characters
+#   uv:<package>         the version code/uv.lock locks
+#   attested:<key>       the setting the attested gate run recorded (FindyFixy's evals/attestation.json)
+#   const:<file>:<NAME>  a string constant in a source file (a 40-character revision shows as its first 7)
+#   base:<Dockerfile>    the version a digest-pinned base image's `# Base: <name> <version>` line records
+# A box's `adr` lists the decision records that adopted it; each row's label names exactly the union of its boxes'
+# records (tested), and the tracker opens each record with the tools that name it.
+caption = "What watches every run and proves every release, with each tool's version where it is pinned."
+width = 740
+height = 552
+
+[[zone]]
+label = "traces: every run is an OpenTelemetry trace in a self-hosted backend (ADR 11-10)"
+x = 20
+y = 20
+w = 700
+h = 188
+
+[[zone]]
+label = "release gate: measured answer quality, attested in CI (ADR 10-26, 11-09)"
+x = 20
+y = 220
+w = 700
+h = 112
+
+[[zone]]
+label = "tooling: every dependency locked, scanned and checked (Adminer: ADR 10-21)"
+x = 20
+y = 344
+w = 700
+h = 188
+
+[[box]]
+id = "otel"
+name = "OpenTelemetry"
+sub = "1.45.2 · SDK"
+icon = "Tracing"
+x = 36
+y = 54
+pin = ["uv:opentelemetry-sdk"]
+adr = ["11-10"]
+
+[[box]]
+id = "langfuse"
+name = "Langfuse"
+sub = "4.72.0 · trace UI"
+icon = "Tracing"
+x = 202
+y = 54
+pin = ["image:docker.langfuse.com/langfuse/langfuse"]
+adr = ["11-10"]
+
+[[box]]
+id = "clickhouse"
+name = "ClickHouse"
+sub = "25.12.11.4 · events"
+icon = "Recall"
+x = 368
+y = 54
+pin = ["image:docker.io/clickhouse/clickhouse-server"]
+adr = ["11-10"]
+
+[[box]]
+id = "valkey"
+name = "Valkey"
+sub = "8.1.11 · work queue"
+icon = "Recall"
+x = 534
+y = 54
+pin = ["image:docker.io/valkey/valkey"]
+adr = ["11-10"]
+
+[[box]]
+id = "minio"
+name = "MinIO"
+sub = "digest 0a01100 · blobs"
+icon = "Recall"
+x = 36
+y = 130
+pin = ["digest:cgr.dev/chainguard/minio"]
+adr = ["11-10"]
+
+[[box]]
+id = "lfpg"
+name = "Postgres"
+sub = "17.11 · Langfuse data"
+icon = "Recall"
+x = 202
+y = 130
+pin = ["image:docker.io/library/postgres"]
+adr = ["11-10"]
+
+[[box]]
+id = "gate"
+name = "eval gate"
+sub = "repo code · intervals"
+icon = "Eval gate"
+x = 36
+y = 254
+adr = ["10-26", "11-09"]
+
+[[box]]
+id = "attest"
+name = "attestation"
+sub = "repo code · CI checks it"
+icon = "CI gate"
+x = 202
+y = 254
+adr = ["11-09"]
+
+[[box]]
+id = "python"
+name = "Python"
+sub = "3.13.18 · base image"
+icon = "CI gate"
+x = 36
+y = 378
+pin = ["image:python"]
+adr = []
+
+[[box]]
+id = "uv"
+name = "uv"
+sub = "unpinned · lockfile"
+icon = "CI gate"
+x = 202
+y = 378
+adr = []
+
+[[box]]
+id = "lint"
+name = "Ruff, mypy"
+sub = "0.17.3, 2.4.1 · checks"
+icon = "CI gate"
+x = 368
+y = 378
+pin = ["uv:ruff", "uv:mypy"]
+adr = []
+
+[[box]]
+id = "pipaudit"
+name = "pip-audit"
+sub = "unpinned · known flaws"
+icon = "CI gate"
+x = 534
+y = 378
+adr = []
+
+[[box]]
+id = "grype"
+name = "Grype"
+sub = "by hand · image scans"
+icon = "CI gate"
+x = 36
+y = 454
+adr = []
+
+[[box]]
+id = "adminer"
+name = "Adminer"
+sub = "6.1.1 · database UI"
+icon = "Recall"
+x = 202
+y = 454
+pin = ["image:adminer"]
+adr = ["10-21"]

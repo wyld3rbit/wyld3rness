@@ -13,20 +13,21 @@ A change to an answer-affecting file (the eval path's code, `code/examples/findy
 
 ## Writing the docs
 
-Every document here is one of four kinds, and each kind has a fixed shape. All four use plain language: short sentences in the active voice, every term and abbreviation defined at first use, one name per thing, the most important fact first, and nothing said twice. A fact lives in one place, and other documents point to it.
+Four kinds of document have a fixed shape, and guides such as `docs/evals.md` follow the code map's. All documents use plain language: short sentences in the active voice, every term and abbreviation defined at first use, one name per thing, the most important fact first, and nothing said twice. A fact lives in one place, and other documents point to it.
 
 **A decision record** (`docs/adr/`, one per phase) answers what was decided and why, so a reader can disagree with it.
 1. The decision in one or two sentences, its status and who decided.
 2. Background: only the context a reader lacks.
 3. The proposed change, with an interface example or a diagram.
-4. Why do it, and why not, side by side: the alternatives, the debt it creates, and what it conflicts with.
-5. The guiding principles that settle the trade-off, stated before the options.
-6. Done means: the baseline it is measured against, what happens when it fails, and the docs it updates.
-7. The top risks, each with its mitigation.
+4. The guiding principles that settle the trade-off, stated before the options.
+5. The blueprint searched, then why do it and why not, side by side: the alternatives, the debt it creates, and what it conflicts with.
+6. What would make it wrong.
+7. Done means: the baseline it is measured against, what happens when it fails, and the docs it updates.
+8. The top risks, each with its mitigation.
 
-**A research-log entry** (`docs/research-log.md`) answers one question with a measurement.
-1. The question in one line, then the answer at once.
-2. The protocol, committed before the run: the unit, the sample size, the method and the decision rule.
+**A research-log entry** (`docs/research-log.md`) answers one question with a measurement. A protocol entry comes first, committed before the run; the results entry follows it.
+1. The question in one line, then the answer at once (in the results entry).
+2. The protocol: the unit, the sample size, the method, and the decision rule.
 3. A no-change baseline first, so a setup bias shows before the real comparison.
 4. The analysis unit matches the unit that was varied (a storm, not a request).
 5. Results sliced by the segments that matter (each kind, each path), with any skew from one source named.
@@ -34,20 +35,22 @@ Every document here is one of four kinds, and each kind has a fixed shape. All f
 7. A failure or a surprise is logged like any other result. The entry recommends nothing: what to do goes in a decision record.
 
 **A code map** (the "Build on it" section of `docs/design.md`) answers where each part is and how to change it.
-1. What the part is, in one sentence.
-2. Where it lives: a short table of part, job and file.
-3. How to plug in or change it, as numbered steps, one action each.
+1. What the code is, in one sentence.
+2. Where each part lives: a short table of part, job, and file.
+3. How to plug in or change a part, as numbered steps, one action each.
 4. The rules the tests enforce, each with its test.
+5. The failure modes, in plain words.
+
 A code comment says why, not how, and changes with the code.
 
-**A README** answers whether this is for you and how to start.
+**A README** answers whether this is for you and how to start. A new README takes this shape; the root README is moving to it.
 1. One sentence on what it is.
 2. Who it is for, and who it is not for.
 3. Prerequisites and install.
 4. Usage, with an example that runs.
 5. How it works: the mechanism in a few lines and one picture.
 6. Failure modes and limits, in plain words.
-7. Links to the design, the decisions and the research log, then contributing and the license.
+7. Links to the design, the decisions, and the research log, then contributing and the license.
 
 ## License
 
