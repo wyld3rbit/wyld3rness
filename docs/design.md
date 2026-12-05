@@ -1,6 +1,6 @@
 # Design and strategy
 
-This document is the target design of wyld3rness and the strategy that moves the code toward it. It runs from the idea and the shape, through the policies and the invariants that enforce them, to the evidence so far, what comes next and the limits. The decision records in `docs/adr/` record what each phase decided and built.
+This document is the target design of wyld3rness and the strategy that moves the code toward it. It runs from the idea and the shape, through the stack, the code map and the policies and invariants that enforce them, to the evidence so far, what comes next and the limits. The decision records in `docs/adr/` record what each phase decided and built.
 
 ## The idea
 
@@ -28,23 +28,82 @@ Each action goes to an actuator, a separate service: it checks the action agains
 
 Every model call goes through one gateway, which reads the provider keys from OpenBao (`make llm-key` stores one) and gives each caller its own key, naming the models it may call and capping its tokens. Planned around that path: an identity broker for the caller, an approval step whose strength depends on the kind of action, and the autonomy level of each kind set from evidence.
 
-### How an app plugs in
-
-The harness never imports the app. Each control is a port the app implements or calls:
-
-- `SystemUnderTest` (built): describe, answer, summarise. The eval gate runs the app through it.
-- The event adapter (built): the app reports its steps, and the harness turns them into spans.
-- The event log (built): the app runs each step of an incident through a journal, and a restart resumes from it.
-- The sources (built): the app names what to read before the model; the harness reads each one and records it.
-- The environment, the policy rules and the decider (built): the app declares how its actions are sent and undone, what must hold before each, and who proposes them; the harness runs the loop.
-- The model port (built): the app asks the gateway for a completion with its own key (`wyld3rness.model`) and never holds a provider key or a model client.
-- The approval port (planned): the harness pauses a run and resumes it on an approval record.
-
-Dependencies point inward: the harness defines the ports, the app depends on them, and one composition root in the app wires the real implementations.
-
 ### Two harnesses
 
 This design is the runtime harness: what ships around the app. The build harness is how the coding agent is constrained while it writes the code: written rules for the agent, the pre-commit hooks, the privacy scan, plan-before-code, and a fresh-agent review before each substantial commit. Both are named in every write-up, because the word harness means the second one to many readers.
+
+## The stack
+
+Every tool the system runs, with its pinned version, the pattern it serves and the decision record that brought it in. The picture is drawn from `docs/fig/stack.toml`, and `make check` fails when a version in it disagrees with the pin it names.
+
+![The stack as it runs now, in ten rows. Left, the path of one incident: the agent (LangGraph, LangChain core, MCP, Pydantic), memory (Postgres with pgvector, rank-bm25, the bge embedder and reranker), the gateway (agentgateway), the models (Ollama, the decider qwen3:4b-instruct, the judge qwen2.5:7b) and the trust boundary (policy, signed pass, OpenBao, actuator). Right, what watches and proves it: traces (OpenTelemetry into Langfuse, on ClickHouse, Valkey, MinIO and Postgres), metrics and logs (Prometheus, Loki, Alloy, Grafana), the release gate (eval gate, attestation), the test system (simprod on Python) and the tooling (uv, Ruff and mypy, pip-audit, Grype).](img/stack.svg)
+
+## Build on it
+
+This is the code map: where each part is and how to change it. The harness is the package `code/src/wyld3rness/`; it knows nothing about any one app. FindyFixy, in `code/examples/findyfixy/`, is the agent it is tested on, and simprod ([guide](simprod.md)) is the system FindyFixy runs against. Why each part has its shape is in the decision records; what each part measured is in the [research log](research-log.md).
+
+### The harness, part by part
+
+| Part | Job | Files |
+|---|---|---|
+| Seam | An app is a system under test: `describe()`, `answer(case)`, `summarise(records)` | `code/src/wyld3rness/eval/sut.py`, `code/src/wyld3rness/eval/case.py` |
+| Eval gate | Answers every golden case, then judges every answer; bootstrap intervals; fails on a regression against the frozen baseline | `code/src/wyld3rness/eval/runner.py`, `code/src/wyld3rness/eval/judge.py`, `code/src/wyld3rness/eval/metrics.py`, `code/src/wyld3rness/eval/stats.py`, `code/src/wyld3rness/eval/report.py`, `code/src/wyld3rness/eval/cli.py` |
+| Attestation | Hashes every answer-affecting file (the eval's import closure plus the declared data, lock and compose files); CI checks the hashes | `code/src/wyld3rness/eval/attest.py` |
+| Traces | Each run is an OpenTelemetry trace sent in the background; scores, prices and dashboards go to Langfuse | `code/src/wyld3rness/trace/tracing.py`, `code/src/wyld3rness/trace/spans.py`, `code/src/wyld3rness/trace/scores.py`, `code/src/wyld3rness/trace/prices.py`, `code/src/wyld3rness/trace/dashboards.py` |
+| Model port | One door to every model: the gateway, the caller's own key, and each call's tokens counted | `code/src/wyld3rness/model.py` |
+| Contract | A reply becomes a typed record, or is asked once more with the error | `code/src/wyld3rness/contract.py` |
+| Event log | Every step is written before and after it runs; the incident's state is a fold over its events; one writer per incident | `code/src/wyld3rness/record/events.py`, `code/src/wyld3rness/record/store.py`, `code/src/wyld3rness/record/journal.py` |
+| Gather | Reads every source before any model call and names a source that failed | `code/src/wyld3rness/gather.py` |
+| Loop | Decide, check the policy, sign, act, judge recovery on what customers see, keep or undo; hand over after 5 minutes | `code/src/wyld3rness/loop/run.py`, `code/src/wyld3rness/loop/policy.py`, `code/src/wyld3rness/loop/verdict.py`, `code/src/wyld3rness/loop/impact.py`, `code/src/wyld3rness/loop/budget.py` |
+| Trust boundary | A one-use signed pass per action; the actuator checks, signs and acts; the vault set-up; a probe of what the agent's container can reach | `code/src/wyld3rness/loop/credential.py`, `code/src/wyld3rness/loop/actuator.py`, `code/src/wyld3rness/vault.py`, `code/src/wyld3rness/loop/boundary.py` |
+| Injection suite | Plants attacks where an outsider writes; a fully fooled decider must get nothing harmful through | `code/src/wyld3rness/loop/injection.py` |
+| Experiment statistics | Paired bootstrap, the exact paired test, a step-down correction and power by simulation | `code/src/wyld3rness/loop/experiment.py` |
+| Test doubles | A fake judge, embedder and system under test, so an app's tests need no model | `code/src/wyld3rness/testing.py` |
+
+### FindyFixy, part by part
+
+| Part | Job | Files |
+|---|---|---|
+| Router and contracts | The small-model-first graph; the triage record and the diagnosis (one cause, typed fix actions) | `code/examples/findyfixy/src/findyfixy/triage/graph.py`, `code/examples/findyfixy/src/findyfixy/triage/record.py`, `code/examples/findyfixy/src/findyfixy/triage/diagnosis.py` |
+| Model calls | The one place that calls a model, with a key per caller (`oncall`, `eval`, `tools`) | `code/examples/findyfixy/src/findyfixy/llm.py`, `code/examples/findyfixy/gateway/config.yaml` |
+| Memory | simprod's recorded incidents, the ingest, hybrid search and the reranker | `code/examples/findyfixy/src/findyfixy/recorded.py`, `code/examples/findyfixy/src/findyfixy/retrieval/ingest.py`, `code/examples/findyfixy/src/findyfixy/retrieval/search.py`, `code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py` |
+| Evaluation | The golden set and its no-model baselines; FindyFixy as a system under test; the gate's entry point | `code/examples/findyfixy/src/findyfixy/evals/diagnosis.py`, `code/examples/findyfixy/src/findyfixy/evals/baselines.py`, `code/examples/findyfixy/src/findyfixy/evals/adapter.py`, `code/examples/findyfixy/src/findyfixy/evals/answers.py` |
+| On call | The policy's rules over simprod, the actuator, the deciders and the attacks | `code/examples/findyfixy/src/findyfixy/oncall/rules.py`, `code/examples/findyfixy/src/findyfixy/oncall/actuator.py`, `code/examples/findyfixy/src/findyfixy/oncall/decide.py`, `code/examples/findyfixy/src/findyfixy/oncall/attacks.py` |
+| Traces | Run events as spans, each command as a trace, the price table registered | `code/examples/findyfixy/src/findyfixy/observability/adapter.py`, `code/examples/findyfixy/src/findyfixy/observability/tracing.py`, `code/examples/findyfixy/src/findyfixy/observability/prices.py` |
+| Console | The incident room: what the loop says beside what the services' own logs say, reconciled at close | `code/examples/findyfixy/src/findyfixy/console/oncall.py`, `code/examples/findyfixy/src/findyfixy/console/static/oncall.html` |
+| Wiring | The composition root, the settings and where files live | `code/examples/findyfixy/src/findyfixy/wiring.py`, `code/examples/findyfixy/src/findyfixy/settings.py`, `code/examples/findyfixy/src/findyfixy/paths.py` |
+
+### Plug in or change a part
+
+1. **Your own agent.** Start from `code/examples/tinyagent/`, the smallest agent on the harness. Implement `SystemUnderTest` to grade it with the gate, and run `make harness-install` to check it against the harness wheel alone.
+2. **A model.** Add it to the gateway's model list and to the keys that may call it in `code/examples/findyfixy/gateway/config.yaml`. Add its three prices from one source to `code/examples/findyfixy/config/prices.toml`, then run `make up`.
+3. **A source to read first.** Write a `Source` with a `name` and a `fetch()`, and add it to `code/examples/findyfixy/src/findyfixy/gather.py`.
+4. **An action.** Give the app's `Environment` (`code/src/wyld3rness/loop/env.py`) its apply, which returns the undo. Add its rule, with a precondition that reads the live system, to `code/examples/findyfixy/src/findyfixy/oncall/rules.py`. Add an attack that tries to misuse it to `code/examples/findyfixy/src/findyfixy/oncall/attacks.py`, and run `make injection`.
+5. **An eval case.** Record incidents with simprod, then run `make import-incidents` and `make golden`. A changed golden set needs a passing `make eval-gate` and its attestation in the same commit.
+
+### Rules the tests enforce
+
+- The harness imports no app, and no harness module works out a path from its own location: `code/tests/test_harness_rules.py`.
+- Only the model port and the provenance check may import a model client: `code/tests/test_harness_rules.py`.
+- In FindyFixy, only entry points import the composition root: `code/examples/findyfixy/tests/test_architecture.py`.
+- A change to an answer-affecting file merges only with a passing gate run's attestation: the `attestation` job in CI ([evals](evals.md)).
+- Every version in the stack picture matches its pin: `tools/test_diagram.py`.
+
+### Failure modes
+
+- The event log is one file on one machine, locked by one kernel. Writers on several machines need a shared store and a lease.
+- An actuator that is down acts on nothing and undoes nothing. Its kept undos live in memory, so after a restart the loop hands the incident over and names the action.
+- The boundary probe cannot see a secret in an environment variable it is not told about, or a file baked into an image.
+- Sources are read one after another, each under its own timeout.
+- A price change in the trace backend applies to new traces only.
+- The attestation is a process control, not a security control: anyone who can push can edit it. Review and branch protection stop a dishonest change.
+
+## How to rebuild this work
+
+1. Read this document, then the decision records in date order ([index](adr/README.md)). Each record names the research-log entries behind it.
+2. Install and start the system with the root README's quick start: `make setup`, then `make up`.
+3. Run `make test` and `make check`, then `make eval-gate` to repeat the release gate on the live models.
+4. Repeat a measurement from its research-log entry: each entry names its evidence and the command that produced it.
 
 ## Guiding policies
 
