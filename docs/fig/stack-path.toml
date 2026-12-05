@@ -1,0 +1,254 @@
+# The layers an incident meets, in order, with each tool's version where it is pinned.
+# Drawn by tools/diagram.py into docs/img/stack-path.svg; edit this file, not the picture.
+# A box's `pin` names where its version is pinned; the kinds are listed in `pinned()` in tools/test_diagram.py,
+# which fails when the box disagrees with its pin. A box's `adr` lists the decision records that adopted it, and each
+# row's label names exactly the union of its boxes' records (tested).
+caption = "1 to 6: the layers an incident meets, in order."
+width = 740
+height = 818
+
+[[zone]]
+label = "1 · test system: simulated payments with injected faults (ADR 11-29, 12-01)"
+x = 20
+y = 20
+w = 700
+h = 112
+
+[[zone]]
+label = "2 · metrics and logs: what people watch; the agent reads simprod directly for now (ADR 12-01)"
+x = 20
+y = 140
+w = 700
+h = 112
+
+[[zone]]
+label = "3 · agent: code owns the flow, the model makes two choices (ADR 10-17, 10-20, 11-29)"
+x = 20
+y = 260
+w = 700
+h = 188
+
+[[zone]]
+label = "4 · memory: hybrid recall, keywords and vectors, then a reranker (ADR 10-21, 10-25)"
+x = 20
+y = 456
+w = 700
+h = 112
+
+[[zone]]
+label = "5 · gateway and models: one door, a key per caller, local open weights (ADR 10-26, 12-01)"
+x = 20
+y = 576
+w = 700
+h = 112
+
+[[zone]]
+label = "6 · trust boundary: one-use passes, rules in code, a separate actuator (ADR 11-29, 12-01)"
+x = 20
+y = 696
+w = 700
+h = 112
+
+[[box]]
+id = "simprod"
+name = "simprod"
+sub = "repo code · 8 faults"
+icon = "Question"
+x = 46
+y = 54
+adr = ["11-29", "12-01"]
+
+[[box]]
+id = "prometheus"
+name = "Prometheus"
+sub = "v3.16.0 · metrics"
+icon = "Tracing"
+x = 46
+y = 174
+pin = ["image:prom/prometheus"]
+adr = ["12-01"]
+
+[[box]]
+id = "loki"
+name = "Loki"
+sub = "3.7.10 · logs"
+icon = "Tracing"
+x = 212
+y = 174
+pin = ["image:grafana/loki"]
+adr = ["12-01"]
+
+[[box]]
+id = "alloy"
+name = "Alloy"
+sub = "v1.22.0 · collector"
+icon = "Tracing"
+x = 378
+y = 174
+pin = ["image:grafana/alloy"]
+adr = ["12-01"]
+
+[[box]]
+id = "grafana"
+name = "Grafana"
+sub = "13.3.2 · dashboards"
+icon = "Tracing"
+x = 544
+y = 174
+pin = ["image:grafana/grafana"]
+adr = ["12-01"]
+
+[[box]]
+id = "loop"
+name = "incident loop"
+sub = "repo code · event log"
+icon = "Route"
+x = 46
+y = 294
+adr = ["11-29"]
+
+[[box]]
+id = "langgraph"
+name = "LangGraph"
+sub = "1.2.16 · router graph"
+icon = "Route"
+x = 212
+y = 294
+pin = ["uv:langgraph"]
+adr = ["10-17"]
+
+[[box]]
+id = "langchain"
+name = "LangChain core"
+sub = "1.6.12 · messages"
+icon = "Route"
+x = 378
+y = 294
+pin = ["uv:langchain-core"]
+adr = []
+
+[[box]]
+id = "pydantic"
+name = "Pydantic"
+sub = "2.14.1 · typed output"
+icon = "Validate"
+x = 544
+y = 294
+pin = ["uv:pydantic"]
+adr = ["10-20"]
+
+[[box]]
+id = "mcp"
+name = "MCP"
+sub = "1.30.0 · tool path"
+icon = "Investigate"
+x = 46
+y = 370
+pin = ["uv:mcp"]
+adr = ["10-20"]
+
+[[box]]
+id = "pgvector"
+name = "Postgres"
+sub = "pg16 · pgvector"
+icon = "Recall"
+x = 46
+y = 490
+pin = ["image:pgvector/pgvector"]
+adr = ["10-21"]
+
+[[box]]
+id = "bm25"
+name = "rank-bm25"
+sub = "0.2.2 · keyword search"
+icon = "Investigate"
+x = 212
+y = 490
+pin = ["uv:rank-bm25"]
+adr = ["10-25"]
+
+[[box]]
+id = "bge"
+name = "bge-small"
+sub = "en-v1.5 · 5c38ec7"
+icon = "Recall"
+x = 378
+y = 490
+pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_NAME", "const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_REVISION"]
+adr = ["10-21"]
+
+[[box]]
+id = "rerank"
+name = "bge-reranker"
+sub = "base · 2cfc18c"
+icon = "Recall"
+x = 544
+y = 490
+pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_NAME", "const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_REVISION"]
+adr = ["10-25"]
+
+[[box]]
+id = "agentgateway"
+name = "agentgateway"
+sub = "v1.7.0 · model door"
+icon = "Gateway"
+x = 46
+y = 610
+pin = ["image:cr.agentgateway.dev/agentgateway"]
+adr = ["12-01"]
+
+[[box]]
+id = "ollama"
+name = "Ollama"
+sub = "host install · runtime"
+icon = "Small model"
+x = 212
+y = 610
+adr = []
+
+[[box]]
+id = "decider"
+name = "decider"
+sub = "qwen3:4b-instruct"
+icon = "Small model"
+x = 378
+y = 610
+pin = ["attested:small_model"]
+adr = ["10-26"]
+
+[[box]]
+id = "policy"
+name = "policy"
+sub = "repo code · per action"
+icon = "Policy"
+x = 46
+y = 730
+adr = ["11-29"]
+
+[[box]]
+id = "pass"
+name = "signed pass"
+sub = "repo code · one use"
+icon = "Policy"
+x = 212
+y = 730
+adr = ["11-29", "12-01"]
+
+[[box]]
+id = "openbao"
+name = "OpenBao"
+sub = "2.7.2 · signing keys"
+icon = "Policy"
+x = 378
+y = 730
+pin = ["base:code/infra/openbao/Dockerfile"]
+adr = ["12-01"]
+
+[[box]]
+id = "actuator"
+name = "actuator"
+sub = "repo code · undo"
+icon = "Deploy tool"
+x = 544
+y = 730
+adr = ["12-01"]

@@ -23,12 +23,11 @@ make audit     # known vulnerabilities and startup hooks; required after any cha
 make eval-gate # the answer-quality gate on live models, many minutes
 ```
 
-Install the hooks once with the `hooks` target in `code/Makefile`. The pre-commit hook runs the checks above, and the eval gate on exactly the staged files when an answer-affecting file changed.
+Install the hooks once with the `hooks` target in `code/Makefile`; what each runs is in [docs/hooks.md](docs/hooks.md).
 
 ## Rules the checks enforce
 
-- The harness imports only the standard library, its declared dependencies and itself (`code/tests/test_harness_rules.py`).
-- A change to an answer-affecting file needs a passing eval gate run and its attestation in the same commit (`docs/evals.md`).
+The rules the tests enforce, and the test behind each, are in [the code map](docs/design.md#rules-the-tests-enforce).
 - Docs may not name a file or make target that does not exist, or a count that goes stale (`tools/check_docs.py`).
 - No personal data, secrets, local paths or host names anywhere (`tools/scan_private.py`).
 
@@ -39,3 +38,5 @@ Install the hooks once with the `hooks` target in `code/Makefile`. The pre-commi
 - Container images are pinned by digest.
 - Resolve files from the project root in code, never from the current directory.
 - Keep `README.md` true in the same commit as the change it describes.
+- Read `docs/design.md` first, for the design, the stack, and the code map.
+- Write every document in the shape its kind has in `CONTRIBUTING.md` ("Writing the docs").
