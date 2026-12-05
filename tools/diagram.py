@@ -1,10 +1,10 @@
-"""Draw each decision diagram from its spec file: one source per picture, with the live page's own icons.
+"""Draw each decision diagram and design picture from its spec file: one source per picture, with the live page's own icons.
 
     docs/adr/fig/<name>.toml ──► docs/adr/img/<name>.svg                 (the ADR shows it)
                                   └─► the live page, between <!-- diagram <name> --> markers
                                        (the console shows it under "Where it runs")
-    docs/fig/<name>.toml     ──► docs/img/<name>.svg                     (the design document and
-                                                                          READMEs show it; no page copy)
+    docs/fig/<name>.toml     ──► docs/img/<name>.svg                     (the design document
+                                                                          shows it; no page copy)
 
 Why two folders: an ADR picture records a decision as it was made, and the
 console shows it beside the decision. A docs picture shows the system as it is

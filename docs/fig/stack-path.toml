@@ -1,17 +1,11 @@
 # The layers an incident meets, in order, with each tool's version where it is pinned.
 # Drawn by tools/diagram.py into docs/img/stack-path.svg; edit this file, not the picture.
-# A box's `pin` names where its version is pinned; tools/test_diagram.py fails when the box disagrees with it:
-#   image:<name>         the tag every compose file and Dockerfile gives the image
-#   digest:<name>        an image pinned only by digest: its first 7 hex characters
-#   uv:<package>         the version code/uv.lock locks
-#   attested:<key>       the setting the attested gate run recorded (FindyFixy's evals/attestation.json)
-#   const:<file>:<NAME>  a string constant in a source file (a 40-character revision shows as its first 7)
-#   base:<Dockerfile>    the version a digest-pinned base image's `# Base: <name> <version>` line records
-# A box's `adr` lists the decision records that adopted it; each row's label names exactly the union of its boxes'
-# records (tested), and the tracker opens each record with the tools that name it.
-caption = "1 to 7: the layers an incident meets, in order, with each tool's version where it is pinned."
+# A box's `pin` names where its version is pinned; the kinds are listed in `pinned()` in tools/test_diagram.py,
+# which fails when the box disagrees with its pin. A box's `adr` lists the decision records that adopted it, and each
+# row's label names exactly the union of its boxes' records (tested).
+caption = "1 to 6: the layers an incident meets, in order."
 width = 740
-height = 972
+height = 818
 
 [[zone]]
 label = "1 · test system: simulated payments with injected faults (ADR 11-29, 12-01)"
@@ -23,51 +17,44 @@ h = 112
 [[zone]]
 label = "2 · metrics and logs: the agent reads the metrics, and log lines only as counts (ADR 12-01)"
 x = 20
-y = 144
+y = 140
 w = 700
 h = 112
 
 [[zone]]
 label = "3 · agent: code owns the flow, the model makes two choices (ADR 10-17, 10-20, 11-29)"
 x = 20
-y = 268
+y = 260
 w = 700
 h = 188
 
 [[zone]]
 label = "4 · memory: hybrid recall, keywords and vectors, then a reranker (ADR 10-21, 10-25)"
 x = 20
-y = 468
+y = 456
 w = 700
 h = 112
 
 [[zone]]
-label = "5 · gateway: one door to every model, a key and a token cap per caller (ADR 12-01)"
+label = "5 · gateway and models: one door, a key per caller, local open weights (ADR 10-17, 10-26, 12-01)"
 x = 20
-y = 592
+y = 576
 w = 700
 h = 112
 
 [[zone]]
-label = "6 · models: local, open weights, one 4B model with escalation off (ADR 10-17, 10-26)"
+label = "6 · trust boundary: one-use passes, rules in code, a separate actuator (ADR 11-29, 12-01)"
 x = 20
-y = 716
-w = 700
-h = 112
-
-[[zone]]
-label = "7 · trust boundary: one-use signed passes, rules in code, a separate actuator (ADR 11-29, 12-01)"
-x = 20
-y = 840
+y = 696
 w = 700
 h = 112
 
 [[box]]
 id = "simprod"
 name = "simprod"
-sub = "repo code · 8 fault kinds"
+sub = "repo code · 8 faults"
 icon = "Question"
-x = 36
+x = 46
 y = 54
 adr = ["11-29", "12-01"]
 
@@ -76,8 +63,8 @@ id = "prometheus"
 name = "Prometheus"
 sub = "v3.16.0 · metrics"
 icon = "Tracing"
-x = 36
-y = 178
+x = 46
+y = 174
 pin = ["image:prom/prometheus"]
 adr = ["12-01"]
 
@@ -86,8 +73,8 @@ id = "loki"
 name = "Loki"
 sub = "3.7.10 · logs"
 icon = "Tracing"
-x = 202
-y = 178
+x = 212
+y = 174
 pin = ["image:grafana/loki"]
 adr = ["12-01"]
 
@@ -96,8 +83,8 @@ id = "alloy"
 name = "Alloy"
 sub = "v1.22.0 · collector"
 icon = "Tracing"
-x = 368
-y = 178
+x = 378
+y = 174
 pin = ["image:grafana/alloy"]
 adr = ["12-01"]
 
@@ -106,8 +93,8 @@ id = "grafana"
 name = "Grafana"
 sub = "13.3.2 · dashboards"
 icon = "Tracing"
-x = 534
-y = 178
+x = 544
+y = 174
 pin = ["image:grafana/grafana"]
 adr = ["12-01"]
 
@@ -116,8 +103,8 @@ id = "loop"
 name = "incident loop"
 sub = "repo code · event log"
 icon = "Route"
-x = 36
-y = 302
+x = 46
+y = 294
 adr = ["11-29"]
 
 [[box]]
@@ -125,48 +112,48 @@ id = "langgraph"
 name = "LangGraph"
 sub = "1.2.16 · router graph"
 icon = "Route"
-x = 202
-y = 302
+x = 212
+y = 294
 pin = ["uv:langgraph"]
 adr = ["10-17"]
 
 [[box]]
 id = "langchain"
 name = "LangChain core"
-sub = "1.6.12 · messages, tools"
+sub = "1.6.12 · messages"
 icon = "Route"
-x = 368
-y = 302
+x = 378
+y = 294
 pin = ["uv:langchain-core"]
 adr = ["10-17", "10-20"]
-
-[[box]]
-id = "mcp"
-name = "MCP"
-sub = "1.30.0 · tool servers"
-icon = "Investigate"
-x = 36
-y = 378
-pin = ["uv:mcp"]
-adr = ["10-20"]
 
 [[box]]
 id = "pydantic"
 name = "Pydantic"
 sub = "2.14.1 · typed output"
 icon = "Validate"
-x = 534
-y = 302
+x = 544
+y = 294
 pin = ["uv:pydantic"]
+adr = ["10-20"]
+
+[[box]]
+id = "mcp"
+name = "MCP"
+sub = "1.30.0 · tool servers"
+icon = "Investigate"
+x = 46
+y = 370
+pin = ["uv:mcp"]
 adr = ["10-20"]
 
 [[box]]
 id = "pgvector"
 name = "Postgres"
-sub = "pg16 · vector store"
+sub = "pg16 · pgvector"
 icon = "Recall"
-x = 36
-y = 502
+x = 46
+y = 490
 pin = ["image:pgvector/pgvector"]
 adr = ["10-21"]
 
@@ -175,29 +162,29 @@ id = "bm25"
 name = "rank-bm25"
 sub = "0.2.2 · keyword search"
 icon = "Investigate"
-x = 202
-y = 502
+x = 212
+y = 490
 pin = ["uv:rank-bm25"]
 adr = ["10-25"]
 
 [[box]]
 id = "bge"
-name = "bge-small-en-v1.5"
-sub = "rev 5c38ec7 · vectors"
-icon = "Investigate"
-x = 368
-y = 502
-pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_NAME", "const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_REVISION"]
+name = "bge-small"
+sub = "en-v1.5 · 5c38ec7"
+icon = "Recall"
+x = 378
+y = 490
+pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/ingest.py:MODEL_REVISION"]
 adr = ["10-21"]
 
 [[box]]
 id = "rerank"
-name = "bge-reranker-base"
-sub = "rev 2cfc18c · rerank"
-icon = "Investigate"
-x = 534
-y = 502
-pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_NAME", "const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_REVISION"]
+name = "bge-reranker"
+sub = "base · 2cfc18c"
+icon = "Recall"
+x = 544
+y = 490
+pin = ["const:code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py:RERANKER_REVISION"]
 adr = ["10-25"]
 
 [[box]]
@@ -205,8 +192,8 @@ id = "agentgateway"
 name = "agentgateway"
 sub = "v1.7.0 · model door"
 icon = "Gateway"
-x = 36
-y = 626
+x = 46
+y = 610
 pin = ["image:cr.agentgateway.dev/agentgateway"]
 adr = ["12-01"]
 
@@ -215,8 +202,8 @@ id = "ollama"
 name = "Ollama"
 sub = "host install · runtime"
 icon = "Small model"
-x = 36
-y = 750
+x = 212
+y = 610
 adr = ["10-17"]
 
 [[box]]
@@ -224,8 +211,8 @@ id = "decider"
 name = "decider"
 sub = "qwen3:4b-instruct"
 icon = "Small model"
-x = 202
-y = 750
+x = 378
+y = 610
 pin = ["attested:small_model"]
 adr = ["10-26"]
 
@@ -234,8 +221,8 @@ id = "policy"
 name = "policy"
 sub = "repo code · per action"
 icon = "Policy"
-x = 36
-y = 874
+x = 46
+y = 730
 adr = ["11-29"]
 
 [[box]]
@@ -243,8 +230,8 @@ id = "pass"
 name = "signed pass"
 sub = "repo code · one use"
 icon = "Policy"
-x = 202
-y = 874
+x = 212
+y = 730
 adr = ["11-29", "12-01"]
 
 [[box]]
@@ -252,16 +239,16 @@ id = "openbao"
 name = "OpenBao"
 sub = "2.7.2 · signing keys"
 icon = "Policy"
-x = 368
-y = 874
+x = 378
+y = 730
 pin = ["base:code/infra/openbao/Dockerfile"]
 adr = ["11-29", "12-01"]
 
 [[box]]
 id = "actuator"
 name = "actuator"
-sub = "repo code · keeps undo"
+sub = "repo code · undo"
 icon = "Deploy tool"
-x = 534
-y = 874
+x = 544
+y = 730
 adr = ["12-01"]
