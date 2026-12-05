@@ -1,19 +1,15 @@
-"""Draw each decision diagram and design picture from its spec file: one source per picture, with the live page's own icons.
+"""Draw each decision diagram and design picture from its spec file: one source per picture, with the frozen architecture page's icons.
 
-    docs/adr/fig/<name>.toml ──► docs/adr/img/<name>.svg                 (the ADR shows it)
-                                  └─► the live page, between <!-- diagram <name> --> markers
-                                       (the console shows it under "Where it runs")
-    docs/fig/<name>.toml     ──► docs/img/<name>.svg                     (the design document
-                                                                          shows it; no page copy)
+    docs/adr/fig/<name>.toml ──► docs/adr/img/<name>.svg     (the ADR shows it)
+    docs/fig/<name>.toml     ──► docs/img/<name>.svg         (the design document shows it)
 
-Why two folders: an ADR picture records a decision as it was made, and the
-console shows it beside the decision. A docs picture shows the system as it is
+Why two folders: an ADR picture records a decision as it was made. A docs picture shows the system as it is
 now and changes with it, so it has no place in a dated record.
 
-Why a spec and not the live page: the page draws the logical flow (what talks to
+Why a spec and not the architecture page: the page draws the logical flow (what talks to
 what), while a decision often needs another view, such as where each part runs.
 Why not Mermaid: it has no Lucide icons. The spec holds only layout and words;
-each box's icon is taken from the box of that name on the live page, so icons and
+each box's icon is taken from the box of that name on the frozen architecture page, so icons and
 colours have one source too (the page's pinned Lucide 0.460.0, see NOTICE).
 
 A spec has zones (labelled areas: a machine, a container, a network), boxes
@@ -25,8 +21,8 @@ segment, beside it when that segment is vertical. Class names start with `dg-`, 
 inside the page can neither restyle the page nor be counted as one of its
 nodes by the page's own checks (code/examples/findyfixy/tests/test_page_truth.py).
 
-The drift guard is a test (tools/test_diagram.py): every committed picture,
-and every copy in the page, must equal a fresh render of its spec. Edit a
+The drift guard is a test (tools/test_diagram.py): every committed picture
+must equal a fresh render of its spec. Edit a
 picture by hand and `make check` fails.
 
 Run from the training root: `make adr-snapshot` (it draws these too). Standard library only.
@@ -195,7 +191,7 @@ def render(spec_text: str, page: str) -> str:
             _status(b, where),
         )
         if box.icon not in icons:
-            raise SpecError(f"{where}: no box named {box.icon!r} on the live page to take an icon from")
+            raise SpecError(f"{where}: no box named {box.icon!r} on the architecture page to take an icon from")
         if box.id in boxes:
             raise SpecError(f"{where}: id {box.id!r} is used twice")
         boxes[box.id] = box
@@ -251,35 +247,14 @@ def doc_specs() -> list[Path]:
     return sorted(DOC_SPECS.glob("*.toml"))
 
 
-def region(name: str) -> re.Pattern[str]:
-    """The page region that holds diagram `name`'s copy."""
-    return re.compile(rf"(<!-- diagram {re.escape(name)} -->\n)(.*?)(<!-- /diagram -->)", re.S)
-
-
-def page_copy(page: str, name: str) -> str | None:
-    """The copy of diagram `name` inside the page, or None when the page has no region for it. Pure."""
-    found = region(name).search(page)
-    return found.group(2) if found else None
-
-
-def with_copy(page: str, name: str, svg: str) -> str:
-    """The page with diagram `name`'s region holding `svg`. Raises SpecError if the page has no such region. Pure."""
-    if page_copy(page, name) is None:
-        raise SpecError(f"the live page has no <!-- diagram {name} --> region")
-    return region(name).sub(lambda m: m.group(1) + svg + m.group(3), page, count=1)
-
-
 def main() -> int:
-    """Draw every ADR spec into its picture and the page's region for it, then every docs spec into its picture."""
+    """Draw every ADR spec into its picture, then every docs spec into its picture. The page is only read, for its icons."""
     page = PAGE.read_text()
     OUT.mkdir(parents=True, exist_ok=True)
     for spec in specs():
         svg = render(spec.read_text(), page)
         (OUT / f"{spec.stem}.svg").write_text(svg)
-        if page_copy(page, spec.stem) is not None:  # the page shows a decision's diagram only where it has a region for it
-            page = with_copy(page, spec.stem, svg)
         print(f"wrote {(OUT / f'{spec.stem}.svg').relative_to(ROOT)}")
-    PAGE.write_text(page)
     DOC_OUT.mkdir(parents=True, exist_ok=True)
     for spec in doc_specs():
         (DOC_OUT / f"{spec.stem}.svg").write_text(render(spec.read_text(), page))

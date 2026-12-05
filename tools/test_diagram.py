@@ -1,4 +1,4 @@
-"""Tests for tools/diagram.py: every picture and every copy in the live page equals a fresh render of its spec.
+"""Tests for tools/diagram.py: every picture equals a fresh render of its spec.
 
 Run from the training root: `make check`.
 """
@@ -52,15 +52,12 @@ status = "planned"
 def test_every_committed_picture_equals_a_fresh_render(spec) -> None:
     fresh = diagram.render(spec.read_text(), PAGE)
     assert (diagram.OUT / f"{spec.stem}.svg").read_text() == fresh, "run `make adr-snapshot` and commit the picture"
-    copy = diagram.page_copy(PAGE, spec.stem)
-    assert copy is None or copy == fresh, "the live page's copy differs: run `make adr-snapshot`"
 
 
 @pytest.mark.parametrize("spec", diagram.doc_specs(), ids=lambda p: p.stem)
 def test_every_docs_picture_equals_a_fresh_render(spec) -> None:
     fresh = diagram.render(spec.read_text(), PAGE)
     assert (diagram.DOC_OUT / f"{spec.stem}.svg").read_text() == fresh, "run `make adr-snapshot` and commit the picture"
-    assert diagram.page_copy(PAGE, spec.stem) is None, "a docs picture has no copy in the live page"
 
 
 def test_there_is_at_least_one_spec() -> None:
@@ -107,9 +104,6 @@ def test_a_spec_naming_something_that_does_not_exist_fails(change, message) -> N
         diagram.render(SPEC.replace(*change), PAGE)
 
 
-def test_a_page_without_the_region_is_refused() -> None:
-    with pytest.raises(diagram.SpecError, match="no <!-- diagram missing --> region"):
-        diagram.with_copy(PAGE, "missing", "<svg/>")
 
 
 # The stack pictures name exact versions, so each one is checked against the pin it names.
@@ -117,7 +111,7 @@ STACKS = sorted(diagram.DOC_SPECS.glob("stack-*.toml"))
 HASH = re.compile(r"[0-9a-f]{40}")
 # A version is digits, a dot and digits, not glued to another number (so "qwen2.5" and "en-v1.5" count).
 VERSION = re.compile(r"(?<![\d.])\d+\.\d+")
-# The tracked files that pin images: each compose file and Dockerfile two folders under code/.
+# The files that pin images: each compose file and Dockerfile two folders under code/.
 IMAGE_FILES = [*diagram.ROOT.glob("code/*/*/docker-compose.yml"), *diagram.ROOT.glob("code/*/*/Dockerfile")]
 
 

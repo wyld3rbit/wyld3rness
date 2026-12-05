@@ -50,7 +50,7 @@ To put your own agent on the harness, start from `code/examples/tinyagent/`, an 
 
 ## How it works
 
-![The two planes, live: one incident moves through what is built, from the alert through the agent and down the trust boundary of policy, signing, and verify, back to the agent when a fix is undone, and out to a person after 5 minutes, with paging planned. Every model call is charged to the budget, and the agent and the harness both record every step. Solid is built, dashed is planned.](docs/img/target-design.svg)
+![The two planes, live: the agent as the data plane, the harness as the control plane around it with its trust boundary of policy, signing, and verify, and one incident moving through what is built and out to a person after 5 minutes, with paging planned. Solid is built, dashed is planned.](docs/img/target-design.svg)
 
 The model runs inside the agent, the data plane, and nothing it decides touches a system directly; the harness around it, with the trust boundary at its center, is the control plane. The chain answers: a runbook's rule first when one matches, and the model when none does or the rule's fix fails. Either answer leaves the agent as a proposal, and the proposal has to pass through the trust boundary. The policy checks it against rules that read the live system for every action that can do harm, a pass is signed for each action, and the harness applies each action and watches customers. A fix that does not help is undone, and the model hears why before its next try. After 5 minutes without a fix, the loop stops and leaves the incident for a person; paging that person is planned.
 
@@ -58,9 +58,9 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 
 1. **It is wrong and sure of it.** In traced runs, a small model's self-rated confidence never fell below 0.7, even on an answer whose claims its evidence barely supported, so its confidence decides nothing. Whether a change may run, whether it worked, and when to stop are decided from facts the model cannot write. This split follows [12-Factor Agents](https://github.com/humanlayer/12-factor-agents).
 2. **Its fix looks right and does not help.** The harness watches what customers see and undoes the change unless they recover and stay recovered. Undos, which restore a value from before the change, are signed but not checked by the policy. ([invariants](docs/design.md#invariants))
-3. **Someone else wrote what it reads.** A customer can spell an instruction in an account key, and a past incident's recorded fix can be poisoned. The policy checks facts the attacker cannot write. The agent asks an actuator, a separate service, which checks the change against the rules again, has a one-use pass signed for exactly that change with a key the agent never holds, carries it out, and keeps its undo; the service that runs it checks the pass and whom it was signed for. The agent's container holds only its key to the model gateway, its actuator token, and its event log folder (plus a read-only model cache), so a hijacked package inside it can reach neither the vault (OpenBao, which holds the keys), nor another caller's key, nor the container runtime, and a probe checks that before every run (`make injection` plants such attacks).
+3. **Someone else wrote what it reads.** A customer can spell an instruction in an account key, and a past incident's recorded fix can be poisoned. The policy checks facts the attacker cannot write, and a separate actuator signs a one-use pass for each change with a key the agent never holds, so a hijacked agent can reach neither the vault (OpenBao, which holds the keys) nor the container runtime ([one incident end to end](docs/design.md#one-incident-end-to-end); `make injection` plants such attacks).
 4. **It crashes halfway through a change.** The event log writes each step's intent before it runs, so a restart never sends an action twice. After a restart, the loop undoes what is in force and hands the incident over, unless the log already shows the incident resolved.
-5. **It spends money in a loop.** Each model call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made. What each call cost is recorded in the incident's event log as it settles, and the incident room shows each incident's spend against its limit. Every call goes through one gateway, which reads the provider keys from the vault (`make llm-key` stores one) and gives each caller its own key, naming the models it may call and capping its tokens.
+5. **It spends money in a loop.** Each model call reserves its worst-case cost from the incident's budget first, and a call that does not fit is never made. What each call cost is recorded in the incident's event log as it settles, and the incident room shows each incident's spend against its limit. Every call goes through one gateway, with a key per caller (`make llm-key` stores a provider key).
 6. **The runbook can be wrong too.** A rule written by a person can target the wrong deploy. Its fix goes through the same policy as the model's.
 
 <details>
@@ -86,11 +86,11 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 This is a research prototype, run on one machine with local models, synthetic data, and a simulated production. Nothing here is evidence of safety on real systems.
 
-- The agent's diagnosis is weak where it matters: across the message queue it misses a whole kind of incident, and no held-out storm has yet run the current cause search. In the first held-out storms, before it, the model alone handed over incidents of exactly the kinds the eval gate then scored lowest.
+- The diagnosis misses a whole kind of incident across the message queue, and no held-out storm has run the current cause search.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
-- No answering model's bytes are pinned, so a model swapped under the same name would change answers without failing a run.
-- The event log is one file on one machine, and an actuator restart loses its kept undos, so the incident is handed over.
-- Every control trusts one developer. The attestation, a hash of every answer-affecting file written by a passing gate run, is a process control, not a security control.
+- No answering model's bytes are pinned.
+- The event log is one file on one machine, and an actuator restart loses its kept undos.
+- Every control trusts one developer.
 
 The design document gives these with their evidence ([evidence so far](docs/design.md#evidence-so-far)), and the code's own [failure modes](docs/design.md#failure-modes) and [limits](docs/design.md#limits).
 

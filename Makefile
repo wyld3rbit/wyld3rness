@@ -26,7 +26,7 @@ help:
 	@echo "See test cases:   make golden   make case ID=g07"
 	@echo "Freeze baseline:  make eval-freeze REPORT=examples/findyfixy/reports/eval-<timestamp>.json"
 	@echo "Compare runs:     make eval-compare REPORT=examples/findyfixy/reports/eval-<timestamp>.json"
-	@echo "Decision records:  make adr-snapshot   (redraw the diagram in each ADR and each decision diagram)"
+	@echo "Decision records:  make adr-snapshot   (redraw the ADR diagrams and the design's stack pictures)"
 	@echo "Before a commit:  make check   make audit"
 
 # Product targets: see code/Makefile for what each one runs.
@@ -59,7 +59,7 @@ injection:
 eval-compare:
 	$(MAKE) -C code eval-compare REPORT=$(REPORT) OTHER=$(OTHER)
 
-# One architecture picture per phase for the ADRs in docs/adr/, drawn from the live page.
+# The ADR diagrams and the design's stack pictures, each drawn from its spec with the frozen architecture page's icons.
 adr-snapshot:
 	$(UV_TOOLS) --offline --python 3.13 python tools/adr_snapshot.py
 	$(UV_TOOLS) --offline --python 3.13 python tools/diagram.py

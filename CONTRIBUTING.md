@@ -13,7 +13,7 @@ A change to an answer-affecting file (the eval path's code, `code/examples/findy
 
 ## Writing the docs
 
-Four kinds of document have a fixed shape. A new document of these kinds takes its shape; an earlier one keeps the shape it was written in until it is next rewritten. All documents use plain language: short sentences in the active voice, every term and abbreviation defined at first use, one name per thing, the most important fact first, and nothing said twice. A fact lives in one place, and other documents point to it.
+Four kinds of document have a fixed shape. A new document of these kinds takes its shape; an earlier one keeps the shape it was written in until it is next rewritten (a decision record never is; see `docs/adr/README.md`). All documents use plain language: short sentences in the active voice, every term and abbreviation defined at first use, one name per thing, the most important fact first, and nothing said twice. A fact lives in one place, and other documents point to it.
 
 **A decision record** (`docs/adr/`, one per phase) answers what was decided and why, so a reader can disagree with it.
 1. The decision in one or two sentences, its status and who decided.
