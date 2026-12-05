@@ -8,7 +8,7 @@ An LLM agent is a non-deterministic component inside a system that must behave d
 
 The answer this design gives: the agent never decides its own authority. Every request crosses a fixed set of checkpoints, each checkpoint enforces one invariant in code, and the authority each kind of action runs with is set by measured evidence, also in code.
 
-The shape follows 12-Factor Agents: an incident runs as ordinary code with two model steps, finding the cause and choosing the fix, and code the harness owns does everything else, from gathering context before the model is called to undoing a change that did not help. The incident flow table in the root README marks which of those steps are built.
+The shape follows 12-Factor Agents: an incident runs as ordinary code with two model steps, finding the cause and choosing the fix, and code the harness owns does everything else, from gathering context before the model is called to undoing a change that did not help. The nine steps of an incident in the root README mark which of those steps are built.
 
 ## The harness
 
@@ -34,11 +34,11 @@ This design is the runtime harness: what ships around the app. The build harness
 
 ## The stack
 
-The runtime harness and the app run on the tools in the two pictures below. Each picture gives a tool's version where the repo pins it, and each row gives the pattern it serves and the decision records that adopted its tools. The first picture follows an incident from the fault to the fix. The second shows what watches every run and proves every release.
+The runtime harness and the app run on the tools in the two figures below. Each figure gives a tool's version where the repo pins it, and each row gives the pattern it serves and the decision records that adopted its tools. Figure 1 follows an incident from the fault to the fix. Figure 2 shows what watches every run and proves every release.
 
-![The layers an incident meets, in order, each row with its pattern, its tools, and its decision records. 1, the test system, simulated payments with injected faults: simprod, the repo's code (ADR 11-29, 12-01). 2, metrics and logs, what people watch, while the agent reads simprod's metrics pages directly for now: Prometheus, Loki, Alloy, and Grafana (ADR 12-01). 3, the agent, where code owns the flow and the model makes two choices: the repo's incident loop with its event log, LangGraph for the router graph, LangChain core for messages, Pydantic for typed output, and MCP, used only by the Day 2 tool paths (ADR 10-17, 10-20, 11-29). 4, memory, hybrid recall by keywords and vectors, then a reranker: Postgres with pgvector, rank-bm25, the bge-small embedder, and the bge reranker, each model at a pinned revision (ADR 10-21, 10-25). 5, the gateway and models, one door with a key per caller in front of local open-weight models: agentgateway, Ollama installed on the host, and the decider qwen3:4b-instruct (ADR 10-26, 12-01). 6, the trust boundary, one-use passes, rules in code, and a separate actuator: the repo's policy per action, its signed pass, OpenBao for the signing keys, and the repo's actuator, which keeps each undo (ADR 11-29, 12-01). Each box gives the tool's version where the repo pins it.](img/stack-path.svg)
+![Figure 1. The layers an incident meets, in order, each row with its pattern, its tools, and its decision records (ADR). 1, the test system, simulated payments with injected faults: simprod, the repo's code (ADR 11-29, 12-01). 2, metrics and logs, what people watch, while the agent reads simprod's metrics pages directly for now: Prometheus, Loki, Alloy, and Grafana (ADR 12-01). 3, the agent, where code owns the flow and the model makes two choices: the repo's incident loop with its event log, LangGraph for the router graph, LangChain core for messages, Pydantic for typed output, and MCP (Model Context Protocol), used only by the tool-calling paths off the incident path (ADR 10-17, 10-20, 11-29). 4, memory, hybrid recall by keywords and vectors, then a reranker: Postgres with pgvector, rank-bm25, the bge-small embedder, and the bge reranker, each model at a pinned revision (ADR 10-21, 10-25). 5, the gateway and models, one door with a key per caller in front of local open-weight models: agentgateway, Ollama installed on the host, and the decider qwen3:4b-instruct (ADR 10-26, 12-01). 6, the trust boundary, one-use passes, rules in code, and a separate actuator: the repo's policy per action, its signed pass, OpenBao for the signing keys, and the repo's actuator, which keeps each undo (ADR 11-29, 12-01).](img/stack-path.svg)
 
-![What watches every run and proves every release, each row with its pattern, its tools, and its decision records. Traces, every run an OpenTelemetry trace in a self-hosted backend: OpenTelemetry into Langfuse, which keeps events in ClickHouse, a work queue in Valkey, blobs in MinIO pinned by digest, and its data in Postgres (ADR 11-10). The release gate, measured answer quality attested in CI: the repo's eval gate and its attestation (ADR 10-26, 11-09). Tooling, the lock file, the scans, and the checks: Python as the base image, uv for the lock file (pinned in CI), Ruff and mypy, pip-audit for published advisories (unpinned), Grype for image scans run by hand, and Adminer as the database's web page (Adminer: ADR 10-21). Each box gives the tool's version where the repo pins it.](img/stack-proof.svg)
+![Figure 2. What watches every run and proves every release, each row with its pattern, its tools, and its decision records. Traces, every run an OpenTelemetry trace in a self-hosted backend: OpenTelemetry into Langfuse, which keeps events in ClickHouse, a work queue in Valkey, blobs in MinIO pinned by digest, and its data in Postgres (ADR 11-10). The release gate, measured answer quality attested in CI: the repo's eval gate and its attestation (ADR 10-26, 11-09). Tooling, the lock file, the scans, and the checks: Python as the base image, uv for the lock file (pinned in CI), Ruff and mypy, pip-audit for published advisories (unpinned), Grype for image scans run by hand, and Adminer as the database's web page (Adminer: ADR 10-21).](img/stack-proof.svg)
 
 ## Build on it
 
@@ -53,11 +53,11 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 | Gate at commit | Runs the gate on exactly the staged files and writes the attestation, which hashes every answer-affecting file; CI checks the hashes | `code/src/wyld3rness/eval/staged.py`, `code/src/wyld3rness/eval/attest.py` |
 | Traces | Each run is an OpenTelemetry trace sent in the background, with its scores, prices, and dashboards in Langfuse | `code/src/wyld3rness/trace/` (entry: `code/src/wyld3rness/trace/tracing.py`) |
 | Model port | One door to every model: the gateway over HTTP, the caller's own key, and each call's tokens counted | `code/src/wyld3rness/model.py` |
-| Contract | A reply becomes a typed record, or is asked once more with the error | `code/src/wyld3rness/contract.py` |
+| Contract | A reply becomes a typed record, or the model is asked once more and shown the error | `code/src/wyld3rness/contract.py` |
 | Event log | Every step is written before and after it runs, the incident's state is a fold over its events, and one writer holds each incident | `code/src/wyld3rness/record/` (entry: `code/src/wyld3rness/record/journal.py`) |
 | Gather | Reads every source before any model call and names a source that failed | `code/src/wyld3rness/gather.py` |
-| Loop | Asks the runbook, then the model (`Fallthrough`); checks the policy, signs, acts, judges recovery on what customers see, and keeps or undoes | `code/src/wyld3rness/loop/run.py`, `code/src/wyld3rness/loop/policy.py`, `code/src/wyld3rness/loop/verdict.py`, `code/src/wyld3rness/loop/impact.py`, `code/src/wyld3rness/loop/budget.py` |
-| Cause search | Checks each ranked cause against the evidence without its name; a failed check marks the answer disputed | `code/src/wyld3rness/loop/search.py` |
+| Loop | Asks the chain, the runbook first and then the model (`Fallthrough`); checks the policy, signs, acts, judges recovery on what customers see, and keeps or undoes | `code/src/wyld3rness/loop/run.py`, `code/src/wyld3rness/loop/policy.py`, `code/src/wyld3rness/loop/verdict.py`, `code/src/wyld3rness/loop/impact.py`, `code/src/wyld3rness/loop/budget.py` |
+| Cause search | Checks each ranked cause against the evidence, with the cause's name hidden from the check; a failed check marks the answer disputed | `code/src/wyld3rness/loop/search.py` |
 | Trust boundary | A one-use signed pass per action, the actuator that checks, signs, and acts, the vault's setup, and a probe of what the agent's container can reach | `code/src/wyld3rness/loop/credential.py`, `code/src/wyld3rness/loop/actuator.py`, `code/src/wyld3rness/vault.py`, `code/src/wyld3rness/loop/boundary.py` |
 | Reconcile | Compares what the loop says it did with what the services' own logs say, at close | `code/src/wyld3rness/loop/reconcile.py` |
 | Injection suite | Plants attacks where an outsider writes and counts what gets through | `code/src/wyld3rness/loop/injection.py` |
@@ -70,14 +70,14 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 | Part | Job | Files |
 |---|---|---|
 | Router and contracts | The small-model-first graph, the triage record, and the ranked diagnosis (two or three causes, each with its fix) | `code/examples/findyfixy/src/findyfixy/triage/` (entry: `code/examples/findyfixy/src/findyfixy/triage/graph.py`) |
-| Cause search | The model's ranked causes in the eval path, checked against the gathered evidence and the numeric memory, and narrowed to those that pass | `code/examples/findyfixy/src/findyfixy/triage/rank.py`, `code/examples/findyfixy/src/findyfixy/triage/search.py`, `code/examples/findyfixy/src/findyfixy/retrieval/numeric.py` |
+| Cause search | The model's ranked causes in the eval path, checked against the gathered evidence and the numeric memory (past incidents found by the distance between their recorded metric values), and narrowed to those that pass | `code/examples/findyfixy/src/findyfixy/triage/rank.py`, `code/examples/findyfixy/src/findyfixy/triage/search.py`, `code/examples/findyfixy/src/findyfixy/retrieval/numeric.py` |
 | Model calls | The one place that calls a model, with a key per caller (`oncall`, `eval`, `tools`) | `code/examples/findyfixy/src/findyfixy/llm.py`, `code/examples/findyfixy/src/findyfixy/gateway_keys.py`, `code/examples/findyfixy/gateway/config.yaml` |
 | Memory | simprod's recorded incidents, the ingest, hybrid search, and the reranker | `code/examples/findyfixy/src/findyfixy/recorded.py`, `code/examples/findyfixy/src/findyfixy/retrieval/` (entry: `code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py`) |
 | Evaluation | The golden set and its no-model baselines, FindyFixy as a system under test, and the gate's entry point | `code/examples/findyfixy/src/findyfixy/evals/` (entry: `code/examples/findyfixy/src/findyfixy/evals/answers.py`) |
-| On call | The sources read first, simprod as the loop's environment, the policy's rules, the actuator, the deciders, and the attacks | `code/examples/findyfixy/src/findyfixy/gather.py`, `code/examples/findyfixy/src/findyfixy/oncall/env.py`, `code/examples/findyfixy/src/findyfixy/oncall/rules.py`, `code/examples/findyfixy/src/findyfixy/oncall/actuator.py`, `code/examples/findyfixy/src/findyfixy/oncall/decide.py`, `code/examples/findyfixy/src/findyfixy/oncall/attacks.py` |
+| On call | The sources read first, simprod as the loop's environment, the policy's rules, the actuator, the deciders (the runbook, the model, and the chain, each proposing a fix), and the attacks | `code/examples/findyfixy/src/findyfixy/gather.py`, `code/examples/findyfixy/src/findyfixy/oncall/env.py`, `code/examples/findyfixy/src/findyfixy/oncall/rules.py`, `code/examples/findyfixy/src/findyfixy/oncall/actuator.py`, `code/examples/findyfixy/src/findyfixy/oncall/decide.py`, `code/examples/findyfixy/src/findyfixy/oncall/attacks.py` |
 | Agent container | The on-call agent in its own container per incident, its mounts, and the probe run inside it | `code/examples/findyfixy/src/findyfixy/oncall/container.py` |
 | Live diagnosis | The live path the on-call decider uses: gather, then the graph | `code/examples/findyfixy/src/findyfixy/diagnose.py` |
-| Day 2 tool paths | The tool-calling and MCP paths measured on Day 2, off the incident path | `code/examples/findyfixy/src/findyfixy/tools/`, `code/examples/findyfixy/src/findyfixy/mcp/` |
+| Tool-calling paths | The tool-calling and MCP paths, measured once and kept off the incident path | `code/examples/findyfixy/src/findyfixy/tools/`, `code/examples/findyfixy/src/findyfixy/mcp/` |
 | Traces | Run events as spans, each command as a trace, the price table, and the dashboard | `code/examples/findyfixy/src/findyfixy/observability/` (entry: `code/examples/findyfixy/src/findyfixy/observability/tracing.py`), `code/examples/findyfixy/config/prices.toml` |
 | Console | The incident room: what the loop says beside what the services' logs say | `code/examples/findyfixy/src/findyfixy/console/oncall.py`, `code/examples/findyfixy/src/findyfixy/console/static/oncall.html` |
 | Wiring | The composition root (the one module that builds every part and hands each its dependencies), the settings, and where files live | `code/examples/findyfixy/src/findyfixy/wiring.py`, `code/examples/findyfixy/src/findyfixy/settings.py`, `code/examples/findyfixy/src/findyfixy/paths.py` |
@@ -89,7 +89,7 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 1. Copy `code/examples/tinyagent/`, the smallest agent on the harness.
 2. Implement `SystemUnderTest` (`code/src/wyld3rness/eval/sut.py`) for it.
 3. Write its gate entry point, which passes a session factory, the cases, and the baseline path to `code/src/wyld3rness/eval/cli.py`'s `main`, as `code/examples/findyfixy/src/findyfixy/evals/answers.py` does for FindyFixy.
-4. Point the `harness-install` target in `code/Makefile` at your copy, which it names by path, and run `make harness-install` to test it against the harness wheel alone.
+4. The `harness-install` target in `code/Makefile` names tinyagent by path: point it at your copy, then run `make harness-install` to test it against the harness wheel alone.
 
 **A model**
 
@@ -141,7 +141,7 @@ The golden set is a seeded draw of 5 incidents per cause on each path (`PER_CAUS
 
 ## Guiding policies
 
-Those tests enforce six policies, each with its trade-off and the decision records it comes from.
+Six policies settle the design's trade-offs, each with the decision records it comes from; the checks under Invariants enforce them.
 
 1. **Never act on what the model says about itself.** Validate every output against a contract, and compute escalation and action decisions from facts the model cannot write. Trade-off: a second signal costs compute and design time, and early answers route more slowly. From ADRs 10-17, 10-20, and 11-10.
 2. **Set the bar before the run, and record a rejection as a result.** A change is adopted on a labeled measurement, with its bar written down first; one run is an anecdote, and the spread is reported. Trade-off: every decision waits for a labeled set and a measured run. From ADRs 10-25 to 11-10.
@@ -154,7 +154,7 @@ Each policy is held to three tests. It is applicable, because it has already dec
 
 ### How a policy is challenged
 
-A policy can be challenged, and the challenge has one path. An exception needs the project owner's approval and an entry in the decision log that names the policy, the reason, and what was rejected. The release cooldown of policy 5 has been overridden this way. Postgres 17.11 was taken for the tracing stack 3 days into its cooldown, as a named exception recorded on 2026-11-09. An exception that recurs is a signal to change the policy, not to keep granting it.
+A policy can be challenged, and the challenge has one path. An exception needs the project owner's approval and an entry in the decision log that names the policy, the reason, and what was rejected. The release cooldown of policy 5 has been overridden this way. Postgres 17.11 was taken for the tracing stack 3 days into its cooldown, as a named exception in the decision log. An exception that recurs is a signal to change the policy, not to keep granting it.
 
 ## Invariants
 
@@ -220,7 +220,7 @@ It is one machine, one engineer, and synthetic data. Multi-tenant isolation, hig
 
 ## How to rebuild this work
 
-1. Read the decision records in date order ([index](adr/README.md)). ADR 11-29's Outcome names the research-log entries behind it, and ADR 12-01's will when Day 8 closes.
+1. Read the decision records in date order ([index](adr/README.md)). ADR 11-29's Outcome names the research-log entries behind it, and ADR 12-01's will when its phase closes.
 2. Install and start the system with the root README's quick start.
 3. Run `make test` and `make check`, then `make eval-gate` to repeat the release gate on the live models.
-4. Repeat a measurement from its research-log entry. An entry that ran a repo command names it; the full output of every run is kept outside the public repo. Offline analyses whose script is kept only with that output (Day 8, step 3, part 4, and ADR 11-09's batched verdicts) cannot be repeated from the repo.
+4. Repeat a measurement from its research-log entry. An entry that ran a repo command names it; the full output of every run is kept outside the public repo. Offline analyses whose script is kept only with that output (the cause classifier and the unseen-kind entries, and ADR 11-09's batched verdicts) cannot be repeated from the repo.

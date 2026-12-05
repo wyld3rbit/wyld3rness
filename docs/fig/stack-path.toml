@@ -140,7 +140,7 @@ adr = ["10-20"]
 [[box]]
 id = "mcp"
 name = "MCP"
-sub = "1.30.0 · Day 2 tools"
+sub = "1.30.0 · tool path"
 icon = "Investigate"
 x = 46
 y = 370
