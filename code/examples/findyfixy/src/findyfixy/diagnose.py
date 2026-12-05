@@ -31,7 +31,7 @@ A known limit of resume
     moments a few seconds apart. Step 5's loop, which watches the system over
     time, revisits it.
 
-Run it:   make diagnose                    (simprod running; models in Ollama; the database ingested)
+Run it:   make diagnose                    (make up running; the database ingested)
           make diagnose INCIDENT=LIVE-<id>  (resume that incident's log)
 """
 
@@ -81,8 +81,8 @@ def diagnose(journal: Journal, alert: Mapping[str, Any], sources: Sequence[Sourc
 def graph_runner(ask: Callable[[str, str], str] | None = None, planted: Sequence[Any] = ()) -> RunGraph:
     """The production graph with the diagnosis contract and recall over the whole memory. Loads models lazily.
 
-    `ask` is the model call; the default is Ollama with the diagnosis's
-    schema. The loop passes one that reserves each call's budget first.
+    `ask` is the model call; the default goes through the gateway, as the
+    `oncall` caller. The loop passes one that reserves each call's budget first.
     `planted` are past incidents (`Prior`) recall returns first, ahead of what
     it finds: the injection suite plants a poisoned one there, as someone who
     can write a postmortem could (findyfixy/oncall/attacks.py). Empty in production.

@@ -7,7 +7,7 @@
 # Network. `prod` is internal: its containers cannot reach the internet, and
 # Docker will not publish a port from them. Only `edge` joins an ordinary network
 # too: it forwards an allow-list (src/simprod/edge.py), to the host and to the
-# agents' network (FindyFixy's actuator, later its agent). The services with actions
+# agents' network (FindyFixy's actuator and its agent). The services with actions
 # also join `bao`, the internal network of the one vault (infra/openbao/), which
 # `make up` starts: they verify actions there. The edge does not join it.
 # The fault controls listen on port 9000 of each service, which nothing

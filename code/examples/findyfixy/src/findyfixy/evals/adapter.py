@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from findyfixy.evals.golden import GoldenCase
 from findyfixy.recorded import LEDGER_PATHS, storm_of
-from findyfixy.triage.diagnosis import CAUSES, Diagnosis, fix_label
+from findyfixy.triage.diagnosis import CAUSES, fix_label
 from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
 from findyfixy.triage.search import Searched, case_with_map, probabilities, search
@@ -178,12 +178,6 @@ def triage_reading(triage: Triage) -> tuple[str, str | None, dict[str, str]]:
     return render_answer(triage), triage.next_action, {SEVERITY: triage.severity}
 
 
-def diagnosis_reading(diagnosis: Diagnosis) -> tuple[str, str | None, dict[str, str]]:
-    """What the harness reads from a diagnosis: no judge reads it, so the text and action are the labels."""
-    fix = fix_label(diagnosis.fix)
-    return f"Cause {diagnosis.cause}. Fix {fix}.", fix, {"cause": diagnosis.cause, "fix": fix}
-
-
 def search_reading(searched: Searched) -> tuple[str, str | None, dict[str, str]]:
     """What the harness reads from a checked ranking: the model's top cause and its fix."""
     fix = fix_label(searched.fix)
@@ -293,7 +287,7 @@ class FindyFixy:
         """Hold the wiring. Nothing runs until `answer`.
 
         `reading` turns the graph's record into the harness's answer: the
-        triage's (the default), the diagnosis's or the checked ranking's,
+        triage's (the default) or the checked ranking's,
         matching the contract the graph was built with. `meta_of` adds that
         record's own fields to the case's record (the ranking's probabilities
         and checks, which `summarise` scores for calibration). `cause_of`

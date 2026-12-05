@@ -1,12 +1,14 @@
 # The vault: one OpenBao for every credential, started by `make up` (src/wyld3rness/vault.py).
 #
 #   host 127.0.0.1:8200 ──► openbao ◄── bao network (internal: no route out)
-#                                          simprod's services verify actions here
+#                                          simprod's services verify actions here,
+#                                          FindyFixy's actuator signs and its key writer reads
 #
 # This file also owns the `bao` network (Docker name wyld3rness-bao). It is
 # internal, so a container on it alone cannot reach the host or the internet, and
 # Docker publishes no port from it. Only what must talk to the vault joins it: the
-# services that verify actions. simprod's edge does not, so nothing that reaches
+# services that verify actions, FindyFixy's actuator, which has passes signed, and its key
+# writer, which reads the provider keys. simprod's edge does not, so nothing that reaches
 # the edge reaches the services' fault ports or action routes this way. The other
 # compose files join it as an external network, so `make up` starts this one first.
 #

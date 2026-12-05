@@ -39,8 +39,8 @@ Known weaknesses (read these before trusting the numbers)
       make the number meaningful: a small model can write 0.9 and be wrong.
     - The large model gets the same retry. If it is still invalid, the run
       raises `TriageError`. There is no third tier and no human yet.
-    - No timeout. If Ollama is down, the run raises. Retries cover bad
-      output, not infrastructure faults.
+    - Each model call times out after 120 seconds at the gateway port, and a
+      failed call raises. Retries cover bad output, not infrastructure faults.
 
 Run it:   uv run findyfixy-triage
 Test it:  uv run pytest
