@@ -39,3 +39,4 @@ Install the hooks once with the `hooks` target in `code/Makefile`. The pre-commi
 - Container images are pinned by digest.
 - Resolve files from the project root in code, never from the current directory.
 - Keep `README.md` true in the same commit as the change it describes.
+- Write every document in the shape its kind has in `CONTRIBUTING.md` ("Writing the docs"). Start with `docs/design.md`: the design, the stack and the code map.
