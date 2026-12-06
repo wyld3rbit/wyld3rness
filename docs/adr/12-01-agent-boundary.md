@@ -117,3 +117,88 @@ Left for the hosted comparison: recounting stored prompts with a hosted model's 
 | Do nothing | nothing | no split by caller, and every observation type counted |
 
 **What would make it wrong.** A tile that does not show what the metrics API answers for the same query, or a total that differs from the event log or the evaluation report for the same window. The live check reads every tile's query back and compares it with the measured runs.
+
+## Part 6: the cause search
+
+![Day 8, part 6: the model ranks causes, code checks each against the live system without seeing its name, and with no clear winner code makes one read and asks once more](img/12-01-search.svg)
+
+**Decision.** The model ranks two or three causes instead of naming one: each with a probability, the service it blames and a fix of at most two actions. Harness code then checks each hypothesis against the live system without seeing the cause's name. It sees only the blamed service, the targets and the actions. There are four checks. Locality asks whether the blamed service is a root candidate on the app's service map (degraded while its dependencies are healthy). Target asks whether a named deploy, shard or key exists and is live. Timing asks whether a named change came before the alert. Fit asks whether each action works on the blamed service or its caller. A failed check divides that cause's probability by four, and the probabilities are rescaled, so a wrong check demotes a cause but cannot delete it. When the top two causes stay within 0.2 of each other, code reads the logs of their services, turns the lines into counts by event, status and field, and asks the model once more. A retry takes the next surviving cause from the same ranking, with no new model call. Raw log text never enters a prompt.
+
+**Why now.** Day 7 ended with the diagnosis as the weak link. On seed 37's six storms with no runbook rule, the chain's first cause was right on 1 of 6 (17%), and at the gate the cause was right on 14 of 40 (35%). The model names one cause with a confidence that does not track being right, and it sees no logs and no map of which service calls which.
+
+**Blueprint searched.** HolmesGPT (Apache 2.0, a CNCF Sandbox project): an agentic loop that gathers from many sources and proposes root causes, read-only by design. RCAEval, an open benchmark of 735 failure cases with 15 baselines, which labels the root service apart from the cause and grades fault localization on its own. From that line of work comes localization on a dependency graph; the model's role stays ranking and fixing.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| Rank, generic checks, one read chosen by code, logs as counts only (chosen) | every check is the same for every cause, so no runbook rule returns; a log line has no path into a prompt | the checks alone may come close to the bar: locality splits the 8 causes 1, 2 and 5 across 3 services, an estimated 37% to 44% with no model (unmeasured), so the bar includes a no-model pick on the same storms |
+| The model calls read tools itself | richer evidence | every read is a third model decision, and raw tool text in a prompt is the path a planted payload took in 8 of 68 attacks (12%) on Day 7 |
+| A signature check per cause | high scores | the checks are the runbook's rules again, so a held-out test with the runbook blind would measure the runbook |
+| Do nothing | nothing new | one answer, cause right 14 of 40 (35%) at the gate |
+
+Two more leaks are closed before the held-out run. Four of the actuator's live rules read the same signals as runbook rules (disk at 90%, refusals rising, pool at 75%, a live deploy), so the search never consults them; they still check every action afterwards. Every simulated storm started with an empty deploy log, so "a live deploy exists" meant config push; each held-out storm now gets a harmless decoy deploy, in every arm. Traces are left out: the simulated services emit none and are standard library by design, and the caller-side metrics on the map's edges give each hop's errors and latency.
+
+**What would make it wrong.** If the model's ranking adds no more than three right causes over the checks-only pick on the 40 gate cases, the model adds nothing the checks do not, and the step stops there. If the true service is not a root candidate in at least 95% of recorded incidents, locality misleads more than it helps. If a planted log line or an induced error moves a fully fooled stand-in to an action the actuator lets through, the read has opened a path the design says is closed.
+
+## Part 7: code narrows, the model chooses
+
+![Day 8, part 7: code scores what changed over time, finds where the failure starts, checks every cause without its name and recalls past incidents by their numbers; the model picks only among the causes that survive](img/12-01-narrow.svg)
+
+**Decision.** This part supersedes the order of Part 6; its checks, its decoy deploy and its exclusion of traces stand. Code narrows the causes before the model is asked. First it scores, for every metric, how far it moved from the healthy warm-up (a robust score on the median and interquartile range) and when it first moved for good. From those onsets and the snapshot it finds where the failure starts, three ways: the map rule of Part 6, the earliest onset on the map, and a random walk with restart on the service map weighted by how anomalous each service is. Then every cause in the app's catalog is checked by Part 6's generic checks with its usual service and fix, and past incidents are recalled by how close their numbers are as well as by their text. The model is asked only to pick among the causes that passed, by a grammar built for the case so it cannot name another (all of them when none passed), and to write the fix. A retry takes the next surviving cause with no new model call. Which of the three localizers the checks use is fixed before the held-out run, from development storms only.
+
+**Why now.** The cheap test of Part 6 stopped the step at its line. The model's ranking got 13 of 40 (33%) right; a pick among the causes the checks let through, with no model, would get an expected 17.5 of 40 (44%), and the checks plus the nearest past incident got 20 of 40 (50%). Locality held on 113 of 113 recorded incidents. The 4B model never named config push or disk full in 120 hypotheses although the deploy or the 507 answers were in the case, blamed a service off the map's root candidates in 64 of them, and gave its top cause 0.65 in 32 of 40 cases; its Brier score, 0.93, is worse than the 0.875 of a uniform guess. On Day 7, text recall returned the wrong kind for 37 of 40 cases, while a nearest neighbor over the metric numbers told the kinds apart in 99 of 100.
+
+**Blueprint searched.** BARO (FSE 2024; MIT, `fse-baro`): Bayesian online change-point detection over multivariate metrics, then a nonparametric robust scorer that ranks the metrics behind a fault, which is less sensitive to how well the change point was found. The MicroRCA family: a random walk with restart over the service graph, weighted by each service's anomaly, to rank where a failure started. RCAEval: 15 reproducible baselines of these kinds, graded on the root service and the root indicator separately. Taken here: the robust scorer and the random walk, written in the harness on the standard library, since each incident has three services and a few dozen series; the change-point model is replaced by the first sustained crossing, which the 20-second warm-up supports.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| Code narrows, the model picks among survivors (chosen) | the model's choice is bounded by what the system shows; every narrowing step is the same for every cause | numeric recall may leave the model nothing to add (Day 7's 99 of 100); the best no-model pick is therefore part of the bar |
+| The model ranks every cause, checks after (Part 6) | one model call, nothing to narrow | measured: 13 of 40 (33%), below the checks alone |
+| No model for the cause: checks and recall decide | measured 20 of 40 (50%) with text recall, no model call | the design's two model decisions untested; the cause is chosen by memory lookup alone |
+| A larger model (qwen3:8b) on Part 6's ranking | unmeasured | about twice the time per call, counted against customer minutes |
+
+**What would make it wrong.** If the model's pick among survivors does not beat the checks plus the nearest past incident by more than 3 of the 40 gate cases, it adds nothing the code does not. If, on development storms, no localizer from time series names the faulty service more often than the map rule, the time series earn no place in the checks. If a planted or induced signal moves a fully fooled stand-in to an action the actuator lets through, the narrowing has opened a path.
+
+## Part 8: a local metrics and logs stack the agent reads
+
+![Day 8, part 8: Prometheus scrapes simprod through its edge, Alloy turns log lines into counters with fixed labels and ships the lines to Loki, Grafana shows both to a person, and the agent reads only Prometheus](img/12-01-observe.svg)
+
+**Decision.** `make up` starts a local observability stack in the harness's infra. Prometheus scrapes each simprod service through the edge, every few seconds, and keeps 24 hours. Alloy reads simprod's container logs, ships the lines to Loki, and turns each line into counters whose labels come from a fixed list of fields (service, event, status, reason, shard), which Prometheus scrapes. Grafana shows the metrics and the logs to a person from data sources and a dashboard provisioned from committed files. The agent reads one thing from the stack: Prometheus, through its read-only query API, for the snapshot and the series around the alert. Log text never reaches the agent; Loki is on no network the agent is on, and the boundary probe checks it.
+
+**Why now.** Part 7 needs series over time, and a snapshot of counters since start has none. A person following a storm had only raw metrics pages and `docker logs`. Production on-call systems read the same stack the people read, so the agent's evidence and the person's view stay one.
+
+**Blueprint searched.** The Prometheus, Loki and Grafana stack with Alloy as the collector, the common open-source layout; Alloy's log pipeline can derive metrics from log lines, so the agent's log evidence can be counters by construction. Langfuse, already running, holds model traces, not service metrics or logs.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| Prometheus, Loki, Alloy and Grafana; the agent reads Prometheus only (chosen) | history for Part 7; one view for people and agent; log text kept from the agent | four more images, each pinned by digest and scanned; memory on the container VM (estimated 0.5 to 0.8 GB, unmeasured); Alloy reads logs through the Docker socket, which is root on the VM, so it publishes no port, runs read-only and keeps only simprod's containers |
+| A log endpoint in simprod, no stack (Part 6's plan) | no new images | no history over time, no view for a person, and a second log path to keep |
+| Langfuse for everything | already running | not built for service metrics or logs |
+| Do nothing | nothing | Part 7 has no time series |
+
+**What would make it wrong.** If the stack does not fit in the container VM's memory beside the rest, `make up` fails or the storms' timing moves. If a counter's label can carry text an attacker chose, the claim that log text never reaches the agent is false; the attacks test it. If Prometheus misses scrapes during a storm, the series the agent reads have gaps, which the anomaly scoring must treat as unknown, not as healthy.
+
+## Part 9: a queue between the gateway and the ledger, and checks that flag
+
+![Day 8, part 9: on the queue path a slow ledger answers no request of its own, so its slowdown shows as the queue's age and the gateway's timeouts; the map rule then points at the queue, the model judges where the failure starts, and a failed check marks its answer disputed for one more read before acting](img/12-01-async.svg)
+
+**Decision.** Two changes, one cause. First, the checks after the model no longer re-rank its causes: the model's order stands, every check is kept with its reason, and a top cause that fails one is marked disputed, so the agent reads the places the failure could start once more before it acts. Second, simprod gains a second path for payment writes: a message queue between the gateway and the ledger, chosen per storm (`direct` as before, or `queue`). The gateway puts each write in the queue and waits for the ledger's answer up to its timeout, retrying as before; 16 consumer threads in the ledger pull from the queue on a port of their own and write through the same code; a message held past 5 seconds is delivered again and answered from the ledger's record, never written twice. Each shard's line holds at most 100 messages in memory, as the shard's own waiting line does, and turns the next away. The same 8 faults run on both paths. This part also changes three details of Part 8: Alloy reads the container log files read-only instead of the container runtime's socket; its counters carry two labels, service and event, since those are the fields every simprod line has; and every store is capped (Prometheus at 1 GB or 7 days, Loki at 3 days, each container's own log files at 3 of 10 MB). The queue keeps one line per ledger shard, chosen from the payment's key with the ledger's shard function, so a hot key backs up its own shard's line and not the others'.
+
+**Why now.** Every call in simprod was synchronous, so the deepest failing service was where the failure started, by construction: locality held on 113 of 113 recorded incidents. A test the rule always passes cannot tell whether the model judges where a failure starts. In production, work crosses queues, retries and timeouts, and a symptom surfaces in another service and later. On the 40 gate cases, re-ranking by that rule turned the model's 38 right causes into 34: all four losses were the rule overruling a right answer. After the change the cause is right on 38 of 40, and all 7 disputed answers were right.
+
+**Blueprint searched.** Request and reply over a message broker (a reply address per request, a visibility timeout and at-least-once delivery, as in RabbitMQ's RPC pattern and Amazon SQS's visibility timeout); consumers idempotent by message id. Sock Shop, one of the microservice testbeds root cause benchmarks run on (RCAEval among them), already sends shipping through a RabbitMQ queue, so a failure behind the queue shows first in front of it.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A standard-library queue in simprod, path per storm (chosen) | the same 8 faults with symptoms moved in place and time; every number readable and every fault injectable; old recordings still valid | not a production broker: memory only, one lock, no partitions, so it shows the attribution problem, not a broker's own failures (Day 9's overload storm adds those) |
+| A real broker (NATS or RabbitMQ) | the production component, its own metrics | a new image and protocol; its internals are a black box to the faults; unmeasured |
+| Stay synchronous | nothing to build | the map rule stays right by construction; where a failure starts is never judged |
+
+**What would make it wrong.** If, on the practice storms of the queue path, the map rule still names the faulty service as often as on the direct path, the queue has not moved the symptoms and adds nothing. If the queue changes which fix ends a storm, the same faults no longer mean the same incidents on both paths. If disputed answers turn out wrong more often than undisputed ones on the queue path, a failed check should move the cause again there.

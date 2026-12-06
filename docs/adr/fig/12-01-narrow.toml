@@ -1,0 +1,104 @@
+# Day 8, part 7: code narrows, the model chooses (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 7: code scores what changed over time, finds where the failure starts, checks every cause without its name and recalls past incidents by their numbers; the model picks only among the causes that survive and writes the fix. Solid is built, dashed is planned."
+width = 1120
+height = 520
+
+[[zone]]
+label = "harness: code narrows"
+kind = "harness"
+x = 20
+y = 20
+w = 760
+h = 480
+
+[[zone]]
+label = "the model chooses"
+x = 800
+y = 20
+w = 300
+h = 480
+
+[[box]]
+id = "anomaly"
+name = "What changed"
+sub = "robust score and onset per metric"
+icon = "Tracing"
+x = 60
+y = 60
+status = "planned"
+
+[[box]]
+id = "where"
+name = "Where it starts"
+sub = "map rule, first onset, random walk"
+icon = "Route"
+x = 60
+y = 220
+status = "planned"
+
+[[box]]
+id = "checks"
+name = "Checks"
+sub = "every cause, never its name"
+icon = "Validate"
+x = 330
+y = 220
+status = "built"
+
+[[box]]
+id = "recall"
+name = "Numeric recall"
+sub = "past incidents with similar numbers"
+icon = "Recall"
+x = 60
+y = 380
+status = "planned"
+
+[[box]]
+id = "survivors"
+name = "Surviving causes"
+sub = "the grammar allows only these"
+icon = "Policy"
+x = 560
+y = 220
+status = "planned"
+
+[[box]]
+id = "model"
+name = "Model"
+sub = "picks one, writes the fix"
+icon = "Small model"
+x = 840
+y = 220
+status = "planned"
+
+[[edge]]
+from = "anomaly"
+to = "where"
+label = "onsets"
+status = "planned"
+
+[[edge]]
+from = "where"
+to = "checks"
+label = "root"
+status = "planned"
+
+[[edge]]
+from = "checks"
+to = "survivors"
+label = "passed"
+status = "planned"
+
+[[edge]]
+from = "recall"
+to = "model"
+label = "nearest 3"
+status = "planned"
+
+[[edge]]
+from = "survivors"
+to = "model"
+label = "choices"
+status = "planned"

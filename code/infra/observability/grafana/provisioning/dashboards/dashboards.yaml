@@ -1,0 +1,10 @@
+# Grafana's dashboards, loaded at start from the committed JSON files beside this folder.
+apiVersion: 1
+providers:
+  - name: simprod
+    folder: ""
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    options:
+      path: /etc/grafana/dashboards

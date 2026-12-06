@@ -1,0 +1,114 @@
+# Day 8, part 9: the queue path, and checks that flag the model's cause instead of overruling it (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8, part 9: on the queue path a slow ledger answers no request of its own, so its slowdown shows as the queue's age and the gateway's timeouts; the map rule then points at the queue, the model judges where the failure starts, and a failed check marks its answer disputed for one more read before acting. Solid is built, dashed is planned."
+width = 1120
+height = 460
+
+[[zone]]
+label = "simprod, queue path"
+x = 20
+y = 20
+w = 520
+h = 420
+
+[[zone]]
+label = "cause search"
+kind = "harness"
+x = 560
+y = 20
+w = 540
+h = 420
+
+[[box]]
+id = "gateway"
+name = "Gateway"
+sub = "waits for the answer, retries"
+icon = "Gateway"
+x = 50
+y = 60
+status = "built"
+
+[[box]]
+id = "queue"
+name = "Queue"
+sub = "a line per shard, 100 each"
+icon = "Route"
+x = 300
+y = 60
+status = "built"
+
+[[box]]
+id = "ledger"
+name = "Ledger"
+sub = "16 pullers, writes each message once"
+icon = "Triage record"
+x = 300
+y = 280
+status = "built"
+
+[[box]]
+id = "rule"
+name = "Map rule"
+sub = "deepest failing service"
+icon = "Policy"
+x = 600
+y = 60
+status = "built"
+
+[[box]]
+id = "model"
+name = "Model"
+sub = "picks the cause and where"
+icon = "Small model"
+x = 860
+y = 60
+status = "built"
+
+[[box]]
+id = "checks"
+name = "Checks"
+sub = "flag, never move the pick"
+icon = "Validate"
+x = 860
+y = 280
+status = "built"
+
+[[box]]
+id = "read"
+name = "Read once more"
+sub = "both places, before acting"
+icon = "Investigate"
+x = 600
+y = 280
+status = "planned"
+
+[[edge]]
+from = "gateway"
+to = "queue"
+label = "payment, wait"
+
+[[edge]]
+from = "ledger"
+to = "queue"
+label = "pull, answer"
+
+[[edge]]
+from = "queue"
+to = "rule"
+label = "age, timeouts"
+
+[[edge]]
+from = "rule"
+to = "model"
+label = "one input"
+
+[[edge]]
+from = "model"
+to = "checks"
+label = "its pick"
+
+[[edge]]
+from = "checks"
+to = "read"
+label = "disputed"
+status = "planned"

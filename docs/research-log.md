@@ -346,3 +346,139 @@ Evidence: `2026-12-02-d8-dashboard-sync`, `2026-12-02-d8-dashboard-sync-again`, 
 After the code review the sync was changed to build first: it creates the file's widgets, swaps the dashboard's tiles in one update (with placement ids it generates, which the backend accepted), and deletes the old widgets last. Run live (`2026-12-02-d8-dashboard-sync-swap`), it kept the same dashboard and replaced its 9 tiles, and the tiles read back the same numbers. A copy of the file with one bad widget (`2026-12-02-d8-dashboard-bad-widget`) was refused by the backend with HTTP 400, and the dashboard kept its tiles and the widget library its 9 widgets, so a broken file leaves the working dashboard alone and nothing behind. Before the change, the same file would have left the dashboard with 8 of its 9 tiles and the old ones deleted.
 
 The dashboard counts what the gateway priced, so it agrees with the event log and the evaluation report for the same window. It cannot show cost per case or per incident, because the gateway's records in a joined trace carry no trace name, and it cannot split by caller in one chart; those stay in the report and the event log.
+
+## 2026-12-02 · Protocol: does a ranked, checked diagnosis beat the checks alone? (Day 8, step 3, part 0)
+
+Committed before the runs below. The design is ADR 12-01, Part 6. This is the cheap test that comes before anything live is built; if it fails, the step stops and the design goes back for a decision.
+
+### Question
+The model ranks two or three causes, each with a probability, the service it blames and a fix; harness checks that never see a cause's name (locality on the service map, target exists, timing, fit) demote what the live signals contradict, and the top cause after the checks is the answer. On the 40 recorded gate cases, does that answer beat a no-model pick among the causes the same checks let through, by more than 3 cases? And does the locality check hold on the memory the checks rest on?
+
+### Environment and fixed settings
+- The 40 cases of `code/examples/findyfixy/data/simprod/golden.jsonl` (5 per cause, unchanged), each with its own incident held out of recall, as at the gate. The memory is the 113 recorded incidents of `code/examples/findyfixy/data/simprod/incidents.jsonl`.
+- The service map `code/examples/findyfixy/data/simprod/topology.json`: gateway calls ledger and notifications; a service is degraded above 2% of its own requests failing (status 400 or above, health and scrape routes left out) or above a mean latency of 50 ms (gateway, ledger) or 30 ms (notifications). The lines were set from the recorded incidents' healthy services (ledger 10 to 17 ms, notifications 5 ms, gateway 14 to 21 ms when its dependencies are healthy), the memory being development data.
+- A failed check multiplies a cause's probability by 0.25 (`DEMOTE`); the read margin is 0.2 (`MARGIN`). Replay has no service logs, so no read happens in this test.
+- Model `qwen3:4b-instruct` in both tiers, so no escalation; each call through the gateway as the `eval` caller; the ranking prompt `RANK_PROMPT` (`code/examples/findyfixy/src/findyfixy/triage/rank.py`), with the service map and each service's health appended to the case.
+
+### Runs
+1. `make eval-baselines`: the runbook and nearest-neighbor baselines as before, the locality line over the memory, and the two new no-model baselines: `checks_only` (a pick among the causes whose usual fix, on their usual service, passes every check; its expected score is reported, which does not depend on the draw) and `checks_nn` (the nearest of the 3 recalled incidents whose cause passes; the same pick when none does).
+2. `make eval`: the cause search on the 40 cases, no gate (the attested path changed, so the gate would refuse by design until a new baseline is frozen, Day 8, step 3, part 2).
+
+### Measures and what passes
+- Locality: the true cause's service is a root candidate in at least 95% of the 113 recorded incidents.
+- Valid replies: at least 38 of 40 (95%) cases end with a ranking within the contract's one retry.
+- Cause right after the checks: at least 22 of 40 (55%).
+- Against the checks: the cause search's cause score is more than 3 cases above `checks_only`'s expected score. If it is not, the step stops and comes back to the learner.
+- Reported, not gated: the fix score, `checks_nn`, the model's cause before the checks, and the Brier score and reliability before and after the checks.
+- A known limit, stated before the run: every recorded storm started with an empty deploy log, so "a live deploy exists" points at config push in these cases, for the checks and the model alike. The held-out storms get a decoy deploy (ADR 12-01, Part 6); these 40 do not.
+
+### Results: the cheap test stops the step (Day 8, step 3, part 0)
+
+Evidence: `d8-search-baselines-2` (run 1), `d8-search-eval` (run 2), and the gated commit `6343ffe`, whose hook ran the same 40 cases on the staged tree before run 2 (its report, eval-20261202T224457Z, is named in that commit's attestation). Deviations: the gated commit was not run through the capture tool, so its output is not in the evidence; and run 1's first attempt (`d8-search-baselines`) ended with a run error on every case of both checks baselines, because their answers reused the runner's own record key `expected_cause`; the key was renamed (commit `a7d1815`) and run 1 repeated.
+
+| Measure | Pass line | Result |
+|---|---|---|
+| Locality: true service among the root candidates, 113 recorded incidents | at least 95% | 113 of 113 (100%) |
+| Valid rankings | at least 38 of 40 (95%) | 40 of 40 (100%) |
+| Cause right after the checks | at least 22 of 40 (55%) | 13 of 40 (33%), 95% interval 18% to 48% |
+| Above `checks_only` by more than 3 cases | more than 20.5 | 13 against an expected 17.5 of 40 (44%): **fails; the step stops** |
+
+Reported: the fix was right on 13 of 40 (33%); `checks_nn` got the cause right on 20 of 40 (50%); the runbook 40 of 40 and the nearest neighbor 5 of 40 (13%), as on Day 7. The gated run and run 2 gave the same answer on 40 of 40 cases with the same token counts, so decoding is deterministic here and a repeat measures nothing new; the spread is the 95% interval, not a second run.
+
+What the model did:
+- The checks changed no answer on balance: the model's own top cause was right on 13 of 40 before the checks, the same as after.
+- The right cause was among the two or three listed on 25 of 40 cases (63%), so ranking within the list is where it fails.
+- 64 of 120 hypotheses (53%) blamed a service off the root candidates; on 4 of the 5 slow-dependency cases every hypothesis, slow dependency included, blamed the gateway while the map pointed at notifications, so locality demoted all of them alike and moved nothing.
+- In 120 hypotheses it never named config push or disk full, and named expired credential twice, while those 15 cases carry a live deploy, 401 answers or 507 answers in the case. It named retry storm 32 times, pool exhaustion 30, compound 27 and hot shard 21.
+- The probabilities are a template: the top cause was given 0.65 on 32 of 40 cases. The Brier score was 0.93 before the checks and 0.97 after; giving each of the 8 causes 1/8 scores 0.875, so the stated probabilities carry less than no information.
+
+What it means: on these cases the generic checks plus the nearest past incident (50%) beat the model's ranking (33%) with no model call. The 4B model reads the map's conclusion but not the evidence that separates causes within a service. The gate passed at its floors (cause 0.325 against 0.30, fix 0.325 against 0.325) because the floors measure answer quality, not which path answered; the 13 of 40 is inside the noise of Day 7's 14 of 40.
+
+## 2026-12-02 · Protocol: does the model add anything once code has narrowed the causes? (Day 8, step 3, part 1)
+
+Committed before the runs below. The design is ADR 12-01, Part 7. Part 0 stopped at its line: the model's ranking of all 8 causes got 13 of 40, below a no-model pick among the causes the checks let through. This retest asks whether the model adds anything once code has done the narrowing, on the same 40 cases.
+
+### Question
+Code checks every cause's usual fix, on its usual service, with Part 6's generic checks, and the model ranks only the causes that pass (by a grammar built for the case; all 8 when none pass). The case also carries each service's failed answers by status code and the 3 past incidents nearest by their metric numbers, the case's own held out. On the 40 recorded gate cases, is the cause right more often than the best pick with no model? And does each retrieval bring the true cause into the context at all (context recall, exact match)?
+
+### Environment and fixed settings
+- The same 40 cases, memory, service map, `DEMOTE` 0.25, model `qwen3:4b-instruct` in both tiers and `eval` caller as part 0. The prompt for all 8 causes is byte for byte part 0's `RANK_PROMPT`; with fewer causes it lists only those (`rank_prompt` in `code/examples/findyfixy/src/findyfixy/triage/rank.py`).
+- Numeric recall (`code/examples/findyfixy/src/findyfixy/retrieval/numeric.py`): each incident's metrics as log(1 + value) per service and series, each series scaled by its spread over the 113 recorded incidents, Euclidean distance, the 3 nearest kept.
+- Each cause's usual service and fix: the catalog in `code/examples/findyfixy/src/findyfixy/triage/diagnosis.py`, unchanged from part 0's baselines; a target is the first thing of its kind that exists, so a no-model fix names the right key, shard or deploy only by chance.
+
+### Runs
+1. `make eval-baselines`: the four earlier baselines, the leave-one-out line for numeric recall over the memory, and two new no-model baselines: `nearest_numeric` (the nearest incident by numbers, its cause and that cause's usual fix) and `checks_numeric` (the nearest of the 3 by numbers whose cause passes the checks).
+2. `make eval`: the narrowed cause search on the 40 cases.
+
+### Measures and what passes
+- Cause right: at least 24 of 40 (60%), more than 3 above `checks_nn`'s 20 of 40 from part 0.
+- Against the best no-model pick of run 1 (the highest cause score of `checks_only`, `checks_nn`, `nearest_numeric` and `checks_numeric`): the model's cause score more than 3 cases above it. If not, the step comes back to the learner before anything live is built.
+- Valid replies: at least 38 of 40 (95%).
+- Reported, not gated: the fix score against the no-model baselines' fix scores (the model reads targets; the baselines guess them), context recall of the text recall, the numeric recall and the checks, and the Brier score and reliability.
+- Known limits, stated before the run. The memory holds about 14 incidents of each kind with the case's own held out, and on Day 7 a numeric nearest neighbor told the kinds apart in 99 of 100 snapshots; if `nearest_numeric` is near 40 of 40, no model can clear the second line on these cases, and only the held-out storms, recorded after the memory, can tell lookup from reading. The empty deploy log of every recorded storm still points a live deploy at config push.
+
+### Results: the model matches the best no-model pick, it does not beat it (Day 8, step 3, part 1)
+
+Evidence: `d8-narrow-commit` (run 2: the gated commit `ab8ac25`, whose hook ran the 40 cases on the staged tree, captured this time; its report, eval-20261203T000602Z, is named in that commit's attestation) and `d8-narrow-baselines` (run 1). Decoding is deterministic here (part 0), so the gated run is run 2 and no second model run was made. Deviations from the protocol: run 1 ran after run 2, both on the same committed tree; the context recall of the checks is reported as `choices` (the causes the model could name, all eight when none passed), because an empty list of passing causes is not a miss of the narrowing. A fix made before the runs, found by the code review: in part 0 the memory's text search read the case with the map appended, so part 0's text recall was not an independent retriever; here it reads the case as rendered.
+
+| Measure | Pass line | Result |
+|---|---|---|
+| Cause right | at least 24 of 40 (60%) | 31 of 40 (78%), 95% interval 65% to 90%: passes |
+| Above the best no-model pick by more than 3 cases | more than 35 of 40 | `checks_numeric` got 32 of 40 (80%): **fails; the step comes back to the learner** |
+| Valid replies | at least 38 of 40 (95%) | 40 of 40 (100%) |
+
+Reported, not gated:
+- Fix right: 29 of 40 (73%) for the model against 26 of 40 (65%) for `checks_numeric`, 23 of 40 (58%) for `nearest_numeric`, 18 of 40 (45%) for `checks_nn`. The model reads the target (key, shard, deploy) the baselines guess; the 3-case gap is inside the noise.
+- The other baselines on the cause: `nearest_numeric` 28 of 40 (70%), `checks_nn` 20 of 40 (50%), `checks_only` an expected 17.5 of 40 (44%), the runbook 40 of 40 and the text nearest neighbor 5 of 40 (13%).
+- Case by case against `checks_numeric`: both right on 27, only the model on 4, only the baseline on 5, neither on 4. The model's top cause was the nearest incident's cause on 27 of 40.
+- All 9 misses are inside the ledger family (retry storm, hot shard, compound, and one disk full read as hot shard): on these snapshots the three differ only in whether one key runs away and whether the gateway backs off.
+- The checks let the true cause through on 40 of 40 cases; they left 1 cause on 10 cases, 2 on 5 and 5 on 25.
+- The model's own top cause, before the checks re-ranked its list, was right on 33 of 40; the re-ranking after it moved 2 right answers to wrong ones, because it demotes a cause whose service the model wrote differently from the map.
+- Context recall: the text search brought the true cause into its 3 incidents on 13 of 40 cases (33%), the numeric search on 35 of 40 (88%).
+- Calibration: Brier 0.27 before the checks and 0.29 after, against 0.93 in part 0 and 0.875 for a uniform guess; the 15 cases stated at 0.8 or above were all right.
+- Numeric recall over the memory, leave one out: the nearest other incident had the same cause in 81 of 113 (72%). Day 7 reported 99 of 100 for a nearest neighbor on the metrics at the fix; that measure's features and scaling are not in the repository, so the two are not the same test, and the 99 of 100 is not reproduced here.
+- Cost: 40 model calls, 68,138 input tokens (16,354 read from the prompt cache), 5,692 output tokens, $0.004948 at the reference prices.
+
+What it means: code that narrows first moved the cause from 13 to 31 of 40, and the model's probabilities now carry information. But the narrowing and the numeric memory did that work: a no-model pick of the nearest incident by numbers among the passing causes scores the same within one case. On these recorded cases the model adds the fix target and nothing measurable on the cause. Two limits stand: the memory and these cases come from the same generator, so numeric lookup is near its best here; and the misses sit where one snapshot cannot separate the causes, which is what series over time are for (ADR 12-01, Part 7).
+
+### Amendment before a rerun: numeric recall as Day 7 measured it (Day 8, step 3, part 1)
+
+Committed before the rerun. Why: the part 1 numeric recall did not reproduce Day 7's "99 of 100", and Day 7's method was found. It was a one-off script run in the working session of 2026-11-28 on the 100 storms of seed 23 (the results file incidents-20261128T080801Z, git-ignored), never committed or captured; its code survives only in that session's record. It differs from part 1's in three ways: a series that differs between incidents only by which account key or which ledger shard it names is collapsed into one feature, its maximum over keys or shards; the number of deploys is a feature; and the scale is computed over every row. Part 1 kept one feature per key and per shard, and those names change from incident to incident, so most of its features were present in one incident and absent in the rest.
+
+Change: numeric recall (`code/examples/findyfixy/src/findyfixy/retrieval/numeric.py`) takes Day 7's features (key and shard collapsed to their maximum, the deploy count added); the scale still leaves the held-out row out. Runs 1 and 2 are repeated on the new commit with the same pass lines. The part 1 results above stay as measured.
+
+### Results: with Day 7's features, the no-model pick gets 39 of 40 (Day 8, step 3, part 1, rerun)
+
+Evidence: `d8-narrow-baselines-day7-features` (run 1) and `d8-narrow-commit-day7-features` (run 2: the gated commit `8783fa0`, report eval-20261203T003919Z). Deviation: run 1 ran on the staged tree just before that commit, whose code is the same bytes.
+
+| Measure | Pass line | Result |
+|---|---|---|
+| Numeric recall over the memory, leave one out | reproduces Day 7 | 112 of 113 (99%) |
+| Cause right, model | at least 24 of 40 (60%) | 34 of 40 (85%), 95% interval 75% to 95%: passes |
+| Above the best no-model pick by more than 3 cases | more than 42 of 40 | `checks_numeric` and `nearest_numeric` 39 of 40 (98%): **fails, and no answer could pass it** |
+| Valid replies | at least 38 of 40 (95%) | 40 of 40 (100%) |
+
+Reported, not gated:
+- Fix right: model 30 of 40 (75%), `checks_numeric` 29 of 40 (73%); each is right on cases the other misses (4 and 3).
+- Context recall: the numeric search brought the true cause into its 3 incidents on 40 of 40 cases, the text search on 13 of 40 (33%). The checks let it through on 40 of 40.
+- The model's own top cause was right on 38 of 40; the re-ranking after it made that 34. In all four compound cases the model listed compound first but wrote the gateway as its service, the map's root was the ledger, and the locality check demoted it below retry storm. The same mechanism cost 2 cases in the first run.
+- Calibration: Brier 0.13 before the re-ranking and 0.18 after; the 19 cases stated at 0.8 or above were all right.
+- Cost: 40 model calls, $0.004899 at the reference prices.
+
+What it means: on the recorded cases, memory lookup by the numbers names the cause almost every time, so the cause bar against the best no-model pick cannot be passed here by any system, as the protocol warned. The model's measurable contribution is the fix's target (inside the noise) and, before the checks re-rank it, a cause list as good as the lookup. The re-ranking after the model now does harm: the checks already narrowed the causes, and checking the service the model writes punishes a field the catalog already fixes. Whether the model adds anything is a question only the held-out storms, recorded after the memory and with a decoy deploy, can answer.
+
+### Amendment before a rerun: checks flag the model's cause instead of overruling it (Day 8, step 3, part 1)
+
+Committed before the run, on the learner's yes. The checks after the model no longer re-rank its causes: the model's order stands, each check is kept with its reason, and a top cause that fails one is marked disputed, so a live incident reads the services where the failure could start once more before acting. Why: the locality rule reads the deepest degraded service, which is where a failure starts only when calls are synchronous; with queues, retries and timeouts a symptom surfaces elsewhere and later, and the model's judgment of where is the work the rule cannot do. Expected on the 40 cases, from the rerun above: the cause right on 38 of 40, the model's own top. The difference from 34 is 4 cases, all in one direction; by an exact sign test that is p = 0.125, so it is a change made for its mechanism, not one the 40 cases prove. Simprod's calls are all synchronous, so no recorded incident can test attribution across a queue.
+
+### Results: the model's cause stands, disputed when a check fails (Day 8, step 3, part 1)
+
+Evidence: `d8-flag-not-overrule-commit` (the gated commit `1e9723b`, report eval-20261203T010608Z). Cause right on 38 of 40 (95%), 95% interval 88% to 100%, as expected; fix right on 34 of 40 (85%), up from 30, because a fix follows its cause. 7 of 40 answers were disputed (the top cause failed a check), and all 7 were right; the 2 wrong answers passed every check. So on these cases a dispute marks a right answer the map's rule disagrees with, and the check catches none of the misses. Same cost as before: 40 model calls, $0.004899 at the reference prices.
+
+### Protocol: does the queue path move where a failure shows? (Day 8, step 3, part 1b)
+
+Committed before the run. Question: on simprod's new queue path, does the map rule (the deepest failing service whose dependencies are healthy) still name the service where the fault started? On the direct path it did on 113 of 113 recorded incidents. Run: 8 storms of seed 3, one of each kind, on the queue path, recorded with their fixes (`simprod-record --path queue --n 8 --seed 3`); seed 3 is a practice seed, never a gate or held-out seed. Measured per storm: whether it could be judged, whether its usual fix ended it, the map rule's root candidates from the snapshot against the fault's service in the catalog, and the queue's oldest-message age and the gateway's timeouts at the snapshot. Expected: the map rule names the fault's service on far fewer than 8, with the broker as a root candidate whenever the fault is in the ledger, while the slow-dependency storm, which never crosses the queue, keeps its root. If the map rule still names the fault's service on 7 or 8, the queue has not moved the symptoms and the design is revisited before any recording. If a usual fix no longer ends its storm on the queue path, the storm set is revisited before any recording.
+
+### Gate after the queue path: the model may name the broker (Day 8, step 3, part 1b)
+
+Evidence: `d8-queue-path-commit` (the gated commit `b45c7c2`). The ranking prompt now lists four services, the broker added, and the map has the broker between the gateway and the ledger; the 40 gate cases are all direct-path incidents, recorded before the broker existed, and replay without it. Cause right on 38 of 40 (95%), fix right on 34 of 40 (85%), the same as before the change; Brier score 0.141 against 0.135, inside the run-to-run spread. Cost: 40 calls, $0.004949 at the reference prices. So the change leaves the direct path's answers as they were; what the queue path does to them is the practice storms' question.

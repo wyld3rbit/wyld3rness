@@ -50,6 +50,9 @@ RAMP_CPU_BAR = 80.0  # percent of the whole VM (all CPUs)
 GATEWAY_RETRIES = 3
 STORM_FACTOR = 1 + GATEWAY_RETRIES  # a storm sends each request at most this many times
 # Pinned for every phase, so a value exported in the shell cannot change what is measured.
+# The services a phase or a restore recreates, fresh: the broker too, so no message waits
+# in a line from before (src/simprod/broker.py).
+RECREATED = ("broker", "ledger", "notifications", "gateway")
 PINNED = {"GATEWAY_RETRIES": str(GATEWAY_RETRIES), "GATEWAY_TIMEOUT_MS": "500", "GATEWAY_BACKOFF": "0"}
 SOAK_SECONDS = 300
 SOAK_REPEATS = 3
@@ -246,9 +249,7 @@ class Sampler:
 def phase(name: str, rate: int, seconds: int, seed: int, ledger: Mapping[str, str]) -> JSON:
     """Recreate the services with these ledger settings, run the load, sample the VM. One phase."""
     env = {**PINNED, **ledger}
-    compose(
-        "up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", "ledger", "notifications", "gateway", env=env
-    )
+    compose("up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", *RECREATED, env=env)
     edge = compose("ps", "-q", "edge", capture=True).strip()
     if not edge:
         raise RuntimeError("the edge container is not running: run `make up` first")
@@ -384,7 +385,7 @@ def _run(report: JSON, save: Callable[[], None]) -> None:
 def restore() -> None:
     """Put the services back on the compose defaults, so inspection afterwards sees the documented system."""
     try:
-        compose("up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", "ledger", "notifications", "gateway")
+        compose("up", "-d", "--wait", "--force-recreate", "--renew-anon-volumes", *RECREATED)
     except subprocess.CalledProcessError as exc:
         print(f"could not restore the default settings ({exc}): run `make up`", file=sys.stderr)
 

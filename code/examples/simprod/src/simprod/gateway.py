@@ -12,6 +12,13 @@
                  200 {id, shard, attempts} | 401 credential refused | 503 shed or
                  no connection | 504 timed out | 507 shard disk full
 
+The path to the ledger is a deployment setting, GATEWAY_LEDGER_PATH: `direct`
+(as shipped) calls the ledger itself; `queue` sends each write through the
+broker (broker.py) and waits for the ledger's answer up to the same timeout.
+Everything above holds on both paths: a write that times out is retried as a
+new message, and the queue's 503 (full) and 504 (no answer in time) count as a
+shed and a timeout.
+
 As shipped (GATEWAY_BACKOFF=0), retries fire at once: the misconfiguration
 behind the retry storm.
 A slow ledger makes a write time out, the gateway sends it again at once, and
@@ -49,6 +56,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+import os
 import queue
 import random
 import threading
@@ -90,6 +98,7 @@ BUDGET_MAX = 10.0  # retries that can be saved up for a burst
 # ledger, its queues drain once the slowdown ends, and the storm ends by itself
 # (measured in the pilot of fault version 3). Only the pool storm deploys a small one.
 UNBOUNDED_POOL = 1024
+QUEUE_MARGIN_S = 0.5  # the client waits this long past the broker's own wait, so the broker's 504 comes first
 NOTIFY_QUEUE = 1000  # queued notifications waiting to be sent; beyond it one is dropped and counted
 CREDENTIAL_TIMEOUT_S = 2.0
 TOP_WINDOW_S = 10  # the top-keys gauge covers the last this many seconds
@@ -264,8 +273,13 @@ class Gateway:
         pool_size: int = UNBOUNDED_POOL,
         wall: Callable[[], float] = time.time,
         state: StateFile | None = None,
+        writes: Caller | None = None,
     ) -> None:
         self.ledger, self.notify = ledger, notify
+        # Payment writes: through the broker when `writes` is given, else the ledger itself.
+        # Issuing a credential always calls the ledger: it is an operator's call, not traffic.
+        self.writes = writes or ledger
+        self.queued = writes is not None
         self.policy = policy
         self.metrics = metrics
         self.clock, self.sleep, self.wall = clock, sleep, wall
@@ -303,6 +317,9 @@ class Gateway:
         )
         metrics.gauge("gateway_notify_async", "1 when notifications are queued, 0 when the customer waits", self._async)
         metrics.gauge("gateway_ledger_timeout_ms", "The ledger write timeout in force", self._timeout)
+        metrics.gauge(
+            "gateway_ledger_queued", "1 when writes go through the broker, 0 when they call the ledger", self._queued
+        )
         self._restore()
 
     def _restore(self) -> None:
@@ -343,6 +360,10 @@ class Gateway:
         """1 when notifications are queued, read at scrape time."""
         return {(): 1.0 if self.policy.notify_async else 0.0}
 
+    def _queued(self) -> Mapping[Labels, float]:
+        """1 when writes go through the broker, read at scrape time."""
+        return {(): 1.0 if self.queued else 0.0}
+
     def _timeout(self) -> Mapping[Labels, float]:
         """The ledger timeout in milliseconds, read at scrape time."""
         return {(): self.policy.timeout_s * 1000}
@@ -378,7 +399,7 @@ class Gateway:
                 self.metrics.inc("gateway_ledger_attempts_total", {"outcome": "nopool"})
                 continue
             try:
-                status, answer = self.ledger("POST", "/entries", body, policy.timeout_s)
+                status, answer = self.writes("POST", "/entries", body, policy.timeout_s)
             except OSError:
                 last = "timeout"
                 self.metrics.inc("gateway_ledger_attempts_total", {"outcome": "timeout"})
@@ -402,6 +423,10 @@ class Gateway:
             if 400 <= status < 500:
                 self.metrics.inc("gateway_ledger_attempts_total", {"outcome": "error"})
                 return self._done(started, "bad", Response(status, answer))
+            if status == 504:  # the broker's answer when the ledger did not answer in time
+                last = "timeout"
+                self.metrics.inc("gateway_ledger_attempts_total", {"outcome": "timeout"})
+                continue
             last = "shed" if status == 503 else "error"
             self.metrics.inc("gateway_ledger_attempts_total", {"outcome": last})
         if last == "shed":
@@ -714,9 +739,23 @@ def build(
     return public, admin
 
 
+def through_queue(broker: Caller) -> Caller:
+    """A ledger caller that sends each write through the broker and waits for the ledger's answer."""
+
+    def call(method: str, path: str, body: JSON | None, timeout_s: float) -> tuple[int, JSON]:
+        key = (body or {}).get("key", "")  # chooses the line, so each line feeds one ledger shard
+        wait = {"body": body, "key": key, "wait_ms": max(1, round(timeout_s * 1000))}
+        return broker("POST", "/request", wait, timeout_s + QUEUE_MARGIN_S)
+
+    return call
+
+
 def main() -> None:
     """Container entry point."""
+    path = os.environ.get("GATEWAY_LEDGER_PATH", "direct")
+    queued = path == "queue"
     ledger = Upstream(*env_addr("LEDGER_ADDR", "ledger:8000"))
+    writes = through_queue(Upstream(*env_addr("BROKER_ADDR", "broker:8000")).call) if queued else None
     notify = Upstream(*env_addr("NOTIFY_ADDR", "notifications:8000"))
     # GATEWAY_BACKOFF is how the gateway is deployed: off as shipped (the
     # retry-storm misconfiguration), on for a well-configured deployment (the
@@ -732,7 +771,7 @@ def main() -> None:
         notify_timeout_s=env_float("GATEWAY_NOTIFY_TIMEOUT_MS", 500) / 1000,
     )
     pool = int(env_float("GATEWAY_POOL", UNBOUNDED_POOL))
-    gw = Gateway(ledger.call, notify.call, policy, Metrics(), pool_size=pool, state=state_from_env())
+    gw = Gateway(ledger.call, notify.call, policy, Metrics(), pool_size=pool, state=state_from_env(), writes=writes)
     log(
         NAME,
         "config",
@@ -741,6 +780,7 @@ def main() -> None:
         backoff=policy.backoff,
         notify_timeout_ms=policy.notify_timeout_s * 1000,
         pool=pool,
+        ledger_path=path,
     )
     guard = guard_from_env()
     log(NAME, "guard", on=guard is not None)

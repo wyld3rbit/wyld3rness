@@ -33,7 +33,7 @@ from typing import Any
 from findyfixy.recorded import render_case
 from wyld3rness.gather import Gathered, JSONSource, PrometheusSource, Source, Unavailable, gather
 
-SERVICES = ("customers", "gateway", "ledger", "notifications")
+SERVICES = ("customers", "gateway", "broker", "ledger", "notifications")
 DEPLOYS = "deploys"
 
 
@@ -75,9 +75,12 @@ def replay_sources(row: Mapping[str, Any]) -> list[Source]:
     signals = row["signals"]
     # A recorded error is "<source>: <reason>"; the gather adds the name back.
     errors = {name: why.strip() for name, _, why in (e.partition(":") for e in signals.get("errors", []))}
+    # A service the row neither read nor failed to read was not deployed when it was recorded
+    # (the broker, before the queue path existed): it is left out, not shown as a gap.
     sources: list[Source] = [
-        Recorded(s, signals["metrics"][s]) if s in signals["metrics"] else RecordedGap(s, errors.get(s, "absent"))
+        Recorded(s, signals["metrics"][s]) if s in signals["metrics"] else RecordedGap(s, errors[s])
         for s in SERVICES
+        if s in signals["metrics"] or s in errors
     ]
     deploys = signals["deploys"]
     sources.append(

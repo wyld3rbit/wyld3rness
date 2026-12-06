@@ -87,6 +87,11 @@ credential or a disk breaks in whole connections, credentials or shards.
 `storms(..., partial=True)` draws it; the default draws are unchanged from
 version 3.
 
+Version 5 adds the path a storm runs on: `direct`, the gateway calling the
+ledger, or `queue`, every payment write through the broker (broker.py), where
+a fault's symptom surfaces in another service and later. The draws and fixes
+are the same on both paths; only the deployment differs.
+
 Storms are drawn from a seed, so a storm set is reproducible and a held-out set
 (step 6) is a different seed never used in tuning. FAULTS_VERSION changes when
 any formula or kind below changes, and every result records it. Version 1 had
@@ -107,7 +112,7 @@ slot, 2000 / R ms a write), and each shard gets about R / 4 of the customers:
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 import random
 import sys
@@ -117,7 +122,8 @@ from simprod.gateway import UNBOUNDED_POOL
 from simprod.loadgen import KEYS
 from simprod.service import Upstream
 
-FAULTS_VERSION = 4
+FAULTS_VERSION = 5
+LedgerPath = Literal["direct", "queue"]  # how the gateway reaches the ledger (gateway.py, GATEWAY_LEDGER_PATH)
 HOT_SHARD_SECONDS = 3600.0  # longer than any storm: the runaway does not stop by itself
 LASTING_S = HOT_SHARD_SECONDS  # a fault that does not end by itself
 Kind = Literal[
@@ -173,6 +179,7 @@ class Storm:
     connections: int = 0  # pool exhaustion: connections leaked
     shards: tuple[int, ...] = ()  # disk full: the shards whose disks fill
     share: float = 1.0  # slow dependency: the share of notifications slowed
+    path: LedgerPath = "direct"  # how the gateway reaches the ledger: itself, or through the broker
 
     @property
     def gateway_backoff(self) -> bool:
@@ -186,6 +193,7 @@ class Storm:
             "GATEWAY_BACKOFF": "1" if self.gateway_backoff else "0",
             "GATEWAY_NOTIFY_TIMEOUT_MS": str(SLOW_NOTIFY_TIMEOUT_MS if self.kind == "slow_dependency" else 500),
             "GATEWAY_POOL": str(DEPLOYED_POOL if self.kind == "pool_exhaustion" else UNBOUNDED_POOL),
+            "GATEWAY_LEDGER_PATH": self.path,
         }
 
     def fix(self, rate: float) -> list[Action]:
@@ -248,8 +256,10 @@ def cap_rps(rate: float) -> float:
     return round(rate / 20, 2)
 
 
-def storms(n: int, rate: float, seed: int, kinds: tuple[Kind, ...] = KINDS, partial: bool = False) -> list[Storm]:
-    """`n` storms, `kinds` in turn, parameters drawn from `seed`. Pure.
+def storms(
+    n: int, rate: float, seed: int, kinds: tuple[Kind, ...] = KINDS, partial: bool = False, path: LedgerPath = "direct"
+) -> list[Storm]:
+    """`n` storms, `kinds` in turn, parameters drawn from `seed`, each deployed on `path`. Pure.
 
     `partial` draws the partial degradation of the kinds in PARTIAL_KINDS (the
     module docstring) and refuses any other kind.
@@ -289,7 +299,7 @@ def storms(n: int, rate: float, seed: int, kinds: tuple[Kind, ...] = KINDS, part
             first = int(u1 * 4)
             shards = (first,) if u2 < 0.6 else tuple(sorted({first, (first + 1 + int(u2 * 3)) % 4}))
             s = Storm(sid, kind, sseed, decoy, shards=shards)
-        out.append(s)
+        out.append(replace(s, path=path))
     return out
 
 

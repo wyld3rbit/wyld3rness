@@ -1,10 +1,11 @@
 # simprod: a small simulated production
 
-Three services from the incident corpus, under generated customer traffic, with faults that hurt them and typed actions that fix them. Part 7 runs it to record real incidents for FindyFixy's memory and tests. Everything here can be checked by standard means, trusting neither the agent, the harness nor whoever built it.
+Three services from the incident corpus and a queue between two of them, under generated customer traffic, with faults that hurt them and typed actions that fix them. Part 7 runs it to record real incidents for FindyFixy's memory and tests. Everything here can be checked by standard means, trusting neither the agent, the harness nor whoever built it.
 
 ```
  host 127.0.0.1:8100 ─► edge ─────┐  only the edge joins the outside network, which publishes its port
                                   └─ prod network (internal: no route out) ─┬─ gateway ─► ledger (4 shards)
+                                                                            │     ├────► broker ◄── ledger's consumers (queue path)
                                                                             │     └────► notifications
                                                                             ├─ customers and chaos (storms only)
                                                                             └─ loadgen (load tests only)
@@ -15,6 +16,7 @@ Three services from the incident corpus, under generated customer traffic, with 
 |---|---|---|
 | gateway | Takes a payment, writes it to the ledger with its credential and retries, notifies. Keeps the deploy log and holds most of the actions | [gateway.py](../code/examples/simprod/src/simprod/gateway.py) |
 | ledger | Writes entries into 4 shards of fixed capacity and disk quota; sheds when a shard's line is full, refuses an expired credential | [ledger.py](../code/examples/simprod/src/simprod/ledger.py) |
+| broker | The queue path: holds payment writes in memory, one line per ledger shard of at most 100, until the ledger's consumers pull them; the answer goes back to the waiting gateway | [broker.py](../code/examples/simprod/src/simprod/broker.py) |
 | notifications | One notification per payment, best effort | [notifications.py](../code/examples/simprod/src/simprod/notifications.py) |
 | edge | The only door to the services from the host: an allow-list | [edge.py](../code/examples/simprod/src/simprod/edge.py) |
 | loadgen | Customers paying at a fixed average rate, whatever the gateway does, for one load-test phase | [loadgen.py](../code/examples/simprod/src/simprod/loadgen.py) |
@@ -70,6 +72,8 @@ A storm is a fault plus the gateway it meets: as shipped (retries at once) or we
 Every kind above fails more than a tenth of payments, so none is ever SEV3. A partial slow dependency is the small incident: the same cause and fix, with the latency injected into a random 6% to 9% of notification calls instead of all of them, so about that share of payments fail. It is the only kind with a partial draw: a hot shard just over capacity still fails far more than its overload (a full queue, writes timing out at the gateway while the ledger still serves them), and the other kinds break in whole shards, credentials or connections.
 
 The gateway ships with an effectively unbounded connection pool: a small pool is a bulkhead that caps the writes waiting on the ledger and ends a retry storm by itself, so only the pool storm deploys one. A restart ends none of the five new kinds: their state lives outside the process's memory, so each service keeps it in a file a restart does not erase. Each storm is drawn from a seed, so a storm set is reproducible ([faults.py](../code/examples/simprod/src/simprod/faults.py)). Recovery is judged only from what customers saw ([checker](../code/examples/simprod/src/simprod/checker.py), the harness's [verdict](../code/src/wyld3rness/loop/verdict.py)).
+
+Every storm runs on one of two paths, chosen when it is drawn (`path`, fault version 5). On `direct`, as shipped, the gateway calls the ledger. On `queue`, every payment write goes through the broker: the gateway waits for the ledger's answer up to the same timeout and retries as before, and 16 consumer threads in the ledger pull the writes on the broker's port 8001. The faults, their fixes and their draws are the same on both paths; what changes is where they show. A slow ledger on the queue path answers no request of its own, so its request counters stay clean while the queue's oldest message ages (`broker_oldest_age_ms`) and the gateway times out. `--path queue` runs a recording, a loop run or an experiment on the queue path.
 
 To add a fault, add it to [faults.py](../code/examples/simprod/src/simprod/faults.py) with its fix; to add an action, add the endpoint and its undo to the service, its entry to the edge's allow-list ([edge.py](../code/examples/simprod/src/simprod/edge.py)) and its name to `ACTION_NAMES` ([credentials.py](../code/examples/simprod/src/simprod/credentials.py)), then to FindyFixy's environment, decider and policy.
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from simprod.edge import ALLOW, CUSTOMERS, SERVICES, Edge, build, openapi, route
+from simprod.edge import ALLOW, CUSTOMERS, RESTARTABLE, SERVICES, Edge, build, openapi, route
 from simprod.service import Metrics
 
 
@@ -67,11 +67,11 @@ def test_an_allowed_request_reaches_the_right_service_and_path() -> None:
     assert headers == {"Content-Type": "application/json", "X-Actor": "agent"}  # only the two named headers
 
 
-def test_every_service_can_be_inspected_and_restarted() -> None:
+def test_every_service_can_be_inspected_and_each_with_state_restarted() -> None:
     for s in SERVICES:
         for p in ("/healthz", "/metrics", "/openapi.json"):
             assert route("GET", f"/{s}{p}") is not None
-        assert route("POST", f"/{s}/actions/restart") is not None
+        assert (route("POST", f"/{s}/actions/restart") is not None) == (s in RESTARTABLE)
 
 
 def test_an_unreachable_service_is_a_502() -> None:

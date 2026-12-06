@@ -1,6 +1,6 @@
 """Tests for simprod/faults.py: seeded storms, their fixes and wrong fixes, and injection."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from simprod.faults import (
     BACKOFF_OFF,
@@ -62,7 +62,11 @@ def test_each_storm_deploys_the_gateway_its_fault_needs() -> None:
         "GATEWAY_BACKOFF": "1",
         "GATEWAY_NOTIFY_TIMEOUT_MS": "500",
         "GATEWAY_POOL": "1024",
+        "GATEWAY_LEDGER_PATH": "direct",
     }
+    queued = storms(len(KINDS), 200, seed=1, path="queue")
+    assert {s.gateway_env["GATEWAY_LEDGER_PATH"] for s in queued} == {"queue"}
+    assert [replace(s, path="direct") for s in queued] == list(by.values())  # same draws on both paths
 
 
 def test_each_kind_has_one_fix_set_a_wrong_set_and_their_undos() -> None:

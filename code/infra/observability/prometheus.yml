@@ -1,0 +1,33 @@
+# Prometheus for simprod: every service's metrics, scraped through the edge, kept 7 days or 1 GB.
+#
+# Why through the edge: the services' own network also carries their fault ports
+# (9000), which nothing outside simprod may reach. The edge passes only
+# GET /<service>/metrics, so the scraper sits where the agent sits and sees what
+# it sees. Why every second: the anomaly scoring needs a healthy warm-up of 20
+# seconds and an onset to the second; a 15-second default would give one point.
+global:
+  scrape_interval: 1s
+  scrape_timeout: 900ms
+
+scrape_configs:
+  - job_name: simprod
+    static_configs:
+      - targets: [edge:8000]
+        labels: {service: gateway, __metrics_path__: /gateway/metrics}
+      - targets: [edge:8000]
+        labels: {service: broker, __metrics_path__: /broker/metrics}
+      - targets: [edge:8000]
+        labels: {service: ledger, __metrics_path__: /ledger/metrics}
+      - targets: [edge:8000]
+        labels: {service: notifications, __metrics_path__: /notifications/metrics}
+      - targets: [edge:8000]
+        labels: {service: customers, __metrics_path__: /customers/metrics}
+  # The counters Alloy derives from simprod's log lines (config.alloy).
+  - job_name: logs
+    scrape_interval: 2s
+    static_configs:
+      - targets: [alloy:12345]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: simprod_log_.*
+        action: keep

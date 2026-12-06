@@ -1,0 +1,83 @@
+// Alloy: simprod's log lines to Loki for people, and to counters for Prometheus.
+//
+//   container log files (read-only) ──► keep simprod's lines ──► Loki: every line, for a person in Grafana
+//                                                             └─► counts: lines by service and event ──► Prometheus
+//
+// Why files, not the container runtime's socket: the socket is the runtime's
+// whole API, root on the VM. The log files are mounted read-only; every
+// container's file is read and every line not written by a simprod service is
+// dropped here, so no other service's log leaves this process.
+//
+// Why counters with two fixed labels: the agent reads Prometheus, never Loki.
+// A label's value is one of a closed set of words checked below, so no text a
+// customer or an attacker chose can reach the agent as a label. The fault
+// controller's own lines name the fault it injected: a person may read them in
+// Loki, the counts never include them.
+
+local.file_match "containers" {
+  path_targets = [{"__path__" = "/var/lib/docker/containers/*/*-json.log"}]
+  sync_period  = "5s"
+}
+
+loki.source.file "containers" {
+  targets       = local.file_match.containers.targets
+  tail_from_end = true
+  forward_to    = [loki.process.simprod.receiver]
+}
+
+loki.process "simprod" {
+  stage.docker { }
+
+  stage.json {
+    expressions = {service = "service", event = "event"}
+  }
+
+  stage.labels {
+    values = {service = "", event = ""}
+  }
+
+  // Only the simprod services' lines go on; the admin listeners name themselves "<service>-admin".
+  stage.match {
+    selector            = "{service!~\"gateway|broker|ledger|notifications|edge|customers\"}"
+    action              = "drop"
+    drop_counter_reason = "not_simprod"
+  }
+
+  stage.label_keep {
+    values = ["service", "event"]
+  }
+
+  forward_to = [loki.write.local.receiver, loki.process.counts.receiver]
+}
+
+loki.process "counts" {
+  stage.match {
+    selector            = "{event=~\"fault_set|fault_cleared\"}"
+    action              = "drop"
+    drop_counter_reason = "fault_controller"
+  }
+
+  stage.match {
+    selector            = "{event!~\"[a-z_]{1,32}\"}"
+    action              = "drop"
+    drop_counter_reason = "label_not_a_word"
+  }
+
+  stage.metrics {
+    metric.counter {
+      name        = "lines_total"
+      prefix      = "simprod_log_"
+      description = "simprod log lines by service and event"
+      match_all   = true
+      action      = "inc"
+    }
+  }
+
+  forward_to = []
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
