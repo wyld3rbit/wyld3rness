@@ -1,4 +1,5 @@
-# Day 3 services: Postgres with the pgvector extension, plus Adminer to look at it.
+# FindyFixy's services: Postgres with the pgvector extension, Adminer to look at it, and the model
+# gateway every model call goes through.
 #
 # Run from code/ with `make up` and `make down`, which pass -f with this file.
 # Stop, wipe data:  docker compose -f examples/findyfixy/docker-compose.yml down -v
@@ -55,6 +56,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  gateway:
+    # agentgateway v1.7.0 (Apache 2.0, a Linux Foundation project in the Agentic AI Foundation),
+    # released 2026-10-27, pinned by digest. Scanned with Grype v0.122.1 on 2026-11-30: one High, in
+    # glibc (CVE-2026-84243, fixed in a later glibc build), accepted because the gateway listens on
+    # 127.0.0.1 only; moved to v1.8.0 once that release is 7 days old and rescanned.
+    image: cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+    command: ["-f", "/config.yaml"]
+    # Each caller's key, the Langfuse header and a session key: written by `make up`, git-ignored, 0600.
+    env_file: [.gateway/gateway.env]
+    volumes:
+      - ./gateway/config.yaml:/config.yaml:ro
+    ports:
+      - "127.0.0.1:4000:3000"
+    # Ollama and Langfuse run on the host, reached from the container by this name.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    # Hardening: a read-only root filesystem, no Linux capabilities, no privilege escalation; the
+    # image already runs as a non-root user (65532).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 
 volumes:
   pgdata:

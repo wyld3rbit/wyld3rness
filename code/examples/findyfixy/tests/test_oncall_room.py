@@ -193,16 +193,25 @@ def test_two_starts_at_once_launch_one_driver(tmp_path: Path) -> None:
 
 def test_the_check_sums_the_incidents_model_spend_from_its_charges(tmp_path: Path) -> None:
     r = room(tmp_path)
-    r._steps["I"] = [
-        {"kind": "opened", "at": AT, "trigger": {}},
-        {"kind": "charged", "model": "m", "reserved_usd": 0.002, "cost_usd": 0.0004, "limit_usd": 0.005},
-        {"kind": "charged", "model": "m", "reserved_usd": 0.002, "cost_usd": 0.0006, "limit_usd": 0.005},
-        {"kind": "closed", "at": AT, "outcome": "resolved"},
-    ]
-    got = r.check("I")
-    assert got["model_calls"] == 2 and got["spent_usd"] == 0.001 and got["limit_usd"] == 0.005
-    r._steps["R"] = [{"kind": "opened", "at": AT, "trigger": {}}, {"kind": "closed", "at": AT, "outcome": "resolved"}]
-    assert r.check("R")["spent_usd"] is None  # a runbook alone: no model call, nothing to charge
+
+    def charged(seq: int, cost: float) -> dict:
+        return {
+            "kind": "charged",
+            "incident": "I",
+            "seq": seq,
+            "at": AT,
+            "model": "m",
+            "reserved_usd": 0.002,
+            "cost_usd": cost,
+            "limit_usd": 0.005,
+        }
+
+    opened = {"kind": "opened", "incident": "I", "seq": 1, "at": AT, "trigger": {}}
+    closed = {"kind": "closed", "incident": "I", "seq": 4, "at": AT, "outcome": "resolved"}
+    r._steps["I"] = [opened, charged(2, 0.0004), charged(3, 0.0006), closed]
+    assert r.check("I")["spend"] == {"spent_usd": 0.001, "limit_usd": 0.005, "model_calls": 2, "within_limit": True}
+    r._steps["R"] = [dict(opened, incident="R"), dict(closed, incident="R", seq=2)]
+    assert r.check("R")["spend"] is None  # a runbook alone: no model call, nothing to charge
 
 
 def test_the_check_counts_every_sender_compares_results_and_keeps_the_settings_it_closed_with(tmp_path: Path) -> None:

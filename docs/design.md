@@ -26,7 +26,7 @@ A runbook's rule answers first when one matches the gathered signals. When none 
 
 Each allowed action is signed for one use by a vault, through a sign-only pass, and the service that runs it checks the pass. The loop runs in the agent's own process, so that pass is within the app's reach; separating them is planned. The harness then waits and judges recovery on what customers see, and keeps the change only if it recovers and holds. Otherwise it undoes the change and tells the model what was tried and why it failed. After 5 minutes with no recovery, the harness puts back every change that can be put back and hands the incident to a person.
 
-Planned around that path: an identity broker for the caller, a gateway that every model call goes through, an approval step whose strength depends on the kind of action, and the autonomy level of each kind set from evidence.
+Every model call goes through one gateway, which holds the provider keys and gives each caller its own key, naming the models it may call and capping its tokens. Planned around that path: an identity broker for the caller, an approval step whose strength depends on the kind of action, and the autonomy level of each kind set from evidence.
 
 ### How an app plugs in
 
@@ -37,7 +37,7 @@ The harness never imports the app. Each control is a port the app implements or 
 - The event log (built): the app runs each step of an incident through a journal, and a restart resumes from it.
 - The sources (built): the app names what to read before the model; the harness reads each one and records it.
 - The environment, the policy rules and the decider (built): the app declares how its actions are sent and undone, what must hold before each, and who proposes them; the harness runs the loop.
-- The model port (planned): the app asks the gateway for a completion and never holds a model client.
+- The model port (built): the app asks the gateway for a completion with its own key (`wyld3rness.model`) and never holds a provider key or a model client.
 - The approval port (planned): the harness pauses a run and resumes it on an approval record.
 
 Dependencies point inward: the harness defines the ports, the app depends on them, and one composition root in the app wires the real implementations.
@@ -75,7 +75,7 @@ These are the invariants the harness holds for every request. A control counts a
 | Retrieved and user text is data, never instructions: no model output acts until deterministic policy approves it | 1 | Every action passes a policy whose preconditions read the live system, and an injection suite plants attacks where an outsider writes (account keys, a poisoned past incident) and requires a fully fooled decider to get nothing harmful through (built, run live); the suite in CI (planned) | partly built |
 | No credential outlives one call or reaches beyond one action and its arguments | 1, 3 | The service refuses a pass for another action or arguments, after expiry, or used twice (built for actions; the caller's identity is planned) | partly built |
 | A crash never repeats an action, and a hand-over leaves no change with a known undo in force | 1, 3 | A test cuts the event log after every event and restarts; only undos are sent, and anything that may be in force is named | built |
-| No model call bypasses the gateway, which enforces budget, routing and the model pins | 3, 5 | An architecture test fails if any module other than the gateway imports a model client | planned |
+| No model call bypasses the gateway, which enforces a key per caller, its model list and a token cap | 3, 5 | An architecture test fails if any module other than the gateway port imports a model client; the gateway refuses a call with no key (401) and a model outside the key's list (403) | built; model pins planned |
 | No destructive action runs without a human, unless autonomy for that class was earned on evidence | 1, 2 | A destructive action pauses until an approval record exists | planned |
 | Quality is measured in operation, not only before release | 2 | A scheduled run below the gate raises an alert, and once autonomy exists, lowers it | planned |
 | The authority of each action class is a function of evidence, in code | 1, 2 | Changing the evidence changes the level; no setting raises a level by hand | planned |
@@ -106,14 +106,14 @@ The routing design assumed the small model would flag its own weak answers, so t
 
 Three controls work today: the eval gate, the CI gate that refuses an unmeasured answer-affecting change, and a trace for every run (ADRs 10-26 to 11-10). What they share is that each choice was made against a number set in advance, including the choices to say no. An evaluation library was turned down although it would have saved writing the metrics, because it brought 31 new packages and a vulnerability with no fix (ADR 10-26). Batching the judge's verdicts would have cut about a third of the judge's calls per case, derived from the per-case counts in ADR 11-09. It was rejected, because its agreement came in 6 points under a 0.9 bar set before the run. The cheaper path was available both times, and the measurement said no. Where the measurement said yes, the gain was taken: running every answer before any judging cut the gate's wall time by 22% with no score changed (ADR 11-10).
 
-Three gaps remain. First, the agent now acts behind the trust boundary, but its diagnosis is weak where it matters: on recorded incidents it misses the bar set before the run and loses to a runbook of rules, and in live storms it hands over exactly the kinds of incident the eval scores lowest (ADR 11-29). The boundary makes a wrong answer cheap; it does not make it right. Second, model clients are still created in several modules, in the harness and in the app, so there is no single place that enforces a route or a model pin; the budget is enforced inside the loop only. Third, every control trusts one developer: the attestation is a process control, and the model names come from an untracked `.env` file (ADR 11-09).
+Three gaps remain. First, the agent now acts behind the trust boundary, but its diagnosis is weak where it matters: on recorded incidents it misses the bar set before the run and loses to a runbook of rules, and in live storms it hands over exactly the kinds of incident the eval scores lowest (ADR 11-29). The boundary makes a wrong answer cheap; it does not make it right. Second, every model call now goes through one gateway, but nothing yet pins a model's bytes, so a model swapped under the same name would change answers without failing a run; the per-incident budget is enforced inside the loop, the gateway caps only each caller's tokens. Third, every control trusts one developer: the attestation is a process control, and the model names come from an untracked `.env` file (ADR 11-09).
 
 ## Next
 
 The gaps in the diagnosis close in this order, each recorded in the decision record of the phase that builds it:
 
 1. **A test the agent must pass.** The loop against a runbook and against doing nothing, on incidents none of them has seen, with the bar and the number of incidents written down before the run. A miss is the result.
-2. **One path to every model.** All model clients move behind a gateway that enforces budget, routing and pins. Closes the second gap.
+2. **One path to every model.** Every model call goes through one gateway with a key per caller; what remains is pinning each model's bytes, so a silently swapped model fails a run. Closes the second gap.
 3. **Approval once per kind of action**, a hand-off to a person as a typed action, and scheduled evaluation in operation.
 4. **Autonomy as policy.** The level each kind of action runs at is set from measured evidence, and the vision is written.
 

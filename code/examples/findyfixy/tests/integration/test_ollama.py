@@ -1,7 +1,7 @@
-"""Integration tests: the real Ollama call, structured output and escalation.
+"""Integration tests: the real model call through the gateway, structured output and escalation.
 
 Run with:  uv run pytest -m integration
-Needs a running Ollama server and both models pulled. Otherwise every test in
+Needs the gateway (`make up`), a running Ollama server and both models pulled. Otherwise every test in
 this file is skipped with the reason (see conftest.py).
 
 What these tests assert, and what they refuse to assert
@@ -27,9 +27,11 @@ import math
 
 import pytest
 
-from findyfixy.llm import ollama_ask
+from findyfixy.llm import asker
 from findyfixy.triage.graph import QUESTIONS, build_graph
 from findyfixy.triage.record import Ask, Triage, ask_validated
+
+gateway_ask = asker("tools")  # through the gateway, as every caller
 
 # Marks every test in this module. The default run deselects the marker.
 pytestmark = pytest.mark.integration
@@ -51,14 +53,14 @@ def assert_valid_triage(out: Triage) -> None:
 def test_small_model_returns_parseable_answer(ollama, deadline):
     """The 1.5B model, through constrained decoding, fills the `Triage` shape."""
     with deadline(CALL_DEADLINE_S):
-        out = ask_validated(ollama_ask, ollama.small, "Reply with the word ok")
+        out = ask_validated(gateway_ask, ollama.small, "Reply with the word ok")
     assert_valid_triage(out)
 
 
 def test_large_model_returns_parseable_answer(ollama, deadline):
     """Same contract for the 7B model. Catches a missing or broken large path."""
     with deadline(CALL_DEADLINE_S):
-        out = ask_validated(ollama_ask, ollama.large, "Reply with the word ok")
+        out = ask_validated(gateway_ask, ollama.large, "Reply with the word ok")
     assert_valid_triage(out)
 
 
@@ -73,7 +75,7 @@ def test_forced_escalation_reaches_the_large_model(ollama, deadline):
 
     def recording_ask(model: str, prompt: str) -> str:
         calls.append(model)
-        return ollama_ask(model, prompt)
+        return gateway_ask(model, prompt)
 
     graph = build_graph(
         recording_ask,
@@ -98,7 +100,7 @@ def test_full_run_completes_on_the_lesson_questions(ollama, deadline):
     which is the weakest part of the design (see findyfixy/triage/graph.py). The test guards
     against crashes: a validation error, a parse failure, a dead server.
     """
-    graph = build_graph(ollama_ask, small_model=ollama.small, large_model=ollama.large)
+    graph = build_graph(gateway_ask, small_model=ollama.small, large_model=ollama.large)
     with deadline(FULL_RUN_DEADLINE_S):
         states = [graph.invoke({"question": q}) for q in QUESTIONS]
 
@@ -124,7 +126,7 @@ def _forced_small(small_reply: str, ollama, prompts: list[tuple[str, str]]) -> A
 
     def ask(model: str, prompt: str) -> str:
         prompts.append((model, prompt))
-        return small_reply if model == ollama.small else ollama_ask(model, prompt)
+        return small_reply if model == ollama.small else gateway_ask(model, prompt)
 
     return ask
 

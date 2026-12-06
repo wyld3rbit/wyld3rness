@@ -342,8 +342,7 @@ def offline(monkeypatch) -> None:
         "live_runner",
         lambda open_session, **kw: real(
             open_session,
-            **kw,
-            make_judge=lambda m: FakeJudge(),
+            **{**kw, "make_judge": lambda m: FakeJudge()},
             digest=lambda m: "dig",
             git=lambda repo: ("abc1234", False),
             now=lambda: NOW,

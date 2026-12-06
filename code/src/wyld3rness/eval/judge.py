@@ -1,21 +1,20 @@
-"""Day 5: the judge seam. A local model that answers one question with typed JSON.
+"""The judge seam: a model that answers one question with typed JSON, called through the gateway.
 
 What it does
     1. Defines `Judge`: `ask(prompt, schema) -> schema instance`.
-    2. Provides `make_ollama_judge`, a judge backed by a local Ollama model.
-    3. Validates the raw reply with Pydantic in OUR code, retries once with the
-       validation error in the prompt, then raises `JudgeError`.
+    2. Provides `make_judge`, a judge whose calls go through the model gateway
+       (wyld3rness/model.py) with the caller's own key.
+    3. Validates the raw reply through the harness's contract, which retries
+       once with the validation error in the prompt, then raises `JudgeError`.
 
-Why it copies the validate-retry pattern of FindyFixy's triage (`ask_validated`)
-    Constrained decoding guarantees shape, not meaning. The chat function
-    returns raw text, so a bad reply fails here with a readable Pydantic
-    message instead of inside a client library. That message is what the
-    retry prompt carries. The retry template is local, not imported from
-    triage: the triage one is worded for triage records, and bending it would
-    couple two modules that change for different reasons.
+Why it uses the harness's validated contract
+    Constrained decoding guarantees shape, not meaning. The reply is validated
+    in OUR code by `wyld3rness.contract.ask_validated`, which retries once with
+    the readable Pydantic error in the prompt, the same contract every agent's
+    answers go through.
 
 Why a `ChatFn` is injected
-    The real call (`ollama_chat`) is the only code that touches the network.
+    The real call (`Gateway.complete`) is the only code that touches the network.
     Tests pass a fake, so no model or server is needed.
 
 Failure modes (read before trusting a score)
@@ -33,11 +32,12 @@ Failure modes (read before trusting a score)
 """
 
 from collections.abc import Callable
-import json
-import threading
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
+
+from wyld3rness.contract import ContractError, ask_validated
+from wyld3rness.model import Gateway
 
 if TYPE_CHECKING:
     from opentelemetry.trace import Tracer
@@ -47,40 +47,6 @@ T = TypeVar("T", bound=BaseModel)
 # (model, prompt, json_schema) -> raw reply text. The schema is a plain dict so
 # the seam carries no Pydantic types and a fake can ignore it.
 ChatFn = Callable[[str, str, dict[str, Any]], str]
-
-DEFAULT_TIMEOUT_S = 120.0
-
-# Keep the echoed bad reply short. A runaway reply must not balloon the retry
-# prompt, which costs input tokens.
-_MAX_ECHO_CHARS = 500
-
-RETRY_PROMPT = (
-    "{prompt}\n\n"
-    "Your previous reply was rejected.\n"
-    "Previous reply: {reply}\n"
-    "Validation error: {error}\n"
-    "Reply again with one corrected JSON object."
-)
-
-
-class ChatText(str):
-    """A judge reply's text that also carries what the server reported: tokens and model.
-
-    It IS a `str`, so validation and every fake `ChatFn` that returns a plain
-    string keep working. Tracing reads the extra fields; None means not
-    reported, never zero.
-    """
-
-    input_tokens: int | None
-    output_tokens: int | None
-    served_by: str | None
-
-    def __new__(
-        cls, text: str, input_tokens: int | None = None, output_tokens: int | None = None, served_by: str | None = None
-    ) -> "ChatText":
-        obj = super().__new__(cls, text)
-        obj.input_tokens, obj.output_tokens, obj.served_by = input_tokens, output_tokens, served_by
-        return obj
 
 
 class JudgeError(Exception):
@@ -102,55 +68,12 @@ class Judge(Protocol):
         ...
 
 
-def ollama_chat(timeout_s: float) -> ChatFn:
-    """Build the real chat function. Imports lazily: no work at import time.
-
-    Temperature 0 and the schema as `format` turn on greedy, grammar-constrained
-    decoding. A timeout is set on the HTTP client. Needs Ollama running and the
-    model pulled; otherwise the call raises, and the judge maps that to
-    `JudgeError`.
-
-    One client is built per (model, schema) and reused. A run makes about ten
-    judge calls per case, and building a client each time sets up a fresh HTTP
-    connection pool and throws away keep-alive. The schema is part of the key
-    because Ollama takes it as a constructor argument. The cache is guarded by a
-    lock because parallel workers share it; invoking a built client from
-    several threads is safe.
-    """
-    clients: dict[tuple[str, str], Any] = {}
-    guard = threading.Lock()
-
-    def chat(model: str, prompt: str, json_schema: dict[str, Any]) -> str:
-        """One Ollama call. Returns the raw reply text."""
-        from langchain_ollama import ChatOllama
-
-        key = (model, json.dumps(json_schema, sort_keys=True))
-        with guard:
-            llm = clients.get(key)
-            if llm is None:
-                llm = clients[key] = ChatOllama(
-                    model=model,
-                    temperature=0,
-                    reasoning=False,
-                    format=json_schema,
-                    client_kwargs={"timeout": timeout_s},
-                )
-        message = llm.invoke(prompt)
-        content = message.content if isinstance(message.content, str) else str(message.content)
-        # Usage is optional: a client or server that reports none gives None, never 0.
-        usage = getattr(message, "usage_metadata", None) or {}
-        metadata = getattr(message, "response_metadata", None) or {}
-        return ChatText(content, usage.get("input_tokens"), usage.get("output_tokens"), metadata.get("model"))
-
-    return chat
-
-
 def traced_chat(chat: ChatFn, tracer: "Tracer") -> ChatFn:
     """`chat`, with each call a generation span under the current span (the metric being judged).
 
     Every attempt is its own span, so a retry shows up as two calls. Tokens
-    and the serving model come from a `ChatText` reply; a plain string reply
-    (a fake) records none.
+    and the serving model come from a `Reply`; a plain string reply (a fake)
+    records none.
     """
     from wyld3rness.trace.spans import generation
 
@@ -169,7 +92,7 @@ def traced_chat(chat: ChatFn, tracer: "Tracer") -> ChatFn:
     return call
 
 
-class _OllamaJudge:
+class _ModelJudge:
     """A `Judge` over an injected `ChatFn`. Holds config only, no connection."""
 
     def __init__(self, model: str, chat: ChatFn, retries: int) -> None:
@@ -178,38 +101,37 @@ class _OllamaJudge:
         self._retries = retries
 
     def ask(self, prompt: str, schema: type[T]) -> T:
-        """Call, validate, retry with the error text, then raise `JudgeError`."""
+        """Call and validate through the contract (one retry with the error text), then raise `JudgeError`."""
         json_schema = schema.model_json_schema()
-        current = prompt
-        last_error: Exception | None = None
-        for _ in range(self._retries + 1):
-            try:
-                reply = self._chat(self._model, current, json_schema)
-            except Exception as err:  # timeout, connection, 404: one outcome
-                raise JudgeError(f"{self._model} call failed: {err!r}") from err
-            try:
-                return schema.model_validate_json(reply)
-            except ValidationError as err:
-                last_error = err
-                current = RETRY_PROMPT.format(prompt=prompt, reply=reply[:_MAX_ECHO_CHARS], error=err)
-        raise JudgeError(
-            f"{self._model} gave no valid {schema.__name__} after {self._retries + 1} attempt(s): {last_error}"
-        )
+        try:
+            return ask_validated(
+                lambda model, p: self._chat(model, p, json_schema),
+                self._model,
+                prompt,
+                schema,
+                max_retries=self._retries,
+            )
+        except ContractError as err:
+            raise JudgeError(
+                f"{self._model} gave no valid {schema.__name__} after {self._retries + 1} attempt(s): {err.__cause__}"
+            ) from err
+        except Exception as err:  # timeout, connection, a refusal: one outcome, never retried
+            raise JudgeError(f"{self._model} call failed: {err!r}") from err
 
 
-def make_ollama_judge(
+def make_judge(
     model: str,
     *,
     chat: ChatFn | None = None,
-    timeout_s: float = DEFAULT_TIMEOUT_S,
+    gateway: Gateway | None = None,
     retries: int = 1,
     tracer: "Tracer | None" = None,
 ) -> Judge:
-    """Return a judge for `model`. `chat` defaults to the real Ollama call.
+    """Return a judge for `model`. `chat` defaults to `Gateway.complete` (on `gateway`, else `Gateway.from_env()`).
 
     A timeout is not retried: a model that hung once will likely hang again,
     and a retry would double the wait. With `tracer`, each call is a
     generation span (`traced_chat`).
     """
-    base = chat or ollama_chat(timeout_s)
-    return _OllamaJudge(model, traced_chat(base, tracer) if tracer is not None else base, retries)
+    base = chat or (gateway or Gateway.from_env()).complete
+    return _ModelJudge(model, traced_chat(base, tracer) if tracer is not None else base, retries)

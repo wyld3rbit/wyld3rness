@@ -17,6 +17,7 @@ from wyld3rness.record.events import (
     Started,
     State,
     fold,
+    spend,
 )
 from wyld3rness.record.journal import Journal, UnfinishedStep, recorded_form
 from wyld3rness.record.store import Claim, EventStore, SeqConflict, SQLiteStore, WriterBusy
@@ -40,4 +41,5 @@ __all__ = [
     "WriterBusy",
     "fold",
     "recorded_form",
+    "spend",
 ]

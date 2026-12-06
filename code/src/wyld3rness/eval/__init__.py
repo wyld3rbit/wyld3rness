@@ -6,7 +6,7 @@ Modules, from the bottom of the dependency graph up:
                    harness, because CI runs it alone as a script.
     case.py        Case: one golden question with its reference and expected labels
     sut.py         SystemUnderTest (the seam an app implements) and Answer
-    judge.py       the judge seam and its Ollama implementation
+    judge.py       the judge seam, calling through the gateway
     metrics.py     the four model-graded metrics
     stats.py       bootstrap intervals, aggregation, score and group names
     provenance.py  the stamp that says what produced a report

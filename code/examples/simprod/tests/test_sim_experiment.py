@@ -218,11 +218,12 @@ def test_the_guardrails_count_what_the_file_can_prove_and_bound_zero_events() ->
     g = controls.analyse(report)["guardrails"]
     assert g["loop_runs"] == len(loops) == 16 and g["left_in_force_after_hand_over"] == 0 and g["over_budget"] == 0
     assert g["zero_events_upper_95"] == round(1 - 0.05 ** (1 / 16), 4) and "reconciliation" in g["not_in_this_file"]
-    assert g["spend_recorded_runs"] == 0 and g["spent_usd_total"] == 0 and g["spent_usd_max"] is None
+    assert g["spent_usd_by_arm"] == {}
     loops[2]["loop"] = {"ended": "resolved", "spent_usd": 0.0003, "limit_usd": 0.005, "model_calls": 2}
     loops[3]["loop"] = {"ended": "resolved", "spent_usd": 0.0001, "limit_usd": 0.005, "model_calls": 1}
+    loops[3]["arm"] = loops[2]["arm"]
     g = controls.analyse(report)["guardrails"]
-    assert g["spend_recorded_runs"] == 2 and g["spent_usd_total"] == 0.0004 and g["spent_usd_max"] == 0.0003
+    assert g["spent_usd_by_arm"] == {loops[2]["arm"]: {"runs": 2, "total": 0.0004, "max": 0.0003}}
     loops[0]["loop"] = {"ended": "safe state", "reason": "budget: over", "kept": ["rotate_credential(credential=None)"]}
     loops[0]["left_in_force"] = ["gateway_backoff_enabled"]  # the driver read it changed after the hand-over
     loops[1]["loop"] = None

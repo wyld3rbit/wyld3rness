@@ -57,7 +57,6 @@ if TYPE_CHECKING:
 
 # OpenTelemetry GenAI semantic conventions.
 GEN_AI_OPERATION = "gen_ai.operation.name"
-GEN_AI_PROVIDER = "gen_ai.provider.name"
 GEN_AI_REQUEST_MODEL = "gen_ai.request.model"
 GEN_AI_RESPONSE_MODEL = "gen_ai.response.model"
 GEN_AI_INPUT_TOKENS = "gen_ai.usage.input_tokens"
@@ -360,7 +359,6 @@ def generation(tracer: Tracer, model: str, prompt: Any, *, name: str | None = No
         attributes={
             LF_TYPE: "generation",
             GEN_AI_OPERATION: "chat",
-            GEN_AI_PROVIDER: "ollama",
             GEN_AI_REQUEST_MODEL: model,
             LF_INPUT: as_text(prompt),
         },

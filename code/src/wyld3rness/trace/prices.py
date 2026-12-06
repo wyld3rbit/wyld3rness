@@ -46,7 +46,7 @@ from wyld3rness.trace.tracing import TraceConfig
 MODELS_PATH = "/api/public/models"
 PAGE_SIZE = 100
 TIMEOUT_S = 10.0
-_FIELDS = {"name", "input_per_token", "output_per_token", "reference"}
+_FIELDS = {"name", "input_per_token", "output_per_token", "reference", "byte_level"}
 
 
 class PriceTableError(ValueError):
@@ -65,6 +65,9 @@ class ModelPrice:
     input_per_token: float
     output_per_token: float
     reference: str
+    # True when the model's tokenizer is byte-level (never more tokens than bytes), so a prompt's
+    # bytes bound its tokens and the budget can reserve a worst case (wyld3rness/loop/budget.py).
+    byte_level: bool = False
 
     @property
     def match_pattern(self) -> str:
@@ -86,8 +89,9 @@ def _price(entry: dict[str, Any], key: str, where: str) -> float:
 def parse_prices(text: str) -> list[ModelPrice]:
     """The price table in `text` (TOML), validated. Raises `PriceTableError` on any problem.
 
-    Every entry needs exactly the four fields; a missing or unknown field is
-    an error, not a default, so a typo cannot silently price a model at zero.
+    Every entry needs exactly the five fields; a missing or unknown field is
+    an error, not a default, so a typo cannot silently price a model at zero or
+    declare a tokenizer byte-level that is not.
     """
     try:
         data = tomllib.loads(text)
@@ -114,11 +118,10 @@ def parse_prices(text: str) -> list[ModelPrice]:
         if name.casefold() in seen:
             raise PriceTableError(f"{where}: {name} is listed twice")
         seen.add(name.casefold())
-        prices.append(
-            ModelPrice(
-                name, _price(entry, "input_per_token", where), _price(entry, "output_per_token", where), reference
-            )
-        )
+        if not isinstance(entry["byte_level"], bool):
+            raise PriceTableError(f"{where} ({name}): byte_level must be true or false")
+        input_price, output_price = _price(entry, "input_per_token", where), _price(entry, "output_per_token", where)
+        prices.append(ModelPrice(name, input_price, output_price, reference, entry["byte_level"]))
     return prices
 
 

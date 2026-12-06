@@ -1,10 +1,11 @@
-"""Shared setup for the integration tests: find Ollama, or skip with a reason.
+"""Shared setup for the integration tests: find Ollama and the model gateway, or skip with a reason.
 
 Unit tests (tests/test_routing.py) use a fake model function. They prove the
 routing logic and the graph wiring, and they run in milliseconds with no
 network. They cannot prove that the real pieces still fit together: the
-`langchain-ollama` client, Ollama's structured-output (constrained decoding)
-path, and the models themselves. That is the job of the tests in this folder.
+harness's gateway port, the gateway, Ollama's structured-output (constrained
+decoding) path, and the models themselves. That is the job of the tests in
+this folder.
 
 Why a separate bank, kept out of the default run
     - Speed. Real calls take seconds each; the 7B model also pays a cold load.
@@ -27,6 +28,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import signal
+import urllib.error
 import urllib.request
 
 from dotenv import load_dotenv
@@ -81,6 +83,7 @@ def ollama() -> OllamaEnv:
       2. The server answers.
       3. Both models are pulled. A missing model would otherwise surface as a
          404 deep inside a graph run, which is a confusing place to learn it.
+      4. The model gateway answers (`make up`): every call goes through it.
     """
     # Explicit path: find_dotenv() walks up from the calling *file*, which is
     # fragile under pytest. override=False keeps real environment variables
@@ -96,6 +99,14 @@ def ollama() -> OllamaEnv:
     except OSError as exc:
         pytest.skip(f"Ollama is not reachable at {_base_url()} ({exc.__class__.__name__})")
 
+    gateway = os.environ.get("MODEL_GATEWAY_URL", "http://127.0.0.1:4000")
+    try:
+        urllib.request.urlopen(gateway, timeout=2)
+    except urllib.error.HTTPError:
+        pass  # it answered: the gateway is up, whatever the root path returns
+    except OSError as exc:
+        pytest.skip(f"the model gateway is not reachable at {gateway} ({exc.__class__.__name__}); run make up")
+
     missing = {small, large} - pulled
     if missing:
         pytest.skip(f"models not pulled: {', '.join(sorted(missing))} (run `ollama pull`)")
@@ -107,10 +118,10 @@ def ollama() -> OllamaEnv:
 def deadline():
     """A context manager that raises TimeoutError if its body runs too long.
 
-    Why not just trust the client's own timeout? `ollama_ask` builds its client
-    with no timeout, and changing app code to suit a test would be the tail
-    wagging the dog. A test must not be able to hang the suite, so the bound
-    lives in the test layer.
+    Why not just trust the client's own timeout? The gateway call's timeout is
+    a read timeout per socket read, sized for a cold model load, and changing
+    app code to suit a test would be the tail wagging the dog. A test must not
+    be able to hang the suite, so the bound lives in the test layer.
 
     Mechanism: SIGALRM interrupts a blocking socket read in the main thread
     and runs a handler that raises. That is Unix only (macOS, Linux). On

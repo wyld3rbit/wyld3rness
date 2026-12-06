@@ -176,3 +176,32 @@ def test_pure_modules_import_no_vendor_client() -> None:
     """Pure app modules can be tested with plain values."""
     for name in PURE_MODULES:
         _assert_no_vendor_client(APP / f"{name}.py")
+
+
+# The one FindyFixy module that builds a model client: `llm.py`, which calls through the harness's gateway
+# port (and, for the Day 2 tool paths, a LangChain client pointed at the gateway).
+MODEL_CLIENTS = ("ollama", "openai", "anthropic", "langchain_ollama", "langchain_openai", "langchain_anthropic")
+
+
+def test_no_module_but_llm_builds_a_model_client() -> None:
+    """Every model call goes through the gateway, so its keys, model lists and caps hold for every caller."""
+    for path in sorted(APP.rglob("*.py")):
+        clients = [m for m in _imported_modules(path) if m.split(".")[0] in MODEL_CLIENTS]
+        assert not clients or path == APP / "llm.py", f"{path.relative_to(APP)} imports {clients}"
+
+
+def test_the_gateway_config_the_keys_and_the_price_table_name_the_same_callers_and_models() -> None:
+    """Three files list the callers and the models; a name missing from one is a 403 or an unpriced call at run time."""
+    import re
+    import tomllib
+
+    from findyfixy.llm import KEY_FILES
+
+    config = (paths.ROOT / "gateway" / "config.yaml").read_text()
+    callers = set(re.findall(r'key: "\$GATEWAY_KEY_([A-Z]+)"', config))
+    assert {c.lower() for c in callers} == set(KEY_FILES), "each caller in llm.py has a key in the gateway config"
+    served = set(re.findall(r"^  - name: (\S+)$", config, flags=re.MULTILINE))
+    priced = {m["name"] for m in tomllib.loads(paths.PRICES.read_text())["model"]}
+    assert served == priced, "every model the gateway serves has a price row, and only those"
+    for allowed in re.findall(r"allowedModels: \[([^\]]*)\]", config):
+        assert {m.strip() for m in allowed.split(",")} <= served, "a key may only name models the gateway serves"

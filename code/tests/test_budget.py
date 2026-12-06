@@ -5,7 +5,7 @@ import pytest
 from wyld3rness.loop.budget import TEMPLATE_TOKENS, Budget, BudgetExceeded
 from wyld3rness.trace.prices import ModelPrice
 
-PRICE = ModelPrice("qwen3:4b-instruct", 0.00000005, 0.0000004, "gpt-5-nano")
+PRICE = ModelPrice("qwen3:4b-instruct", 0.00000005, 0.0000004, "gpt-5-nano", byte_level=True)
 
 
 def test_the_worst_case_bounds_input_by_bytes_and_output_by_the_cap() -> None:
@@ -56,3 +56,18 @@ def test_each_settled_call_is_handed_to_on_charge_once_after_it_is_counted() -> 
     budget.settle(budget.reserve("qwen3:4b-instruct", "x", 10), 3, 2)
     budget.settle(budget.reserve("qwen3:4b-instruct", "x", 10), None, None)
     assert len(seen) == 2 and seen[-1][1] == pytest.approx(budget.spent_usd)  # counted before it is handed on
+
+
+def test_the_output_schema_counts_as_input_because_a_hosted_api_bills_it() -> None:
+    budget = Budget(1.0, [PRICE])
+    schema = '{"type": "object"}'
+    with_schema = budget.worst_case("qwen3:4b-instruct", "x", 10, schema)
+    assert with_schema - budget.worst_case("qwen3:4b-instruct", "x", 10) == pytest.approx(
+        len(schema) * PRICE.input_per_token
+    )
+
+
+def test_a_model_whose_tokenizer_is_not_known_to_be_byte_level_is_refused() -> None:
+    hosted = ModelPrice("hosted-model", 1e-6, 1e-5, "its own price page")  # byte_level defaults to False
+    with pytest.raises(BudgetExceeded, match="not known to be byte-level"):
+        Budget(1.0, [hosted]).reserve("hosted-model", "x", 10)

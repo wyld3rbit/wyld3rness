@@ -151,7 +151,7 @@ def run_with(reply_obj):
 
 
 def test_a_reply_is_still_a_string_to_everything_that_reads_it():
-    from findyfixy.triage.record import Reply
+    from wyld3rness.model import Reply
 
     r = Reply(GOOD, served_by="qwen2.5:7b")
     assert isinstance(r, str) and r == GOOD and len(r) == len(GOOD)
@@ -160,14 +160,14 @@ def test_a_reply_is_still_a_string_to_everything_that_reads_it():
 
 
 def test_the_served_model_is_recorded_and_a_match_is_not_flagged():
-    from findyfixy.triage.record import Reply
+    from wyld3rness.model import Reply
 
     d = run_with(Reply(GOOD, served_by="qwen2.5:7b"))
     assert d["served_by"] == "qwen2.5:7b" and d["mismatch"] is False
 
 
 def test_a_different_served_model_is_flagged_as_a_mismatch():
-    from findyfixy.triage.record import Reply
+    from wyld3rness.model import Reply
 
     d = run_with(Reply(GOOD, served_by="qwen2.5:1.5b"))
     assert d["served_by"] == "qwen2.5:1.5b" and d["mismatch"] is True
