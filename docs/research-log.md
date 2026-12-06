@@ -195,3 +195,28 @@ With an output schema, Ollama 0.40.18 makes qwen3:4b-instruct think before it an
 
 ### The gateway's own controls, checked
 A call with no key was refused (401), a model outside the key's list was refused (403, `model_not_allowed`), and token counts came back in every reply. Memory in use: 9 MB. The image was scanned with Grype v0.122.1: one High, in glibc (CVE-2026-84243), accepted because the gateway listens on 127.0.0.1 only.
+
+## 2026-12-01 · Does a vault keep its keys, and what does an actuator cost per action? (Day 8, step 1)
+The questions: a vault with persistent storage should keep the actions' signing key across a restart of the VM, which the in-memory vault of Day 7 could not; and an actuator between the agent and every action adds a network hop and a second read of each rule's facts, whose cost was unmeasured. Expected before the runs: the key survives; the act step slows by tens of milliseconds at most, small against the loop's wait windows of tens of seconds.
+
+### Result: the key survives a restart
+OpenBao 2.7.2 with Raft storage as one node on a named volume. The signing key, created at 00:26:53 UTC, was still version 1 and not exportable after a full stop and start of the VM; the vault came back sealed and was unsealed by `make up`. Two failures on the way, each fixed and covered by a test: OpenBao 2 has no plain file storage (the vault crash-looped at start), and Raft initialisation took 7.2 s against a 5 s client timeout, so the first vault was initialised with keys no client received and had to be deleted. The set-up now waits up to 120 s for init and unseal.
+
+### Result: the actuator adds about 9 ms per action
+Three storms of the pilot's seed (retry storm, hot shard, compound), with the model as the decider and every action through the actuator:
+
+| Measure | Value |
+|---|---|
+| Storms resolved on the first try | 3 of 3 (100%) |
+| Actions carried out by the actuator, caller `oncall` | 4 of 4 (100%) |
+| Act step, through the actuator | median 26 ms, max 35 ms (4 acts) |
+| Act step, signed directly before (Day 7 and earlier runs in the same log) | median 17 ms, p90 28 ms (144 acts) |
+| Spend per incident | about $0.0001 of the $0.005 limit, one model call each |
+
+Four acts are too few to state a spread: the difference sits inside the earlier runs' p90. No storm needed an undo, so the actuator's kept undos ran in tests only. Rerun: `make oncall STORMS=3`; the results file is loop-20261202T015604Z.json, kept with the run's evidence.
+
+### The agent's container, checked from inside
+The agent's image is 3.42 GB (torch's default Linux build carries GPU libraries the VM never loads: 2.68 of the 3.21 GB its heavy packages download). The boundary probe, run inside a live agent container, found only the four mounts it was given, no container runtime socket or address, and no answer from the vault (by name and on the host), from Ollama on the host, or from the internet. The first storms with the agent in its container ended in the safe state, 3 of 3, with nothing changed: the running database and gateway had been started before they joined the agents' network, so recall could not resolve the database. That failure is the fail-closed path working, not a result about the agent.
+
+### What it means
+Persistence turns a restart of the vault from re-provisioning into an unseal, at the cost of an unseal key on the host's disk, which is why the agent no longer runs as the host's user. The actuator's cost is small against the loop's windows; whether it stays small under concurrent incidents is untested.

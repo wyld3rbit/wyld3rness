@@ -64,8 +64,9 @@ CLAUDE.md
 
 # The vault's root token, unseal key and passes (code/src/wyld3rness/vault.py, in code/infra/openbao/.bao/)
 .bao/
-# The actuator image's requirements, exported from uv.lock by `make up`.
+# FindyFixy's images' requirements, exported from uv.lock by `make up`.
 .actuator-requirements.txt
+.agent-requirements.txt
 # Each caller's model-gateway key, written by `make up`.
 .gateway/
 
