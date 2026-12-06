@@ -75,7 +75,10 @@ up:
 	docker compose -f $(APP_COMPOSE) up -d --force-recreate --no-deps --wait llm-keys
 	docker compose -f $(APP_COMPOSE) --profile agent build agent
 	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
-	docker compose -f $(OBS_COMPOSE) up -d --wait --remove-orphans
+	@# Grafana reads its dashboards and data sources only when it starts: a fingerprint of those
+	@# files in its settings makes compose start it fresh whenever one of them changed.
+	GRAFANA_FILES=$$(find infra/observability/grafana -type f | sort | xargs cat | shasum | cut -c1-12) \
+	  docker compose -f $(OBS_COMPOSE) up -d --wait --remove-orphans
 	$(RUN) findyfixy-prices
 	$(RUN) findyfixy-dashboard
 	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100. Grafana: http://127.0.0.1:3001"
