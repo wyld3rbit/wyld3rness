@@ -17,10 +17,12 @@ key and the event log and nothing else. The
 model, the windows and the budget come as arguments, so the driver runs every
 incident under the same ones. So do the two settings an
 experiment compares (`--partial`, `--no-early`; wyld3rness/loop/run.py), and
-the summary names them. `--decider` is the model, the runbook alone, or the
-chain (the harness's `Fallthrough`: the runbook's rule first, the model on
-what it does not fix); `--runbook-blind` removes the runbook's rules for the
-named causes, fixed for the whole run and never told which storm is which.
+the summary names them. `--decider` is code first (the harness's
+`Fallthrough`: the classifier's answer first, the model on every try after;
+the default, ADR 12-01, Part 10), the model alone, the runbook alone, or the
+chain (the runbook's rule first, the model on what it does not fix);
+`--runbook-blind` removes the runbook's rules for the named causes, fixed for
+the whole run and never told which storm is which.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from typing import Any
 from findyfixy.diagnose import DEFAULT_EDGE, DEFAULT_LOG, RULE
 from findyfixy.gather import live_sources, signals_of
 from findyfixy.observability.prices import read_prices
-from findyfixy.oncall.decide import RunbookDecider, model_decider
+from findyfixy.oncall.decide import ClassifierDecider, RunbookDecider, model_decider
 from findyfixy.oncall.env import CustomerScraper, SimprodEnv
 from findyfixy.oncall.rules import rules
 from findyfixy.triage.diagnosis import CAUSES
@@ -72,8 +74,8 @@ def summary(
     With `config`, it also names the loop's settings an experiment compares
     (`partial`, `early`), so a result file says which rules produced it; with
     `decider`, which decider ran, the causes its runbook was blind to, and for
-    each try which decider answered it (`decided_by`: in a chain, the runbook
-    or the model; otherwise the decider itself). With `spend`, what the
+    each try which decider answered it (`decided_by`: in an order of two, the
+    classifier or the runbook, or the model; otherwise the decider itself). With `spend`, what the
     incident's model calls cost against its limit (`wyld3rness.record.spend`; a runbook alone makes none).
     """
     settings: dict[str, Any] = {} if config is None else {"partial": config.partial, "early": config.early}
@@ -94,7 +96,9 @@ def summary(
                 "verdict": t.verdict,
                 "acted_at_unix": round(start_unix + t.t_act, 3),
                 "reasons": list(t.reasons),
-                "cause": (t.detail.get("diagnosis") or {}).get("cause") or (t.detail.get("runbook") or {}).get("cause"),
+                "cause": next(
+                    (d["cause"] for key in ("classifier", "diagnosis", "runbook") if (d := t.detail.get(key))), None
+                ),
                 "decided_by": t.detail.get(DECIDED_BY) or decider,
             }
             for t in out.tries
@@ -127,16 +131,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--hold", type=float, required=True, help="HOLD, from the environment's pilot")
     p.add_argument(
         "--decider",
-        choices=["model", "runbook", "chain"],
-        default="model",
-        help="chain: the runbook's rule on the first try, the model on every try it does not fix",
+        choices=["code", "model", "runbook", "chain"],
+        default="code",
+        help="code: the classifier's answer on the first try, the model after; "
+        "chain: the runbook's rule on the first try, the model on every try it does not fix",
     )
     p.add_argument(
         "--runbook-blind",
         type=blind_kinds,
         default=(),
         metavar="CAUSE,CAUSE",
-        help="causes the runbook has no rule for (comma list); the model alone ignores it",
+        help="causes the runbook has no rule for (comma list); code first and the model alone ignore it",
     )
     p.add_argument("--budget-usd", type=float, default=BUDGET_USD)
     p.add_argument("--deadline", type=float, default=DEADLINE_S, help="no new try after this many seconds")
@@ -157,15 +162,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     alert = {"incident": args.incident, "rule": RULE}
     simprod = SimprodEnv(args.edge, alert, scraper)
     env = ActuatorEnv(simprod, args.actuator, args.caller_token, args.incident)
-    rulebook = RunbookDecider(
-        lambda: signals_of(gather(live_sources(args.edge))), simprod.customers_rate, args.runbook_blind
-    )
+
+    def live_signals() -> Mapping[str, Any]:
+        """The incident's signals, gathered now from the edge."""
+        return signals_of(gather(live_sources(args.edge)))
+
+    rulebook = RunbookDecider(live_signals, simprod.customers_rate, args.runbook_blind)
     decider: Decider = rulebook
     budget: Budget | None = None
-    if args.decider in ("model", "chain"):
+    if args.decider in ("code", "model", "chain"):
         budget = Budget(args.budget_usd, read_prices())
         model = model_decider(budget, simprod.customers_rate)
-        decider = model if args.decider == "model" else Fallthrough(rulebook, model, "runbook", "model")
+        if args.decider == "model":
+            decider = model
+        elif args.decider == "chain":
+            decider = Fallthrough(rulebook, model, "runbook", "model")
+        else:
+            from findyfixy.recorded import read_recorded
+            from findyfixy.retrieval.classify import CauseClassifier
+
+            code = ClassifierDecider(live_signals, simprod.customers_rate, CauseClassifier(read_recorded()))
+            decider = Fallthrough(code, model, "classifier", "model")
     signer = ActuatorSigns()  # holds no key: the actuator signs
     config = LoopConfig(
         wait_s=args.wait, hold_s=args.hold, deadline_s=args.deadline, partial=args.partial, early=not args.no_early

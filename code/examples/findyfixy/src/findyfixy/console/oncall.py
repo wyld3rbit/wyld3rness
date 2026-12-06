@@ -102,7 +102,7 @@ class StartRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     storms: int = Field(ge=1, le=8)
-    decider: Literal["model", "runbook", "chain"]
+    decider: Literal["code", "model", "runbook", "chain"]
 
 
 class Busy(Exception):

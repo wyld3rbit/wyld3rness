@@ -22,7 +22,7 @@ w = 700
 h = 112
 
 [[zone]]
-label = "3 · agent: code owns the flow, the model makes two choices (ADR 10-17, 10-20, 11-29)"
+label = "3 · agent: code owns the flow and answers first, the model when code's fix fails (ADR 10-17, 10-20, 11-29, 12-01)"
 x = 20
 y = 260
 w = 700
@@ -148,6 +148,16 @@ pin = ["uv:mcp"]
 adr = ["10-20"]
 
 [[box]]
+id = "classifier"
+name = "scikit-learn"
+sub = "1.9.1 · cause classifier"
+icon = "Recall"
+x = 212
+y = 370
+pin = ["uv:scikit-learn"]
+adr = ["12-01"]
+
+[[box]]
 id = "pgvector"
 name = "Postgres"
 sub = "pg16 · pgvector"
@@ -208,7 +218,7 @@ adr = []
 
 [[box]]
 id = "decider"
-name = "decider"
+name = "answering model"
 sub = "qwen3:4b-instruct"
 icon = "Small model"
 x = 378

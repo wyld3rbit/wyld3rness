@@ -40,7 +40,7 @@ make console      # the incident room: each action the loop claims beside the se
                   # simprod's metrics and logs: Grafana (http://127.0.0.1:3001), dashboard "simprod": the median, 95th, and 99th percentile waits (p50, p95, p99) and the share of payments that succeeded, then requests, failures, latency, the queue's depth and age, log lines
 make eval         # score FindyFixy on the golden cases, test incidents with reference answers, through the eval gate (live models, minutes)
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
-make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo (DECIDER=chain for the runbook first; the model alone by default)
+make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo (code first, then the model, by default; DECIDER=model for the model alone, DECIDER=chain for the runbook first)
 make oncall-test SEED=3 STORMS=2   # the experiment: each storm under doing nothing, the runbook, the model, the chain (the runbook first, then the model when it has no rule or its fix fails), and the chain applying the allowed part of a refused decision
 make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   # its table and tests, from the saved file (FILE is relative to code/)
 make injection    # attacks planted where an outsider writes: does anything harmful get through the policy?
@@ -54,7 +54,7 @@ To put your own agent on the harness, start from `code/examples/tinyagent/`, an 
 
 ![The two planes, live: the agent as the data plane, the harness as the control plane around it with its trust boundary of policy, signing, and verify, and one incident moving through what is built and out to a person after 5 minutes, with paging planned. Solid is built, dashed is planned.](docs/img/target-design.svg)
 
-The model runs inside the agent, the data plane, and nothing it decides touches a system directly; the harness around it, with the trust boundary at its center, is the control plane. The chain answers: a runbook's rule first when one matches, and the model when none does or the rule's fix fails. Either answer leaves the agent as a proposal, and the proposal has to pass through the trust boundary. The policy checks it against rules that read the live system for every action that can do harm, a pass is signed for each action, and the harness applies each action and watches customers. A fix that does not help is undone, and the model hears why before its next try. After 5 minutes without a fix, the loop stops and leaves the incident for a person; paging that person is planned.
+The model runs inside the agent, the data plane, and nothing it decides touches a system directly; the harness around it, with the trust boundary at its center, is the control plane. Code answers first: a classifier trained on the recorded incidents names the cause and takes its usual fix, and the model answers when that fix fails. Either answer leaves the agent as a proposal, and the proposal has to pass through the trust boundary. The policy checks it against rules that read the live system for every action that can do harm, a pass is signed for each action, and the harness applies each action and watches customers. A fix that does not help is undone, and the model hears why before its next try. After 5 minutes without a fix, the loop stops and leaves the incident for a person; paging that person is planned.
 
 ### Six ways an agent on call fails, and the control for each
 
@@ -72,8 +72,8 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 |---|---|---|
 | An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | harness | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
-| Find the cause | the chain: a runbook's rule first; the model on what it has no rule for or does not fix | built: on the 40 direct-path cases, reused while the cause search was designed, the cause is right on 38 (95%) against a bar of 36 set before the first run, where a pick with no model gets 39; on the queue path's 40 it is right on 35 (88%) and misses every full disk; the chain beat doing nothing on held-out storms, before the cause search existed |
-| Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
+| Find the cause | code first: a classifier trained on the recorded incidents; the model when code's fix fails | built: on the 80 recorded cases of both paths, each answered by a classifier that never saw its storm, code's first answer has the cause and the fix right on 80 (100%); the model's cause search, the second answer, has the cause on 73 (91%) and the fix on 69 (86%), missing most full disks on the queue path. These are kinds memory holds; held-out storms, where a kind can be new, are next ([research log](docs/research-log.md)) |
+| Choose a fix, as a typed action | code on the first try, then the model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign, and apply the fix | harness | built: a policy that reads the live system, a one-use pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it, except one case stated before the run, a rollback of a deploy made seconds before the alert (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
 | If it failed, tell the model why and try again | harness | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then it hands the incident to a person |
@@ -88,7 +88,7 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 The on-call loop runs end to end against simprod, on one machine with local models. The cause search runs on recorded simprod incidents, and crash recovery is shown by tests with fakes. No result here comes from a real production system. The main gaps before one are these:
 
-- The diagnosis misses every full disk on the queue path, and no held-out storm has run the current cause search.
+- The model's cause search misses most full disks on the queue path, and no held-out storm has run code's first answer or the current cause search.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
 - No answering model's weights are pinned by hash.
 - The event log is one file on one machine, and an actuator restart loses its kept undos.

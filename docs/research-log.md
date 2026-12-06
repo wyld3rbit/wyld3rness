@@ -1167,3 +1167,70 @@ The two scores fail on different kinds. A combination was not pre-registered and
 Expectation, set before the run: no answer changes, since `filelock` only guards files that the embedding stack downloads and never touches a prompt or a reply. The lock file is answer-affecting, so the change needed a gate run before it could be committed.
 
 Evidence: `d8-filelock-gate` (the gated commit's full output; it was run by the commit hook directly, not through the capture tool, so it has no metadata file). Report `eval-20261205T220750Z` against `eval-20261204T212113Z`: no case differs in cause or fix. The run took 948 s for 80 model calls, $0.010344 at the reference prices. `make audit` then reported none of the 30 advisories.
+
+## 2026-12-05 · Protocol: code answers first, the model second, offline (Day 8, step 3, part 5)
+
+**Question.** If code answers first, with the classifier's cause and that cause's usual fix, and the model answers only after code's fix fails, is the first answer at least as good as the model's, and does a kind code never saw still reach the right fix by the second answer?
+
+**Answer.** See "2026-12-05 · Results: code answers first, the model second, offline (Day 8, step 3, part 5)."
+
+The answer decides whether Day 8, step 3, part 5 builds this order of answers for live incidents (ADR 12-01, Part 10).
+
+**Method.**
+
+- **First answer:** the classifier of part 4, unchanged: the numeric recall's features, all signals, standardized, L2 multinomial logistic regression, C = 1.0. Its top cause, with that cause's usual fix from FindyFixy's catalog. Each target is read from the case: the key with the most requests a second, the shard with the fullest disk, and the latest live deploy.
+- **Known kinds:** leave one storm out over the 217 recorded incidents, as in part 4.
+- **Unseen kinds:** for each case, the classifier is refit without the case's whole kind, so it cannot name it.
+- **Second answer:** the model's saved answer in the frozen report `eval-20261204T224658Z`.
+- **Grading:** as the gate grades, the cause by name and the fix by its exact sorted label, on the 80 gate cases.
+- **Scores:** the first answer right, and right within two answers, with Wilson 95% intervals; the exact McNemar test against the model's first answer. On unseen kinds, also the cases whose wrong first fix has no undo (a new credential): there the loop stops and hands the incident over, so the model never gets its turn.
+
+Script fingerprint 35cef47c4c22, kept with the evidence.
+
+**Expected:** on known kinds, the first answer's cause right on 80 of 80, as in part 4, and its fix close to that, with any loss where a target read from the case is wrong. On unseen kinds, the right fix within two answers about as often as the model alone (69 of 80), less the cases where a first fix with no undo stops the loop.
+
+**Decision rule, set now:** Day 8, step 3, part 5 builds the code-first order if all three hold:
+
+1. On known kinds, the first answer's fix is not worse than the model's: an exact McNemar test, two-sided, with p below 0.05 and code behind, counts as worse.
+2. On unseen kinds, the right fix within two answers is not worse than the model alone's first answer, by the same test.
+3. On unseen kinds, a wrong first fix with no undo stops the loop on at most 4 of the 80 cases (5%).
+
+Otherwise the result is reported and the design reconsidered before any code.
+
+## 2026-12-05 · Results: code answers first, the model second, offline (Day 8, step 3, part 5)
+
+**Question.** If code answers first, with the classifier's cause and that cause's usual fix, and the model answers only after code's fix fails, is the first answer at least as good as the model's, and does a kind code never saw still reach the right fix by the second answer?
+
+**Answer.** Yes on all three counts of the decision rule. On known kinds, code's first answer had the fix right on 74 of 80, against the model's 69. On kinds it never saw, the right fix came by the second answer exactly as often as with the model alone, 69 of 80, and no wrong first fix stopped the loop.
+
+Evidence: `d8-code-first-offline` (script, per-case answers).
+
+- **Known kinds, first answer:** cause right on 80 of 80 (Wilson 95% interval 95% to 100%), fix right on 74 of 80 (85% to 97%). The model alone: cause 73, fix 69. Code's fix was right on 6 cases the model missed, and the model on 1 that code missed (exact McNemar p = 0.125).
+- **Known kinds, within two answers:** fix right on 75 of 80 (86% to 97%), against the model alone's 69 (p = 0.031).
+- **Unseen kinds, first answer:** right on none, as it must be: the classifier cannot name a kind it was never trained on.
+- **Unseen kinds, within two answers:** cause right on 73 of 80 and fix on 69 of 80 (77% to 92%), the model's own numbers, with no case lost (p = 1.0).
+- **Wrong first fix with no undo:** 0 of 80 on unseen kinds, so the loop never stopped before the model's turn.
+
+**The decision rule.** All three hold: code's first fix is not worse than the model's on known kinds, the second answer loses nothing on unseen kinds, and no case stops on a fix with no undo.
+
+**An expectation that was wrong, in part.** Code's 6 fix misses on known kinds were all one pattern: a full disk on two shards at once, where the expected fix raises both quotas and the target read raised only the fullest one. The rule picked one shard by design, so this is a gap in the target rule, not in the classifier.
+
+**What it means.** On the kinds memory holds, the first answer comes from code and is better than the model's; on a kind memory lacks, the model still gets its turn and nothing is lost, because the customer check undoes code's wrong fix first. The cost is time: on an unseen kind, the right fix arrives one try later, after one watch of customers. Day 8, step 3, part 5 builds this order. The production rule raises the quota on every shard whose disk is as full as the fullest, a change made after this run from its misses, so its effect is measured by the next gate run, not here. The reviews before that run changed it once more: only shards the policy counts as full, at most two, because raising every shard at an equal fill would exceed the loop's two-action limit and stop the incident before the model's turn.
+
+## 2026-12-05 · Results: the gate with code answering first (Day 8, step 3, part 5)
+
+**Question.** On the live models' gate run, is code's first answer, built by the production code, as good as the offline check found, and does the target rule for full disks, set after that check, close its 6 misses?
+
+**Answer.** Yes on both. Code's first answer had the cause and the fix right on 80 of 80. The model's cause search, run on every case and recorded beside it, had 73 and 69, as in the frozen report, so the model's side reproduced.
+
+Evidence: `d8-code-first-gate` (report eval-20261206T013045Z, the gate at commit with its attestation).
+
+- **First answer, code:** cause 80 of 80, fix 80 of 80 (Wilson 95% interval 95% to 100%). The classifier for each case was fit without that case's own storm, on both paths.
+- **The model's own answer:** cause 73 of 80, fix 69 of 80 (77% to 92%). Its fix misses were 9 full disks, 1 hot shard and 1 compound fault on the queue path.
+- **Paired, on the fix:** code right and the model wrong on 11 cases, the reverse on none (exact McNemar p = 0.001).
+- **Full disks:** 10 of 10 fixes right, including all 6 with two full shards, which the offline rule missed.
+- **Run errors:** none; the model's search answered on all 80.
+- **Cost and time:** 80 model calls, $0.010 at the reference prices, median latency 12.1 s per case. Code's answer itself needs no model call; the gate still pays for the model's search to record it.
+
+**What it means.** On the 8 kinds simprod records, code's first answer is right every time, and the model's answer is right on 69 of 80. So the gate now measures code's memory, and its 80 of 80 says nothing about a kind memory lacks. The test that can tell code first apart from the model alone is the held-out storms, where an unseen kind and the customer check both act: Day 8, step 3, part 5 runs that next on seed 41. The gate's ceiling at 80 of 80 also means a later fall in the model's answer would not show in the gate's verdict, only in `second`.
+
