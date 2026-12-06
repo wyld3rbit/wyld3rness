@@ -8,9 +8,13 @@ simprod's storm driver runs this as its `loop` arm (`make oncall`), at the
 moment its scripted arm would act, and judges the result with its own
 scraper. The loop never learns the injected fault: it reads only the edge.
 
-The signing pass is read from the file the vault set-up wrote; it is never
-printed. The model, the windows and the budget come as arguments, so the
-driver runs every incident under the same ones. So do the two settings an
+Every action goes to the actuator (wyld3rness/loop/actuator.py), which checks
+it against the rules, has it signed and carries it out, and keeps its undo:
+this process is given only its caller token, read from the file the vault
+set-up wrote and never printed, and no signing pass. It still runs on the host,
+where it could read the pass's file; its own container is the next step. The
+model, the windows and the budget come as arguments, so the driver runs every
+incident under the same ones. So do the two settings an
 experiment compares (`--partial`, `--no-early`; wyld3rness/loop/run.py), and
 the summary names them. `--decider` is the model, the runbook alone, or the
 chain (the harness's `Fallthrough`: the runbook's rule first, the model on
@@ -35,10 +39,9 @@ from findyfixy.oncall.env import CustomerScraper, SimprodEnv
 from findyfixy.oncall.rules import rules
 from findyfixy.paths import PRICES
 from findyfixy.triage.diagnosis import CAUSES
-from wyld3rness import vault
 from wyld3rness.gather import gather
+from wyld3rness.loop.actuator import ActuatorEnv, ActuatorSigns
 from wyld3rness.loop.budget import Budget
-from wyld3rness.loop.credential import TransitSigner
 from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import DEADLINE_S, DECIDED_BY, Decider, Fallthrough, LoopConfig, Outcome, run_incident
 from wyld3rness.record import Journal, SQLiteStore
@@ -118,8 +121,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="findyfixy-oncall", description=__doc__.splitlines()[0])
     p.add_argument("--incident", required=True, help="the incident id; one log per id")
     p.add_argument("--edge", default=DEFAULT_EDGE)
-    p.add_argument("--vault", default=vault.HOST_ADDR, help="the vault that signs each action")
-    p.add_argument("--sign-pass", type=Path, required=True, help="file holding the sign-only vault pass")
+    p.add_argument("--actuator", required=True, help="the actuator that checks, signs and carries out each action")
+    p.add_argument("--caller-token", type=Path, required=True, help="file holding this agent's actuator token")
     p.add_argument("--wait", type=float, required=True, help="WAIT, from the environment's pilot")
     p.add_argument("--hold", type=float, required=True, help="HOLD, from the environment's pilot")
     p.add_argument(
@@ -152,17 +155,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     start_unix = time.time()  # the alert's time: the driver starts the loop when the alert fires
     scraper = CustomerScraper(f"{args.edge.rstrip('/')}/customers/metrics").run()
     alert = {"incident": args.incident, "rule": RULE}
-    env = SimprodEnv(args.edge, alert, scraper)
+    simprod = SimprodEnv(args.edge, alert, scraper)
+    env = ActuatorEnv(simprod, args.actuator, args.caller_token, args.incident)
     rulebook = RunbookDecider(
-        lambda: signals_of(gather(live_sources(args.edge))), env.customers_rate, args.runbook_blind
+        lambda: signals_of(gather(live_sources(args.edge))), simprod.customers_rate, args.runbook_blind
     )
     decider: Decider = rulebook
     budget: Budget | None = None
     if args.decider in ("model", "chain"):
         budget = Budget(args.budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
-        model = model_decider(budget, env.customers_rate)
+        model = model_decider(budget, simprod.customers_rate)
         decider = model if args.decider == "model" else Fallthrough(rulebook, model, "runbook", "model")
-    signer = TransitSigner(args.vault, args.sign_pass.read_text().strip())
+    signer = ActuatorSigns()  # holds no key: the actuator signs
     config = LoopConfig(
         wait_s=args.wait, hold_s=args.hold, deadline_s=args.deadline, partial=args.partial, early=not args.no_early
     )

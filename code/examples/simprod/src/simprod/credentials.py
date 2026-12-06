@@ -4,6 +4,7 @@
         ├─ the signature, verified by OpenBao (POST /v1/transit/verify/actions): the key never leaves it
         ├─ the action and its arguments, equal to what this request asks for
         ├─ not expired, and not good for longer than MAX_TTL_S
+        ├─ signed for a caller this service knows (ACTION_CALLERS)
         └─ its one-time id not seen before by this service
     any check that fails, or cannot be made ─► 403 with the reason, logged; the action does not run
 
@@ -105,9 +106,15 @@ def _canonical(value: Any) -> str:
 class Guard:
     """Checks one credential per action: genuine, this action, in time, used once. Thread-safe."""
 
-    def __init__(self, verify: Verify, clock: Callable[[], float] = time.time) -> None:
-        """`verify` asks the vault whether a signature over the signed bytes is genuine."""
-        self._verify, self.clock = verify, clock
+    def __init__(
+        self, verify: Verify, clock: Callable[[], float] = time.time, callers: frozenset[str] | None = None
+    ) -> None:
+        """`verify` asks the vault whether a signature over the signed bytes is genuine.
+
+        `callers` are the callers a pass may be signed for; None accepts any
+        (unit tests that build a guard directly; the compose file sets them).
+        """
+        self._verify, self.clock, self.callers = verify, clock, callers
         self._used: dict[str, float] = {}  # one-time id -> expiry
         self._lock = threading.Lock()
 
@@ -134,6 +141,8 @@ class Guard:
             return None, f"credential is valid for longer than {MAX_TTL_S} s"
         if not isinstance(jti, str) or not jti:
             return None, "credential has no one-time id"
+        if self.callers is not None and claims.get("caller") not in self.callers:
+            return None, f"credential was signed for {claims.get('caller')!r}, not a caller this service knows"
         with self._lock:
             self._used = {k: v for k, v in self._used.items() if v > now}  # forget ids that can no longer be replayed
             if jti in self._used:
@@ -163,7 +172,7 @@ def vault_verify(addr: str, token_file: Path, key: str = KEY) -> Verify:
 
 
 def guard_from_env() -> Guard | None:
-    """The guard the compose file configures (BAO_ADDR and BAO_TOKEN_FILE), or None when they are unset.
+    """The guard the compose file configures (BAO_ADDR, BAO_TOKEN_FILE, ACTION_CALLERS), or None when unset.
 
     None only in unit tests that build a service directly; the compose file sets
     both for every service with actions, and a test checks that it does.
@@ -171,4 +180,5 @@ def guard_from_env() -> Guard | None:
     addr, token_file = os.environ.get("BAO_ADDR"), os.environ.get("BAO_TOKEN_FILE")
     if not addr or not token_file:
         return None
-    return Guard(vault_verify(addr, Path(token_file)))
+    callers = frozenset(os.environ.get("ACTION_CALLERS", "").split())
+    return Guard(vault_verify(addr, Path(token_file)), callers=callers)  # empty: every pass refused

@@ -51,10 +51,11 @@ def room(tmp_path: Path, **kw: Any) -> Room:
 
 def test_a_service_log_line_becomes_a_record_named_as_the_loop_names_the_action() -> None:
     line = 'gateway-1  | {"ts": 5.0, "service": "gateway", "event": "action", "path": "/actions/rate-cap", '
-    line += '"actor": "findyfixy", "credential": "c-1", "params": {"key": "k", "rps": 10.0}, "status": 200}'
+    line += '"actor": "findyfixy", "credential": "c-1", "signed_for": "oncall", '
+    line += '"params": {"key": "k", "rps": 10.0}, "status": 200}'
     r = service_record(line)
     assert r is not None and r["action"] == "rate_cap" and r["args"] == {"key": "k", "rps": 10.0}
-    assert r["credential"] == "c-1" and not r["refused"]
+    assert r["credential"] == "c-1" and r["signed_for"] == "oncall" and not r["refused"]
     refused = service_record(
         'ledger-1 | {"ts": 6, "service": "ledger", "event": "action_refused", '
         '"path": "/actions/disk-quota", "reason": "expired"}'

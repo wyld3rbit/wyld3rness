@@ -150,6 +150,28 @@ def post(url: str, body: Mapping[str, object], credential: str) -> tuple[int, An
         return 0, f"{type(e).__name__}: {e}"
 
 
+def apply_action(
+    edge: str,
+    action: Action,
+    credential: str,
+    send: Callable[[str, Mapping[str, object], str], tuple[int, Any]] = post,
+) -> Applied:
+    """Send one action to simprod's edge with its credential; carried out on a 2xx, with its undo from the answer.
+
+    It needs nothing of an incident but the edge, so the actuator
+    (findyfixy/oncall/actuator.py) carries actions out with it for every incident.
+    """
+    path = PATHS.get(action.name)
+    if path is None:
+        return Applied(action, False, f"not an action this environment runs: {action.name}", None)
+    status, answer = send(edge.rstrip("/") + path, dict(action.args), credential)
+    carried_out = 200 <= status < 300
+    undo = undo_of(action, answer) if carried_out else None
+    if action.name in SECRET_ANSWERS:  # the answer holds a credential: only the status is recorded
+        return Applied(action, carried_out, f"{status} (answer not recorded: it holds a credential)", undo)
+    return Applied(action, carried_out, f"{status} {json.dumps(answer) if isinstance(answer, dict) else answer}", undo)
+
+
 class CustomerScraper:
     """Scrapes the customers' counters once a second on its own thread; `series` is what customers saw so far."""
 
@@ -218,17 +240,7 @@ class SimprodEnv:
 
     def apply(self, action: Action, credential: str) -> Applied:
         """Send one action with its credential; carried out on a 2xx, with its undo from the answer."""
-        path = PATHS.get(action.name)
-        if path is None:
-            return Applied(action, False, f"not an action this environment runs: {action.name}", None)
-        status, answer = self._send(self.edge + path, dict(action.args), credential)
-        carried_out = 200 <= status < 300
-        undo = undo_of(action, answer) if carried_out else None
-        if action.name in SECRET_ANSWERS:  # the answer holds a credential: only the status is recorded
-            return Applied(action, carried_out, f"{status} (answer not recorded: it holds a credential)", undo)
-        return Applied(
-            action, carried_out, f"{status} {json.dumps(answer) if isinstance(answer, dict) else answer}", undo
-        )
+        return apply_action(self.edge, action, credential, self._send)
 
     def series(self) -> Sequence[Second]:
         """What customers saw, per second, from this process's own scrape."""

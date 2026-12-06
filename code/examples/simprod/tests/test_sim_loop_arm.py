@@ -7,10 +7,11 @@ import time
 from simprod import controls
 
 
-def test_the_loop_is_given_the_edge_the_vault_and_the_windows_and_nothing_about_the_storm() -> None:
+def test_the_loop_is_given_the_edge_the_actuator_and_the_windows_and_nothing_about_the_storm() -> None:
     argv = controls.loop_argv(["agent"], "s3-00-T", 20, 30)
     assert argv[:3] == ["agent", "--incident", "s3-00-T"] and argv[-4:] == ["--wait", "20", "--hold", "30"]
-    assert str(controls.BAO.sign) in argv and controls.EDGE in argv
+    assert str(controls.BAO.caller("oncall")) in argv and controls.ACTUATOR in argv and controls.EDGE in argv
+    assert str(controls.BAO.sign) not in argv  # the agent never gets the sign pass
     assert not any(word in " ".join(argv) for word in ("retry_storm", "kind", "fault", "inject"))
 
 

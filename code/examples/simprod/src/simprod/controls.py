@@ -84,6 +84,7 @@ from simprod.checker import Scraper, late_share, max_gap
 from simprod.credentials import HEADER, action_args
 from simprod.faults import FAULTS_VERSION, KINDS, PARTIAL_KINDS, Storm, storms
 from wyld3rness import vault
+from wyld3rness.loop import actuator
 from wyld3rness.loop.env import Action
 from wyld3rness.loop.experiment import (
     discordant,
@@ -93,7 +94,7 @@ from wyld3rness.loop.experiment import (
     step_down,
     zero_events_upper,
 )
-from wyld3rness.loop.run import DEADLINE_S, HOLD_MARGIN_S
+from wyld3rness.loop.run import DEADLINE_S, HOLD_MARGIN_S, NOT_SENT
 from wyld3rness.loop.verdict import (
     Second,
     customer_minutes,
@@ -136,6 +137,8 @@ MAX_GAP_S = 2.5  # longest allowed time between two scrapes after the fault: one
 # exported in the shell cannot change the storms. The compose defaults match (tests check).
 STORM_FIXED = {"LEDGER_SHARDS": "4", "LEDGER_QUEUE_LIMIT": "100", "NOTIFY_SERVICE_MS": "5"}
 EDGE = "http://127.0.0.1:8100"
+ACTUATOR = "http://127.0.0.1:8400"  # the agent's actuator (wyld3rness.loop.actuator), in FindyFixy's compose file
+AGENT = "oncall"  # the caller the loop acts as at the actuator
 ACTOR = "controls"
 
 
@@ -231,7 +234,7 @@ def signed_act(path: str, body: Mapping[str, object]) -> JSON:
             "path": path,
             "body": dict(body),
             "status": 0,
-            "answer": f"not signed, not sent: {type(exc).__name__}: {exc}",
+            "answer": f"{NOT_SENT}: {type(exc).__name__}: {exc}",
         }
     return act(path, body, credential=credential)
 
@@ -491,7 +494,7 @@ def loop_argv(cmd: Sequence[str], incident: str, wait_s: float, hold_s: float) -
     """The loop command with everything it needs to handle one incident, and nothing about the fault. Pure."""
     return [
         *cmd,
-        *("--incident", incident, "--edge", EDGE, "--vault", vault.HOST_ADDR, "--sign-pass", str(BAO.sign)),
+        *("--incident", incident, "--edge", EDGE, "--actuator", ACTUATOR, "--caller-token", str(BAO.caller(AGENT))),
         *("--wait", f"{wait_s:g}", "--hold", f"{hold_s:g}"),
     ]
 
@@ -589,15 +592,20 @@ def run_loop_storm(
 
     The verdict is this driver's own, from its own scraper, measured from the
     loop's last act; the loop's own verdict is kept beside it and compared
-    (`agree`). The loop is given the edge, the vault and the windows, never the
-    storm: what was injected stays sealed. `arm` names the run in its record
+    (`agree`). The loop is given the edge, its actuator token and the windows,
+    never the storm: what was injected stays sealed. The driver opens the
+    incident at the actuator with its alert time before the loop starts, and
+    closes it after. `arm` names the run in its record
     (the experiment's arms); `window_s` is `live_storm`'s.
     """
     with live_storm(storm, arm, rate, wait_s, hold_s, notify, window_s) as live:
         record = live.record
         offset = time.time() - live.now()  # wall clock minus the storm's clock
         before = read_acted_on()  # after the fault, before the loop acts: what a hand-over must leave as found
+        # The alert time comes from here, not from the agent: a rule may depend on it (actuator.py).
+        actuator.register(ACTUATOR, BAO.operator.read_text().strip(), incident, time.time())
         output, record["loop_exit"] = run_bounded(loop_argv(cmd, incident, wait_s, hold_s), LOOP_TIMEOUT_S)
+        actuator.close(ACTUATOR, BAO.operator.read_text().strip(), incident)  # forget its kept undos
         after = read_acted_on()
         record["acted_on_before"], record["acted_on_after"] = before, after
         record["left_in_force"] = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))

@@ -5,8 +5,9 @@
     loop ── apply(action, token) ──► environment ──► service: genuine? this action? not expired? not used?
 
     token   = base64url(payload) "." signature
-    payload = canonical JSON {"action", "args", "exp", "jti"}: one action with its exact
-              arguments, an expiry `ttl_s` from now (Unix seconds), and a one-time id
+    payload = canonical JSON {"action", "args", "exp", "jti", "caller"}: one action with its
+              exact arguments, an expiry `ttl_s` from now (Unix seconds), a one-time id, and
+              the caller it was signed for (the agent the actuator acted for, or the operator)
 
 Why one action and not a session: a token that is stolen, logged or replayed can
 do exactly one thing, once, before it expires: `TTL_S` after signing, and a
@@ -54,9 +55,9 @@ class Signer(Protocol):
         ...
 
 
-def payload(action: Action, exp: int, jti: str) -> bytes:
+def payload(action: Action, exp: int, jti: str, caller: str) -> bytes:
     """The bytes that are signed: canonical JSON, so the same claims always give the same bytes. Pure."""
-    claims = {"action": action.name, "args": dict(action.args), "exp": exp, "jti": jti}
+    claims = {"action": action.name, "args": dict(action.args), "exp": exp, "jti": jti, "caller": caller}
     return json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -83,6 +84,8 @@ class TransitSigner:
 
     `vault_token` is a pass that may only call this key's sign endpoint; the
     app reads it from where its vault set-up wrote it and never prints it.
+    `caller` is named in every pass it signs, so the service that runs the
+    action knows whom it was signed for and can refuse a caller it does not know.
     """
 
     def __init__(
@@ -90,6 +93,7 @@ class TransitSigner:
         addr: str,
         vault_token: str,
         *,
+        caller: str,
         key: str = KEY,
         ttl_s: int = TTL_S,
         clock: Callable[[], float] = time.time,
@@ -98,10 +102,11 @@ class TransitSigner:
         """`addr` is the vault's base URL, such as http://127.0.0.1:8200."""
         self.url = f"{addr.rstrip('/')}/v1/transit/sign/{key}"
         self._vault_token, self.ttl_s, self.clock, self._post = vault_token, ttl_s, clock, post
+        self.caller = caller
 
     def sign(self, action: Action) -> str:
         """Sign one action's claims; raises if the vault refuses or cannot be reached."""
-        signed = payload(action, int(self.clock()) + self.ttl_s, uuid.uuid4().hex)
+        signed = payload(action, int(self.clock()) + self.ttl_s, uuid.uuid4().hex, self.caller)
         answer = self._post(self.url, {"input": base64.b64encode(signed).decode()}, self._vault_token)
         data = answer.get("data")
         signature = data.get("signature") if isinstance(data, dict) else None
