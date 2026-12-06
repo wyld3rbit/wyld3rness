@@ -25,11 +25,11 @@ def test_day_7s_protocol_still_draws_the_orders_its_held_out_run_used() -> None:
     day7 = ("nobody", "runbook", "model", "chain", "chain-allowed")
     rng = random.Random("arm-order:37")
     assert controls.PROTOCOLS["day7"].arms == day7
-    assert controls.arm_orders(37, 16) == [rng.sample(list(day7), 5) for _ in range(16)]
+    assert controls.arm_orders(37, 16, day7) == [rng.sample(list(day7), 5) for _ in range(16)]
 
 
 def test_each_loop_arm_adds_its_decider_and_partial_setting_to_the_shared_command() -> None:
-    assert controls.ARMS == ("nobody", "runbook", "code", "model", "chain", "chain-allowed")
+    assert tuple(controls.ARM_FLAGS) == ("nobody", "runbook", "code", "model", "chain", "chain-allowed")
     assert controls.arm_argv(["loop"], "runbook") == ["loop", "--decider", "runbook", "--partial", "whole"]
     assert controls.arm_argv(["loop"], "code") == ["loop", "--decider", "code", "--partial", "whole"]
     assert controls.arm_argv(["loop"], "model") == ["loop", "--decider", "model", "--partial", "whole"]
@@ -41,7 +41,7 @@ def test_each_loop_arm_adds_its_decider_and_partial_setting_to_the_shared_comman
 
 def test_every_loop_arm_gets_the_same_blind_kinds() -> None:
     blind = ["retry_storm", "hot_shard"]
-    for arm in controls.ARMS[1:]:
+    for arm in tuple(controls.ARM_FLAGS)[1:]:
         assert controls.arm_argv(["loop"], arm, blind)[-2:] == ["--runbook-blind", "retry_storm,hot_shard"]
         tail = controls.arm_argv(["loop"], arm, blind, ["disk_full"])[-4:]
         assert tail == ["--runbook-blind", "retry_storm,hot_shard", "--classifier-blind", "disk_full"]
@@ -50,11 +50,11 @@ def test_every_loop_arm_gets_the_same_blind_kinds() -> None:
 def test_the_blind_kinds_are_drawn_from_the_seed_never_by_hand() -> None:
     import random
 
-    blind = controls.runbook_blind(37)
-    assert blind == controls.runbook_blind(37) and len(blind) == controls.BLIND_KINDS == 3
+    blind = controls.runbook_blind(37, 3)
+    assert blind == controls.runbook_blind(37, 3) and controls.PROTOCOLS["day7"].runbook_blind == 3
     assert set(blind) <= set(controls.KINDS) and blind == [k for k in controls.KINDS if k in blind]  # KINDS order
     assert set(blind) == set(random.Random("runbook-blind:37").sample(controls.KINDS, 3))
-    assert any(controls.runbook_blind(seed) != blind for seed in range(10))
+    assert any(controls.runbook_blind(seed, 3) != blind for seed in range(10))
 
 
 def test_code_s_ranker_is_blinded_by_a_draw_of_its_own() -> None:
@@ -223,7 +223,8 @@ def synthetic(blind: list[str]) -> dict[str, Any]:
         for i, kind in enumerate(kinds)
         for arm, m in minutes.items()
     ]
-    return {"seed": 3, "blind": blind, "arms": list(controls.ARMS), "runs": runs, "not_judged_first": []}
+    arms = list(controls.PROTOCOLS["day7"].arms)
+    return {"seed": 3, "blind": blind, "arms": arms, "runs": runs, "not_judged_first": []}
 
 
 def test_the_results_recompute_every_test_of_the_protocol_from_the_file() -> None:

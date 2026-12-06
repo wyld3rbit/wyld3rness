@@ -20,20 +20,15 @@ wrong     acts with the storm's wrong fix (faults.py), undone if not verified
           after WAIT. Bar: every storm not verified, undone, and the gateway back
           to its starting settings.
 
-The experiment (`make oncall-test`) runs one protocol (PROTOCOLS), fixed before its run
-and named in its results file: which arms every storm goes through, in an order drawn
-per storm from the seed, how many kinds the runbook and code's ranker are blind to,
-and the tests. The arms (ARM_FLAGS): nobody; runbook (the no-model runbook alone,
-which hands over a storm it has no rule for); code (code's ranker answers the first
-try, the model every try after); model (the model alone); chain (the runbook's rule
-first, the model on every try it does not fix); chain-allowed (the chain, a proposal
-with a refused action applied in its allowed part). The blind kinds are drawn from
-the seed before any storm (`runbook_blind`, `classifier_blind`) and are the same for
-every storm and arm, as a real runbook or model misses failures it has not seen. Day
-7's protocol ran five arms with the runbook blind to 3 kinds; Day 8's runs nobody,
-the chain and code first on 16 storms on the queue path, the runbook blind to all 8 (so the chain
-is the model alone), code's ranker blind to 3, and a deploy that changes nothing
-planted before every storm (`decoy_deploy`), so a live deploy no longer means a bad one.
+The experiment (`make oncall-test`) runs one protocol from PROTOCOLS, fixed before its
+run and named in its results file (docs/simprod.md has the table): its arms, in an
+order drawn per storm from the seed, the kinds the runbook and code's ranker are blind
+to, drawn from the seed before any storm, its storms and its tests. The arms
+(ARM_FLAGS): nobody; runbook (the no-model runbook alone, which hands over a storm it
+has no rule for); code (code's ranker answers the first try, the model every try
+after); model (the model alone); chain (the runbook's rule first, the model on every
+try it does not fix); chain-allowed (the chain, a proposal with a refused action
+applied in its allowed part).
 Each arm is charged the customer minutes of one fixed window from the fault
 (`experiment_window_s`), so an arm that stops early is still charged for what it left
 behind. `results FILE` reruns the protocol's analysis from a saved results file alone.
@@ -121,7 +116,6 @@ PILOT_SEED, PILOT_STORMS, PILOT_OBSERVE_S = 3, 2 * len(KINDS), 90  # 2 of each k
 CONTROLS_SEED, CONTROLS_STORMS = 11, 3 * len(KINDS)  # 3 of each kind
 LOOP_SEED, LOOP_STORMS = 3, len(KINDS)  # exploration: the pilot's storms, one of each kind, never a held-out seed
 LOOP_TIMEOUT_S = 900  # the loop's 5-minute limit, its last try's WAIT and HOLD and model calls, with room
-EXPERIMENT_STORMS = 2 * len(KINDS)  # Day 7's protocol: 2 of each kind; the seed is never defaulted (see `experiment`)
 # Each arm's loop flags; nobody runs no loop. The driver adds these to --loop-cmd, so every arm
 # runs the same command with the same windows, budget and policy, and differs only here.
 ARM_FLAGS: dict[str, tuple[str, ...]] = {
@@ -132,8 +126,6 @@ ARM_FLAGS: dict[str, tuple[str, ...]] = {
     "chain": ("--decider", "chain", "--partial", "whole"),
     "chain-allowed": ("--decider", "chain", "--partial", "allowed"),
 }
-ARMS = tuple(ARM_FLAGS)
-BLIND_KINDS = 3  # Day 7's protocol: how many kinds the runbook has no rule for, drawn per seed (`runbook_blind`)
 
 
 @dataclass(frozen=True)
@@ -162,7 +154,7 @@ PROTOCOLS: dict[str, Protocol] = {
     # Day 7, step 6 (research log, held-out seed 37): H1 primary, H2 to H4 corrected together.
     "day7": Protocol(
         ("nobody", "runbook", "model", "chain", "chain-allowed"),
-        BLIND_KINDS,
+        3,
         0,
         (
             ("H1", "chain", "nobody", "all", "primary"),
@@ -170,7 +162,7 @@ PROTOCOLS: dict[str, Protocol] = {
             ("H3", "model", "chain", "all", "holm"),
             ("H4", "chain-allowed", "chain", "all", "holm"),
         ),
-        EXPERIMENT_STORMS,
+        2 * len(KINDS),
         "direct",
         False,
     ),
@@ -1128,7 +1120,7 @@ def experiment_window_s(wait_s: float, hold_s: float) -> float:
     return DETECT_S + DEADLINE_S + wait_s + hold_s + HOLD_MARGIN_S
 
 
-def arm_orders(seed: int, n: int, arms: Sequence[str] = PROTOCOLS["day7"].arms) -> list[list[str]]:
+def arm_orders(seed: int, n: int, arms: Sequence[str]) -> list[list[str]]:
     """The order of the arms for each of `n` storms: a permutation per storm, drawn from `seed`. Pure.
 
     A fixed order would give one arm the warmer VM or the later model cache
@@ -1139,27 +1131,27 @@ def arm_orders(seed: int, n: int, arms: Sequence[str] = PROTOCOLS["day7"].arms) 
     return [rng.sample(list(arms), len(arms)) for _ in range(n)]
 
 
-def runbook_blind(seed: int, k: int = BLIND_KINDS) -> list[str]:
-    """The `k` kinds the runbook is blind to in the experiment on `seed`, in KINDS order. Pure.
+def blind_draw(stream: str, seed: int, k: int) -> list[str]:
+    """`k` kinds drawn from `seed` on the named stream, in KINDS order. Pure.
 
     Drawn, never chosen by hand, from a stream of its own (seeded from a
-    string), so it is not the storms' draws or the arms' orders, and it is
-    known before any storm runs. Fixed for the whole run: every storm and
-    every loop arm gets the same list, and the loop is never told which storm
-    is which kind.
+    string), so it is not the storms' draws, the arms' orders or the other
+    blind draw, and it is known before any storm runs. Fixed for the whole
+    run: every storm and every loop arm gets the same list, and the loop is
+    never told which storm is which kind.
     """
-    drawn = set(random.Random(f"runbook-blind:{seed}").sample(KINDS, k))
+    drawn = set(random.Random(f"{stream}:{seed}").sample(KINDS, k))
     return [kind for kind in KINDS if kind in drawn]
+
+
+def runbook_blind(seed: int, k: int) -> list[str]:
+    """The `k` kinds the runbook has no rule for in the experiment on `seed`. Pure."""
+    return blind_draw("runbook-blind", seed, k)
 
 
 def classifier_blind(seed: int, k: int) -> list[str]:
-    """The `k` kinds code's ranker is not trained on in the experiment on `seed`, in KINDS order. Pure.
-
-    Drawn as `runbook_blind` is, from a stream of its own, so it is not the
-    runbook's draw: it stands in for a model that has never seen a kind.
-    """
-    drawn = set(random.Random(f"classifier-blind:{seed}").sample(KINDS, k)) if k else set()
-    return [kind for kind in KINDS if kind in drawn]
+    """The `k` kinds code's ranker is not trained on, standing in for a model that never saw them. Pure."""
+    return blind_draw("classifier-blind", seed, k)
 
 
 def decoy_deploy(storm: Storm) -> str:
@@ -1469,7 +1461,7 @@ def analyse(report: JSON) -> JSON:
 
 def results_table(report: JSON) -> list[str]:
     """The per-storm table: window minutes and outcome under each arm; a run that cannot be judged is marked. Pure."""
-    arms = list(report.get("arms") or ARMS)
+    arms = list(report["arms"])
     # The column marks code's ranker's blind kinds when the protocol has them, else the runbook's.
     blind = set(report.get("classifier_blind") or report.get("blind") or [])
     lines = [f"{'storm':<8} {'kind':<19} {'blind':<5} " + " ".join(f"{arm:<24}" for arm in arms)]

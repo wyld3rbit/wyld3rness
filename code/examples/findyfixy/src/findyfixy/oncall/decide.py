@@ -176,7 +176,7 @@ def _fix_item(label: str) -> dict[str, str]:
 class ClassifierDecider:
     """Code's first answer as a decider: the classifier's top cause and its usual fix, with no model.
 
-    `classifier` is any ranker of causes from signals (the harness's
+    `ranker` is any ranker of causes from signals (the harness's
     `CauseRanker`; FindyFixy's default is findyfixy/wiring.py
     `cause_ranker`); the answer is findyfixy/triage/answer.py
     `code_answer`, the one the eval grades. It always proposes, so behind
@@ -189,13 +189,13 @@ class ClassifierDecider:
         self,
         signals: Callable[[], Mapping[str, Any]],
         customers_rate: Callable[[], float],
-        classifier: CauseRanker,
+        ranker: CauseRanker,
     ) -> None:
-        self._signals, self._rate, self._classifier = signals, customers_rate, classifier
+        self._signals, self._rate, self._ranker = signals, customers_rate, ranker
 
     def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
         """The top cause's usual fix, from the signals gathered now."""
         signals = self._signals()
-        cause, fix, shown = code_answer(self._classifier.rank(signals), signals)
+        cause, fix, shown = code_answer(self._ranker.rank(signals), signals)
         detail = {"classifier": {"cause": cause, "fix": fix_label(fix), "ranking": shown}}
         return Proposal(to_actions([a.model_dump() for a in fix], self._rate()), detail)

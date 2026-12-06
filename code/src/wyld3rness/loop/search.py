@@ -386,9 +386,8 @@ class CauseRanker(Protocol):
     The app's code takes the top cause's usual fix as the first try, and the
     loop's customer check, not the ranker's confidence, decides whether it
     stays (ADR 12-01, Parts 10 and 11). Any trained model or ensemble with this
-    method plugs in; FindyFixy's default is a logistic regression over its
-    recorded incidents (findyfixy/retrieval/classify.py), wired in one place
-    (findyfixy/wiring.py `cause_ranker`).
+    method plugs in; an app wires one at its composition root (FindyFixy's is
+    `cause_ranker`, a logistic regression over its recorded incidents).
     """
 
     def rank(self, signals: Mapping[str, Any], exclude: str | None = None) -> list[tuple[str, float]]:

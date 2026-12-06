@@ -313,13 +313,26 @@ class Admins:
     notifications: Upstream
 
 
+def runaway_body(key: str, rps: float, seconds: float) -> dict[str, object]:
+    """The customers service's fault request for payments under `key` at `rps` a second for `seconds`. Pure."""
+    return {"kind": "runaway", "key": key, "rps": rps, "seconds": seconds}
+
+
+def set_fault(up: Upstream, body: dict[str, object], what: str) -> dict[str, object]:
+    """POST `body` to one sealed fault port as chaos; returns the service's answer. Raises on anything but 200."""
+    status, answer = up.call("POST", "/fault", body, 5.0, {"X-Actor": "chaos"})
+    if status != 200:
+        raise RuntimeError(f"{what} failed: {status} {answer}")
+    return answer
+
+
 def injection(storm: Storm) -> list[tuple[str, dict[str, object]]]:
     """Which fault port gets which request for this storm. Pure."""
     k = storm.kind
     if k == "retry_storm":
         return [("ledger", {"kind": "slowdown", "extra_ms": storm.extra_ms, "seconds": storm.trigger_s})]
     if k in ("hot_shard", "compound"):
-        return [("customers", {"kind": "runaway", "key": storm.key, "rps": storm.rps, "seconds": HOT_SHARD_SECONDS})]
+        return [("customers", runaway_body(storm.key, storm.rps, HOT_SHARD_SECONDS))]
     if k == "config_push":
         return [("gateway", {"kind": "config_push", "deploy_id": storm.deploy_id, "timeout_ms": storm.timeout_ms})]
     if k == "slow_dependency":
@@ -334,13 +347,7 @@ def injection(storm: Storm) -> list[tuple[str, dict[str, object]]]:
 
 def inject(storm: Storm, admins: Admins) -> list[dict[str, object]]:
     """Start the storm's fault. Returns each service's answer: the fault now in force."""
-    answers = []
-    for service, body in injection(storm):
-        status, answer = getattr(admins, service).call("POST", "/fault", body, 5.0, {"X-Actor": "chaos"})
-        if status != 200:
-            raise RuntimeError(f"injecting {storm.id} failed: {status} {answer}")
-        answers.append(answer)
-    return answers
+    return [set_fault(getattr(admins, service), body, f"injecting {storm.id}") for service, body in injection(storm)]
 
 
 def clear(admins: Admins) -> None:
@@ -381,16 +388,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"injected": asdict(storm), "state": state, "faults_version": FAULTS_VERSION}))
     elif args.cmd == "deploy":
         body = {"kind": "config_push", "deploy_id": args.deploy_id, "timeout_ms": args.timeout_ms, "at": args.at}
-        status, answer = admins.gateway.call("POST", "/fault", body, 5.0, {"X-Actor": "chaos"})
-        if status != 200:
-            raise RuntimeError(f"planting {args.deploy_id} failed: {status} {answer}")
-        print(json.dumps({"deployed": body, "state": answer}))
+        print(json.dumps({"deployed": body, "state": set_fault(admins.gateway, body, f"planting {args.deploy_id}")}))
     elif args.cmd == "runaway":
-        body = {"kind": "runaway", "key": args.key, "rps": args.rps, "seconds": args.seconds}
-        status, answer = admins.customers.call("POST", "/fault", body, 5.0, {"X-Actor": "chaos"})
-        if status != 200:
-            raise RuntimeError(f"starting the runaway under {args.key} failed: {status} {answer}")
-        print(json.dumps({"runaway": body, "state": answer}))
+        body = runaway_body(args.key, args.rps, args.seconds)
+        print(
+            json.dumps({"runaway": body, "state": set_fault(admins.customers, body, f"the runaway under {args.key}")})
+        )
     else:
         clear(admins)
         print(json.dumps({"cleared": True}))
