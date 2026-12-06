@@ -70,7 +70,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 
 | What happens in an incident | Who does it | Status |
 |---|---|---|
-| An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod's 8 kinds of fault, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
+| An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | harness | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
 | Find the cause | the chain: a runbook's rule first; the model on what it has no rule for or does not fix | built: on the 40 direct-path cases, reused while the cause search was designed, the cause is right on 38 (95%) against a bar of 36 set before the first run, where a pick with no model gets 39; on the queue path's 40 it is right on 35 (88%) and misses every full disk; the chain beat doing nothing on held-out storms, before the cause search existed |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
@@ -86,15 +86,15 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 ## Failure modes and limits
 
-The on-call loop runs end to end against simprod, on one machine with local models. The cause search runs on recorded simprod incidents, and crash recovery is shown by tests with stand-ins. No result here comes from a real production system. The main gaps before one are these:
+The on-call loop runs end to end against simprod, on one machine with local models. The cause search runs on recorded simprod incidents, and crash recovery is shown by tests with fakes. No result here comes from a real production system. The main gaps before one are these:
 
 - The diagnosis misses every full disk on the queue path, and no held-out storm has run the current cause search.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
-- No model's weights are pinned by hash, so a model swapped under the same name would change answers without failing a run.
+- No answering model's weights are pinned by hash.
 - The event log is one file on one machine, and an actuator restart loses its kept undos.
-- Every control trusts one developer: the eval attestation is made on the developer's machine, and the model names come from an untracked settings file.
+- Every control trusts one developer: the eval attestation is made on the developer's machine, and the model names come from an untracked `.env` file.
 
-The design document gives these with their evidence ([evidence so far](docs/design.md#evidence-so-far)), the plan ([next](docs/design.md#next)), and the code's own [failure modes](docs/design.md#failure-modes) and [limits](docs/design.md#limits).
+The design document gives these with their evidence ([evidence so far](docs/design.md#evidence-so-far)), and the code's own [failure modes](docs/design.md#failure-modes) and [limits](docs/design.md#limits).
 
 ## Documentation
 
