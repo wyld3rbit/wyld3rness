@@ -220,3 +220,34 @@ The agent's image is 3.42 GB (torch's default Linux build carries GPU libraries 
 
 ### What it means
 Persistence turns a restart of the vault from re-provisioning into an unseal, at the cost of an unseal key on the host's disk, which is why the agent no longer runs as the host's user. The actuator's cost is small against the loop's windows; whether it stays small under concurrent incidents is untested.
+
+## 2026-12-02 · Provider keys only in the vault: does the gateway start with them? (Day 8, step 1)
+The question: the gateway's key writer (OpenBao Agent beside the gateway) renders each hosted provider's key from the vault into memory-only storage that the gateway mounts read-only, and the gateway waits for those files before it starts. Expected before the run: the writer is healthy within seconds and the gateway starts unchanged.
+
+### Result: the first start failed closed
+The writer never became healthy, so the gateway never started and nothing behind it did. With its own pass, a read of a key slot answered 200 and the token's lookup of itself answered 403: OpenBao Agent looks up a token from a file before it renders anything, and the pass had been made without OpenBao's default policy, which is what allows that lookup. The fake vault in the tests models the API, not the agent's start-up, so the gate passed. Its policy now allows exactly the token's own lookup and renewal beside reading provider keys.
+
+### Result: the gateway starts with the keys in memory
+After the fix: the writer healthy with no errors since start; both key files present on a tmpfs volume (empty, since no key has been entered); the gateway's mount of them read-only; the gateway's model list answered 200 with the on-call key; the vault's signing check passed at +0.1 s clock skew. The evaluation's 40 cases then ran through the gateway with no run error and the gate passed: cause right 14 of 40 (35%), fix right 15 of 40 (38%), as on 2026-11-30. Evidence: `2026-12-02-d8-llm-keys-live`; the evaluation report eval-20261202T174430Z.json.
+
+## 2026-12-02 · What does the trace backend record about a model call's cost? (Day 8, step 1)
+The question: before a hosted model is compared, which of the things a hosted bill depends on does the current setup record, and does it record them once? Read from Langfuse's stored generations for the 40-case gate run above, without changing anything.
+
+### Result: each call is priced twice, and cache reads two ways
+| Measure | The gateway's records | The app's records |
+|---|---|---|
+| Priced generations | 40 | 40 |
+| Input tokens | 59,789 | 59,789 |
+| Of which prompt-cache reads | 17,020 (28%) | not split out |
+| Output tokens | 2,231 | 2,231 |
+| Cost at the reference prices | $0.003031 | $0.003882 |
+
+The two records of each call sit in separate traces (0 of 40 shared), so a summed total reads $0.006913, twice either. The gateway's records split out cache reads and price them at $0, because the price table has no cache price; the app's records price them as full input. The gateway's records carry no caller. The token counts are the local model's tokenizer.
+
+### Found along the way
+- Langfuse prices any usage type a definition names: its managed definition for the reference model of the small local models prices cache reads at 10% of input ($0.000000005 against $0.00000005 a token), cache writes, reasoning tokens and two pricing tiers. The project's definitions price input and output only.
+- The model server reports cache reads in every reply (`prompt_tokens_details.cached_tokens`): a repeated 32-token prompt came back with 31 cached.
+- The gateway joins a trace the caller names: with a `traceparent` header, its spans landed in the caller's trace.
+- The app's record stores the full prompt (about 4,900 characters for an evaluation case); the gateway's stores none. A hosted model's exact token count can therefore be recounted from stored prompts with that model's own tokenizer.
+
+Evidence: `2026-12-02-d8-langfuse-cost-fields`, `2026-12-02-d8-cost-probe`.
