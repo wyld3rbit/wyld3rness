@@ -61,7 +61,7 @@ import sys
 from types import MappingProxyType
 from typing import Any
 
-from findyfixy.evals.adapter import FindyFixy, Invokable, SearchGraph, search_meta, search_reading
+from findyfixy.evals.adapter import CodeFirst, FindyFixy, Invokable, SearchGraph, search_meta, search_reading
 from findyfixy.evals.diagnosis import GOLDEN_PATH, load_golden, to_case
 from findyfixy.events import Emit, no_emit
 from findyfixy.observability.adapter import RunTracer
@@ -198,6 +198,7 @@ def open_live_session(
     under the harness's case span, and the scores land on it.
     """
     from findyfixy.llm import asker
+    from findyfixy.retrieval.classify import CauseClassifier
     from findyfixy.retrieval.numeric import NumericMemory
     from findyfixy.triage.graph import build_graph
     from findyfixy.triage.rank import rank_contract
@@ -214,6 +215,7 @@ def open_live_session(
     recorded = read_recorded()
     signals = {r["id"]: r["signals"] for r in recorded}  # each case's own snapshot, which the search checks
     numeric = NumericMemory(recorded)  # past incidents by their numbers, beside the text recall
+    classifier = CauseClassifier(recorded)  # code's first answer (ADR 12-01, Part 10)
     owned = retrieval is None
     own_tracing = ExitStack()
     shared: SharedRetrieval | None = None
@@ -231,11 +233,15 @@ def open_live_session(
         shared.candidates(goldens[0].question, 1)  # warm-up, not measured
 
         def make_graph(recall: Recall, case: Case) -> Invokable:
-            """The cause search for one case: code narrows, then the model ranks what passed (ADR 12-01, Part 7).
+            """One case answered as a live incident is: code first, then the model's cause search (ADR 12-01, Part 10).
 
-            The causes the checks let through set the grammar; the incidents
-            nearest by numbers, the case's own storm held out on both paths, go after the map.
-            The negative control drops both recalls, text and numbers.
+            Code's answer is the classifier's top cause, fit without the case's
+            own storm, with its usual fix. The model's search runs on every
+            case and is graded beside it as the second answer: code narrows,
+            the causes the checks let through set the grammar, and the
+            incidents nearest by numbers, the case's own storm held out on both
+            paths, go after the map (Part 7). The negative control drops every
+            memory, text, numbers and the classifier, so the model answers alone.
             """
             own = signals[case.meta["source_id"]]
             passing = passing_causes(own)
@@ -251,7 +257,10 @@ def open_live_session(
                 recall=None if negative_control else (lambda _prompt: recall(case.question)),
                 contract=contract,
             )
-            return SearchGraph(graph, own, near=near, passing=passing)
+            searched = SearchGraph(graph, own, near=near, passing=passing)
+            if negative_control:
+                return searched
+            return CodeFirst(searched, own, classifier.rank(own, exclude=case.meta["source_id"]))
 
         sut = FindyFixy(
             make_graph=make_graph,

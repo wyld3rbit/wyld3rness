@@ -1,5 +1,7 @@
-"""The deciders the loop asks: FindyFixy's triage graph, a runbook with no model, and the two chained.
+"""The deciders the loop asks: a classifier, FindyFixy's triage graph, a runbook with no model, and chains of them.
 
+    ClassifierDecider  the gathered signals ─► a classifier trained on the recorded incidents ─► the top
+                    cause ─► its usual fix, each target read from the case; no model (ADR 12-01, Part 10)
     ModelDecider    the case ─► triage graph (recall, small, then large; the diagnosis contract)
                     try 1: the case exactly as the eval gate's cases are written
                     try 2+: the case, then what was tried and why it failed
@@ -8,6 +10,16 @@
                     no rule matched ─► an empty proposal (alone: handed over; in a chain: the model's try)
     chain           Fallthrough(RunbookDecider, ModelDecider) from the harness: the runbook's rule on
                     try 1, the model on every try the rule did not fix or had no rule for
+    code            Fallthrough(ClassifierDecider, ModelDecider): code's answer on try 1, the model on
+                    every try after, told what code tried and what customers showed
+
+Why code answers first, and why its confidence is never read
+    On the recorded incidents the classifier names the cause more often than
+    the model, but it cannot name a kind it never saw and can be sure and
+    wrong on one (research log, 2026-12-05). Its answer is a first try like any
+    other: the policy checks it, customers judge it, and a fix that does not
+    hold is undone before the model is asked. No threshold on its probability
+    decides anything.
 
 Why try 1 is the gate's prompt
     The eval gate grades the diagnosis on recorded incidents with exactly this
@@ -32,6 +44,8 @@ from typing import Any
 from findyfixy.evals.diagnosis import runbook
 from findyfixy.oncall.env import to_actions
 from findyfixy.oncall.rules import echo
+from findyfixy.triage.answer import code_answer
+from findyfixy.triage.diagnosis import fix_label
 from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.run import NO_PROPOSAL, Proposal, Try
 from wyld3rness.model import Reply, response_format
@@ -156,3 +170,30 @@ def _fix_item(label: str) -> dict[str, str]:
     """One action of a fix label (`rate_cap:acct-0098`) as the diagnosis writes it. Pure."""
     name, _, target = label.partition(":")
     return {"action": name, "target": target} if target else {"action": name}
+
+
+class ClassifierDecider:
+    """Code's first answer as a decider: the classifier's top cause and its usual fix, with no model.
+
+    `classifier` ranks causes from signals (findyfixy/retrieval/classify.py
+    `CauseClassifier`); the answer is findyfixy/triage/answer.py
+    `code_answer`, the one the eval grades. It always proposes, so behind
+    `Fallthrough` it answers the first try and the model every try after. The
+    detail keeps the top causes with their probabilities for the record, never
+    for a decision.
+    """
+
+    def __init__(
+        self,
+        signals: Callable[[], Mapping[str, Any]],
+        customers_rate: Callable[[], float],
+        classifier: Any,
+    ) -> None:
+        self._signals, self._rate, self._classifier = signals, customers_rate, classifier
+
+    def decide(self, observation: str, history: Sequence[Try]) -> Proposal:
+        """The top cause's usual fix, from the signals gathered now."""
+        signals = self._signals()
+        cause, fix, shown = code_answer(self._classifier.rank(signals), signals)
+        detail = {"classifier": {"cause": cause, "fix": fix_label(fix), "ranking": shown}}
+        return Proposal(to_actions([a.model_dump() for a in fix], self._rate()), detail)

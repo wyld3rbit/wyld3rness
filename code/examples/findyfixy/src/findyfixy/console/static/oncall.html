@@ -65,7 +65,7 @@ td.changed{color:var(--warn)}
   <span class="sub" id="mode">watching</span>
   <div class="controls">
     <label>storms <select id="storms"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select></label>
-    <label>decider <select id="decider"><option value="model">model</option><option value="runbook">runbook</option><option value="chain">runbook, then model</option></select></label>
+    <label>decider <select id="decider"><option value="code">code, then model</option><option value="model">model</option><option value="runbook">runbook</option><option value="chain">runbook, then model</option></select></label>
     <button id="start" type="button">Start</button>
     <button id="stop" type="button" disabled>Stop</button>
     <a href="/parts-1-6" title="A static map of the system as it stood after Part 6, before the loop could act">Parts 1–6: before autonomy</a>
@@ -115,7 +115,7 @@ function stepSummary(d) {
   if (d.event === "failed") return [step + " failed", b.error || ""];
   if (d.event === "charged") return ["model call charged $" + usd(b.cost_usd), b.model + " · reserved $" + usd(b.reserved_usd) + " · tokens " + fmt(b.input_tokens) + " in" + (b.cached_input_tokens == null ? "" : " (" + fmt(b.cached_input_tokens) + " cached)") + ", " + fmt(b.output_tokens) + " out · limit $" + usd(b.limit_usd)];
   if (d.event === "started") return step.indexOf(":act:") >= 0 ? [step + " sending " + label(b.input), "intent written before it is sent"] : [step + " ...", ""];
-  if (step.endsWith(":decide")) { const d = out.detail || {}; const g = d.diagnosis || d.runbook || {}; const by = d.decided_by ? " · decided by " + d.decided_by + (d.passed ? " (" + d.passed.decided_by + ": " + (d.passed.no_proposal || "nothing") + ")" : "") : ""; if (!(out.actions || []).length) return [step + ": nothing proposed", (d.no_proposal || "") + by]; return [step + ": " + (out.actions || []).map(label).join(", "), "cause " + (g.cause || "?") + (d.model_used ? " · " + d.model_used : "") + by]; }
+  if (step.endsWith(":decide")) { const d = out.detail || {}; const g = d.diagnosis || d.runbook || d.classifier || {}; const by = d.decided_by ? " · decided by " + d.decided_by + (d.passed ? " (" + d.passed.decided_by + ": " + (d.passed.no_proposal || "nothing") + ")" : "") : ""; if (!(out.actions || []).length) return [step + ": nothing proposed", (d.no_proposal || "") + by]; return [step + ": " + (out.actions || []).map(label).join(", "), "cause " + (g.cause || "?") + (d.model_used ? " · " + d.model_used : "") + by]; }
   if (step.endsWith(":check")) { const r = out.refused || [], dr = out.dropped_reasons || []; return [step + ": " + (r.length ? "refused" : dr.length ? "allowed in part" : "allowed"), (r.length ? r : dr).join("; ")]; }
   if (step.indexOf(":act:") >= 0) return [step + ": " + (out.ok ? "carried out" : "not carried out") + " " + label(out.action), "undo: " + (out.undo ? label(out.undo) : "none") + " · " + (out.detail || "")];
   if (step.endsWith(":verify")) return [step + ": " + (out.verdict || ""), out.early === "failing" ? "the sequential test called it failing " + out.decided_after_s + " s after the act" : ""];

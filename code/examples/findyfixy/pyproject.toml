@@ -17,6 +17,7 @@ dependencies = [
     "pydantic>=2.14.1",
     "python-dotenv>=1.2.4",
     "rank-bm25>=0.2.2",
+    "scikit-learn>=1.9.1",  # the cause classifier (findyfixy/retrieval/classify.py); already locked via sentence-transformers
     "sentence-transformers>=6.1.0",
     "langchain-openai>=1.7.2",
 ]

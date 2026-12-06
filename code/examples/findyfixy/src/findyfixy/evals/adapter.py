@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from findyfixy.evals.golden import GoldenCase
 from findyfixy.recorded import LEDGER_PATHS, storm_of
+from findyfixy.triage.answer import code_answer
 from findyfixy.triage.diagnosis import CAUSES, fix_label
 from findyfixy.triage.graph import THRESHOLD, Recall
 from findyfixy.triage.record import RECALL_K, Prior, Triage, format_prior
@@ -107,6 +108,42 @@ class SearchGraph:
                 "near": [{k: r[k] for k in ("id", "cause", "fix_label")} for r in self._near],
             }
         )
+        return out
+
+
+class CodeFirst:
+    """Code's answer first, then the model's cause search, both graded: an `Invokable`.
+
+    `ranked` is the classifier's ranking for this case, fit without the case's
+    own storm (findyfixy/retrieval/classify.py). The answer graded is code's
+    (findyfixy/triage/answer.py `code_answer`, the same function the on-call
+    decider proposes from). The model's cause search still runs on every case
+    and is recorded beside it as `second`. It is not the model's live turn: a
+    live incident's second try is the diagnosis graph told what code tried
+    (findyfixy/oncall/decide.py), while this is the search with no history, so
+    `second` measures the model's own diagnosis, not the retry. When the
+    model's run fails, code's answer still stands, as it does live, and
+    `second` names the failure.
+    """
+
+    def __init__(self, graph: Invokable, signals: Mapping[str, Any], ranked: Sequence[tuple[str, float]]) -> None:
+        if not ranked:
+            raise ValueError("code answers first only with a ranking")
+        self._graph, self._signals, self._ranked = graph, signals, list(ranked)
+
+    def invoke(self, state: Any, /) -> Mapping[str, Any]:
+        """Code's answer, with the model's search kept as the second; a failed model run leaves code's answer."""
+        cause, fix, shown = code_answer(self._ranked, self._signals)
+        code: dict[str, Any] = {"cause": cause, "fix": fix, "first_by": "classifier", "classifier": shown}
+        try:
+            out = dict(self._graph.invoke(state))
+        except Exception as err:  # the model's run failed: code answered without it, as on a live incident
+            second = {"error": f"{type(err).__name__}: {err}"}
+            searched = Searched(ranking=[], roots=[], read=[], cause=cause, fix=fix, first_by="classifier")
+            return {**state, "triage": searched.model_copy(update={"classifier": shown, "second": second})}
+        model: Searched = out["triage"]
+        second = {"cause": model.cause, "fix": fix_label(model.fix)}
+        out["triage"] = model.model_copy(update={**code, "second": second})
         return out
 
 
@@ -195,6 +232,9 @@ def search_meta(searched: Searched) -> dict[str, Any]:
             "passing": searched.passing,
             "near": searched.near,
             "disputed": searched.disputed,
+            "first_by": searched.first_by,
+            "classifier": searched.classifier,
+            "second": searched.second,
         }
     }
 

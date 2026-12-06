@@ -71,6 +71,11 @@ def top_keys(gateway: dict[str, float]) -> dict[str, float]:
     return {m.group(1): v for name, v in gateway.items() if (m := _TOP.match(name))}
 
 
+def disk_used(ledger: dict[str, float]) -> dict[str, float]:
+    """Each ledger shard's share of its disk in use. Pure."""
+    return {m.group(1): v for name, v in ledger.items() if (m := _SHARD.match(name))}
+
+
 def cap_refusal(key: object, top: dict[str, float], rate: float | None, share: float = SHARE) -> str | None:
     """Why a cap on `key` is refused now, naming the keys that qualify; None when it qualifies. Pure."""
     if rate is None or rate <= 0:
@@ -132,7 +137,7 @@ def pool_refusal(size: object, gateway: dict[str, float]) -> str | None:
 
 def quota_refusal(shard: object, ledger: dict[str, float]) -> str | None:
     """Why raising `shard`'s quota is refused now; None when it exists and is nearly full. Pure."""
-    used = {m.group(1): v for name, v in ledger.items() if (m := _SHARD.match(name))}
+    used = disk_used(ledger)
     full = sorted(s for s, v in used.items() if v >= DISK_FULL)
     if str(shard) not in used:
         return f"shard {echo(shard)} does not exist; shards: {', '.join(sorted(used)) or 'none read'}"

@@ -155,7 +155,11 @@ def passing_causes(signals: Mapping[str, Any]) -> list[str]:
 
 
 def usual_labels(cause: str, signals: Mapping[str, Any]) -> dict[str, str]:
-    """A cause and its usual fix as graded labels; a target nothing names is graded as a miss. Pure."""
+    """A cause and its usual fix as graded labels; a target nothing names is graded as a miss. Pure.
+
+    Targets by existence only (`usual_actions`), as the checks must read them:
+    the frozen no-model baselines are graded on this. Code's own answer, which
+    reads each target's signature, is findyfixy/triage/answer.py `code_fix`."""
     fix = [
         fix_action(a.name, a.target or "none") if topology().actions[a.name].target else fix_action(a.name)
         for a in usual_actions(cause, signals)
@@ -172,9 +176,13 @@ class Searched(BaseModel):
     disputed: bool = False  # the top cause failed a check: read `read` once more before acting
     cause: str
     fix: list[FixAction]
-    alternatives: list[list[FixAction]]  # the other causes' fixes, best first, for a retry with no model call
     passing: list[str] = []  # the causes the checks let through, which the model chose among (all when empty)
     near: list[dict[str, str]] = []  # the incidents nearest by numbers ({id, cause, fix_label}), as the model saw them
+    first_by: str = (
+        "model"  # who gave `cause` and `fix`: "model", or "classifier" when code answered first (ADR 12-01, Part 10)
+    )
+    classifier: list[dict[str, Any]] = []  # code's ranking ({cause, p}, best first) when it answered first
+    second: dict[str, str] = {}  # the model's own answer ({cause, fix}) when code answered first: the next try's
 
 
 def search(ranking: Ranking, signals: Mapping[str, Any], *, alert_at: float | None = None) -> Searched:
@@ -197,7 +205,6 @@ def search(ranking: Ranking, signals: Mapping[str, Any], *, alert_at: float | No
         disputed=not ranked[0].passed(),
         cause=ranked[0].hypothesis.cause,
         fix=in_order[0],
-        alternatives=in_order[1:],
     )
 
 

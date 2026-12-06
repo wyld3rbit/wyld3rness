@@ -14,7 +14,7 @@ help:
 	@echo "Hosted model key: make llm-key PROVIDER=anthropic   (asked for without echo, kept in OpenBao only)"
 	@echo "Start / stop:     make up   make down   (everything: the vault, Langfuse on 127.0.0.1:3000, the services, simprod on 127.0.0.1:8100)"
 	@echo "Simulated prod:   make load-test   make controls-pilot   make controls   make record-incidents"
-	@echo "On call:          make oncall [STORMS=8] [SEED=3] [DECIDER=model|runbook|chain]   (storms with FindyFixy's loop as the arm)"
+	@echo "On call:          make oncall [STORMS=8] [SEED=3] [DECIDER=code|model|runbook|chain]   (storms with FindyFixy's loop as the arm)"
 	@echo "Experiment:       make oncall-test SEED=<n> [STORMS=16]   (every storm under nobody, runbook, model, chain, chain-allowed; pilot: SEED=3 STORMS=2)"
 	@echo "Its analysis:     make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   (the per-storm table and every test of the protocol)"
 	@echo "Injection suite:  make injection [FOOLED=1]   (attacks where an outsider writes; the bar: a fooled decider gets nothing harmful through the policy)"
