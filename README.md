@@ -16,9 +16,11 @@
 
 ## Who it is for
 
-It is for engineers who want a large language model (LLM) agent to take on-call incidents on its own. On-call work that a machine could do still wakes people up, but an agent will sometimes be wrong with full confidence, and some of the text it reads is written by outsiders. The harness bounds what a wrong or hijacked answer can change and what it can cost: people set the rules and the budget before anything runs. FindyFixy, the example agent, is tested against simprod, a simulated production of three services under generated customer traffic.
+It is for engineering teams that want a large language model (LLM) agent to resolve on-call incidents on its own. A model on call is sometimes wrong with full confidence, and some of what it reads is written by outsiders. The harness bounds what a wrong or hijacked answer can change and what it can cost, with rules and a budget that people set once and code enforces on every incident.
 
-It is not for real production today (see the limits below), and it is not a chat assistant, a coding agent, or a hosted service.
+FindyFixy, the example agent, runs against simprod, a simulated production of three services and a queue, with 8 kinds of fault under generated customer traffic. Every measured number here comes from a recorded run.
+
+It is not a chat assistant, a coding agent, or a hosted service.
 
 ## Quick start
 
@@ -68,7 +70,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 
 | What happens in an incident | Who does it | Status |
 |---|---|---|
-| An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod's 8 fault kinds, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
+| An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod's 8 kinds of fault, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | harness | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
 | Find the cause | the chain: a runbook's rule first; the model on what it has no rule for or does not fix | built: on the 40 direct-path cases, reused while the cause search was designed, the cause is right on 38 (95%) against a bar of 36 set before the first run, where a pick with no model gets 39; on the queue path's 40 it is right on 35 (88%) and misses every full disk; the chain beat doing nothing on held-out storms, before the cause search existed |
 | Choose a fix, as a typed action | model, one small step | built: a typed action with its target, graded by exact match |
@@ -84,15 +86,15 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 ## Failure modes and limits
 
-This is a research prototype, run on one machine with local models, synthetic data, and a simulated production. Nothing here is evidence of safety on real systems.
+The on-call loop runs end to end against simprod, on one machine with local models. The cause search runs on recorded simprod incidents, and crash recovery is shown by tests with stand-ins. No result here comes from a real production system. The main gaps before one are these:
 
-- The diagnosis misses a whole kind of incident across the message queue, and no held-out storm has run the current cause search.
+- The diagnosis misses every full disk on the queue path, and no held-out storm has run the current cause search.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
-- No answering model's bytes are pinned.
+- No model's weights are pinned by hash, so a model swapped under the same name would change answers without failing a run.
 - The event log is one file on one machine, and an actuator restart loses its kept undos.
-- Every control trusts one developer.
+- Every control trusts one developer: the eval attestation is made on the developer's machine, and the model names come from an untracked settings file.
 
-The design document gives these with their evidence ([evidence so far](docs/design.md#evidence-so-far)), and the code's own [failure modes](docs/design.md#failure-modes) and [limits](docs/design.md#limits).
+The design document gives these with their evidence ([evidence so far](docs/design.md#evidence-so-far)), the plan ([next](docs/design.md#next)), and the code's own [failure modes](docs/design.md#failure-modes) and [limits](docs/design.md#limits).
 
 ## Documentation
 
