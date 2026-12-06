@@ -37,8 +37,8 @@ members = ["examples/findyfixy", "examples/simprod"]
 [tool.uv]
 # Release cooldown: ignore anything published after this date, because fresh
 # releases are where hijacks land. Move it forward deliberately, about 7 days
-# before the day it moves, never to today. Moved 2026-11-09 (Day 6, OpenTelemetry).
-exclude-newer = "2026-11-02T00:00:00Z"
+# before the day it moves, never to today. Moved 2026-12-05 (Day 8, the 30 filelock advisories fixed in 4.3).
+exclude-newer = "2026-11-28T00:00:00Z"
 # `mcp` lists these as hard requirements, but only its HTTP serving and OAuth
 # features import them. This project talks to MCP over stdio, so they are not
 # needed. A never-true marker removes them from the install (about 4.4 MB, most
