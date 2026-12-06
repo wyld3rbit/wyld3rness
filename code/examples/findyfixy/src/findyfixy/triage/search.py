@@ -159,7 +159,8 @@ def usual_labels(cause: str, signals: Mapping[str, Any]) -> dict[str, str]:
 
     Targets by existence only (`usual_actions`), as the checks must read them:
     the frozen no-model baselines are graded on this. Code's own answer, which
-    reads each target's signature, is findyfixy/triage/answer.py `code_fix`."""
+    reads each target's signature, is findyfixy/triage/answer.py `code_fix`.
+    """
     fix = [
         fix_action(a.name, a.target or "none") if topology().actions[a.name].target else fix_action(a.name)
         for a in usual_actions(cause, signals)
@@ -197,14 +198,13 @@ def search(ranking: Ranking, signals: Mapping[str, Any], *, alert_at: float | No
     results = [check(h.service, h.actions, topo, root_candidates, inventory, alert_at=alert_at) for h in hyps]
     ranked = order(hyps, results)
     fixes: dict[str, list[FixAction]] = {h.cause: h.fix for h in ranking.hypotheses}
-    in_order = [fixes[r.hypothesis.cause] for r in ranked]
     return Searched(
         ranking=as_record(ranked),
         roots=sorted(root_candidates),
         read=list(choose_read(ranked, root_candidates)),
         disputed=not ranked[0].passed(),
         cause=ranked[0].hypothesis.cause,
-        fix=in_order[0],
+        fix=fixes[ranked[0].hypothesis.cause],
     )
 
 

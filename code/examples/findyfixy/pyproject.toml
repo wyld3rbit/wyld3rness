@@ -12,6 +12,7 @@ dependencies = [
     "langgraph>=1.2.16",
     "mcp>=1.30.0,<2",
     "opentelemetry-api>=1.45.2",
+    "numpy>=2.5.4",  # the cause classifier's arrays (findyfixy/retrieval/classify.py); already locked
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.14.1",

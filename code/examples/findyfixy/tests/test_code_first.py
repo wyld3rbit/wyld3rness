@@ -159,4 +159,4 @@ def test_the_eval_grades_codes_answer_and_keeps_the_models_as_the_second() -> No
 
 def test_code_cannot_answer_first_without_a_ranking() -> None:
     with pytest.raises(ValueError, match="ranking"):
-        CodeFirst(_Graph(), {}, [])
+        CodeFirst(_Graph(), {}, []).invoke({"question": "q"})

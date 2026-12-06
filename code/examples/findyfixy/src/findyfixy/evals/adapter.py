@@ -127,8 +127,6 @@ class CodeFirst:
     """
 
     def __init__(self, graph: Invokable, signals: Mapping[str, Any], ranked: Sequence[tuple[str, float]]) -> None:
-        if not ranked:
-            raise ValueError("code answers first only with a ranking")
         self._graph, self._signals, self._ranked = graph, signals, list(ranked)
 
     def invoke(self, state: Any, /) -> Mapping[str, Any]:

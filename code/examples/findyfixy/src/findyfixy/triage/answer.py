@@ -2,8 +2,8 @@
 
     the classifier's ranking ──► the top cause ──► that cause's usual fix (USUAL_FIX)
                                                      each target read from the case:
-                                                     the busiest key, every fullest shard,
-                                                     the latest live deploy
+                                                     the busiest key, the full shards (at most
+                                                     two), the latest live deploy
 
 One function builds the answer for both the on-call decider
 (findyfixy/oncall/decide.py `ClassifierDecider`) and the eval
@@ -31,10 +31,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from findyfixy.oncall.rules import DISK_FULL, disk_used, top_keys
-from findyfixy.paths import TOPOLOGY
 from findyfixy.triage.diagnosis import USUAL_FIX, FixAction, fix_action
+from findyfixy.triage.search import topology
 from wyld3rness.loop.run import MAX_ACTIONS
-from wyld3rness.loop.search import parse_topology
 
 RANKING_SHOWN = 3  # causes kept with their probabilities in the record, for reading, never for a decision
 
@@ -67,12 +66,12 @@ def case_targets(kind: str, signals: Mapping[str, Any]) -> list[str]:
 
 
 def code_fix(cause: str, signals: Mapping[str, Any]) -> list[FixAction]:
-    """`cause`'s usual fix with its targets read from the case; `none` where nothing is found. Pure.
+    """`cause`'s usual fix with its targets read from the case; `none` where nothing is found. Pure apart from the map.
 
     A target of `none` names nothing, so the policy refuses it and the next try
     is the model's, told why.
     """
-    actions = parse_topology(TOPOLOGY.read_text()).actions
+    actions = topology().actions
     fix: list[FixAction] = []
     for name in USUAL_FIX[cause]:
         kind = actions[name].target
@@ -86,7 +85,7 @@ def code_fix(cause: str, signals: Mapping[str, Any]) -> list[FixAction]:
 def code_answer(
     ranked: Sequence[tuple[str, float]], signals: Mapping[str, Any]
 ) -> tuple[str, list[FixAction], list[dict[str, Any]]]:
-    """The top cause, its fix, and the first causes with their probabilities for the record. Pure apart from the map."""
+    """The top cause, its fix, and the first causes with their probabilities for the record. Pure."""
     if not ranked:
         raise ValueError("code answers only with a ranking")
     cause = ranked[0][0]
