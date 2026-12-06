@@ -3,7 +3,7 @@
     every recorded incident's signals ──► one vector each: log(1 + value) per (service, series), a series
                                           over keys or shards as its maximum, and the deploy count;
                                           scaled per feature by the memory's spread, the held-out row left out
-    an incident's signals ──► the same vector ──► the k nearest by distance, its own id held out
+    an incident's signals ──► the same vector ──► the k nearest by distance, its own storm held out
 
 Why numbers, when the memory already has a text search
     The memory search embeds each incident's rendered text. Metric dumps differ
@@ -34,6 +34,8 @@ import math
 import re
 from typing import Any
 
+from findyfixy.recorded import storm_of
+
 # Labels that name which instance a series is about. Which key runs away, which shard
 # fills or which queue partition backs up differs in every incident, so a series is
 # compared across incidents by its largest value over these, never by the name it carries.
@@ -62,8 +64,9 @@ class NumericMemory:
 
     `rows` are recorded incidents (findyfixy/recorded.py): each needs `id` and
     `signals["metrics"]`; the rows come back whole, so a caller reads their
-    labels. The scale is computed without the row a search holds out, so a
-    held-out incident never shapes the distances to its own neighbors.
+    labels. A search holds out the incident `exclude` and its twin on the other
+    path (findyfixy/recorded.py `storm_of`), and the scale is computed without
+    them, so a held-out incident never shapes the distances to its neighbors.
     """
 
     def __init__(self, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -73,9 +76,9 @@ class NumericMemory:
         self._fitted: dict[str | None, tuple[dict[str, tuple[float, float]], list[list[float]]]] = {}
 
     def _fit(self, exclude: str | None) -> tuple[dict[str, tuple[float, float]], list[list[float]]]:
-        """Each varying series' mean and spread over the rows but `exclude`, and every row scaled by them. Cached."""
+        """Each varying series' mean and spread without `exclude`'s storm, and every row scaled by them. Cached."""
         if exclude not in self._fitted:
-            kept = [f for r, f in zip(self._rows, self._feats, strict=True) if r["id"] != exclude]
+            kept = [f for r, f in zip(self._rows, self._feats, strict=True) if not self._held(r, exclude)]
             scale = {}
             for name in self._names:
                 values = [f.get(name, 0.0) for f in kept]
@@ -87,7 +90,7 @@ class NumericMemory:
         return self._fitted[exclude]
 
     def nearest(self, signals: Mapping[str, Any], k: int, exclude: str | None = None) -> list[Mapping[str, Any]]:
-        """The `k` rows whose signals are closest to `signals`, nearest first, the row `exclude` left out.
+        """The `k` rows whose signals are closest to `signals`, nearest first, `exclude` and its twin left out.
 
         Ties keep the memory's order, so the answer is the same on every run.
         """
@@ -96,9 +99,14 @@ class NumericMemory:
         scored = [
             (math.dist(query, vector), i)
             for i, (row, vector) in enumerate(zip(self._rows, vectors, strict=True))
-            if row["id"] != exclude
+            if not self._held(row, exclude)
         ]
         return [self._rows[i] for _, i in sorted(scored)[:k]]
+
+    @staticmethod
+    def _held(row: Mapping[str, Any], exclude: str | None) -> bool:
+        """Whether a search holding out `exclude` leaves `row` out: the same storm, on either path."""
+        return exclude is not None and storm_of(row["id"]) == storm_of(exclude)
 
 
 def _scaled(feats: Mapping[str, float], scale: Mapping[str, tuple[float, float]]) -> list[float]:
