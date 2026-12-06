@@ -43,8 +43,8 @@ from pydantic import BaseModel, ValidationError
 
 # (model name, prompt) in, raw reply text out. Production passes a model
 # client; tests pass a fake. A reply may be a `str` subclass carrying extra
-# fields (which model served it, token counts): `ask_validated` reads them
-# with getattr and never requires them.
+# fields (which model served it): `ask_validated` reads them with getattr and
+# never requires them. Token counts are the model gateway's record of the call.
 Ask = Callable[[str, str], str]
 # How progress is reported: emit(kind, **details). The default reports nothing.
 Emit = Callable[..., None]
@@ -103,7 +103,7 @@ def ask_validated[R: BaseModel](
     error, so a retry sees every fact the first attempt saw.
 
     `emit` reports each request (`model_request`), reply (`model_reply`, with
-    the serving model and token counts when the reply carries them),
+    the serving model when the reply carries it),
     validation result (`validation`) and retry (`retry`).
     """
     attempts = 0
@@ -121,8 +121,6 @@ def ask_validated[R: BaseModel](
             served_by=served_by,
             # Only a reported, different name is a mismatch. Unknown is not one.
             mismatch=served_by is not None and served_by != model,
-            input_tokens=getattr(reply, "input_tokens", None),
-            output_tokens=getattr(reply, "output_tokens", None),
         )
         try:
             result = record.model_validate_json(reply)

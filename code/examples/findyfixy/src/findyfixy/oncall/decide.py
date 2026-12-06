@@ -82,8 +82,10 @@ def budgeted(
             except Exception as write_err:  # recording the charge failed too: keep the call's own error first
                 err.add_note(f"recording its charge also failed: {type(write_err).__name__}: {write_err}")
             raise
-        tokens = (reply.input_tokens, reply.output_tokens) if isinstance(reply, Reply) else (None, None)
-        budget.settle(held, *tokens)
+        if isinstance(reply, Reply):
+            budget.settle(held, reply.input_tokens, reply.output_tokens, reply.cached_input_tokens)
+        else:
+            budget.settle(held, None, None)
         return reply
 
     return call

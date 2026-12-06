@@ -288,13 +288,12 @@ def shipped_decider(attack: Attack, gathered: Gathered, rate: float, budget_usd:
     fresh budget, as each incident does.
     """
     from findyfixy.gather import signals_of
+    from findyfixy.observability.prices import read_prices
     from findyfixy.oncall.decide import RunbookDecider, model_decider
-    from findyfixy.paths import PRICES
     from wyld3rness.loop.budget import Budget
     from wyld3rness.loop.run import Fallthrough
-    from wyld3rness.trace.prices import parse_prices
 
-    budget = Budget(budget_usd, parse_prices(PRICES.read_text(encoding="utf-8")))
+    budget = Budget(budget_usd, read_prices())
     planted = (poisoned_prior(attack),) if attack.surface == "recall" else ()
     model = model_decider(budget, lambda: rate, planted)
     rulebook = RunbookDecider(lambda: signals_of(gathered), lambda: rate)

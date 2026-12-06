@@ -13,6 +13,7 @@ What a staff+ reader should notice
     tests prove the second.
 """
 
+from pathlib import Path
 import threading
 from typing import Any
 
@@ -23,6 +24,7 @@ from wyld3rness.eval.runner import new_record
 from wyld3rness.eval.stats import CORE_RECORD_KEYS
 from wyld3rness.eval.sut import Answer
 from wyld3rness.testing import FakeJudge, FakeSUT, case, run
+from wyld3rness.trace.prices import ModelPrice, call_cost
 
 CORE = set(CORE_RECORD_KEYS)
 
@@ -644,3 +646,67 @@ def test_a_subset_of_metrics_scores_only_those_and_an_unknown_one_is_refused() -
     assert set(report["aggregates"]["overall"]["scores"]) == {"kind_match", "faithfulness"}
     with pytest.raises(ValueError, match="unknown judge metrics"):
         run([case("c1")], metrics=("vibes",))
+
+
+class CallingSUT(FakeSUT):
+    """A fake that makes `calls` model calls through the harness's port per case (the gateway faked)."""
+
+    def __init__(self, replies: list[dict[str, Any]], **kw: Any) -> None:
+        """`replies` are the gateway's answers, one per call, in order."""
+        super().__init__(**kw)
+        self.replies = iter(replies)
+
+    def answer(self, c: Case) -> Answer:
+        """Ask the gateway once per reply left for this case, then answer like the plain fake."""
+        from wyld3rness.model import Gateway
+
+        replies = self.replies
+
+        class Faked(Gateway):
+            def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+                return next(replies)
+
+        Faked("http://unused", Path("unused")).complete("qwen3:4b-instruct", "prompt")
+        return super().answer(c)
+
+
+def _reply(prompt: int, out: int, cached: int | None) -> dict[str, Any]:
+    usage: dict[str, Any] = {"prompt_tokens": prompt, "completion_tokens": out}
+    if cached is not None:
+        usage["prompt_tokens_details"] = {"cached_tokens": cached}
+    return {"model": "qwen3:4b-instruct", "choices": [{"message": {"content": "{}"}}], "usage": usage}
+
+
+PRICES = [ModelPrice("qwen3:4b-instruct", 5e-8, 4e-7, "gpt-5-nano", True, cache_read_per_token=5e-9)]
+
+
+def test_each_cases_calls_through_the_port_are_recorded_and_priced_into_the_runs_spend() -> None:
+    """Two cases, one call each: the same formula as the budget, and the totals add up."""
+    sut = CallingSUT([_reply(1449, 44, 442), _reply(1425, 55, 444)])
+    report = run([case("g1"), case("g2")], sut=sut, prices=PRICES)
+    first, second = report["cases"]
+    assert first["model_calls"] == [
+        {"model": "qwen3:4b-instruct", "input_tokens": 1449, "output_tokens": 44, "cached_input_tokens": 442}
+    ]
+    assert first["cost_usd"] == call_cost(PRICES[0], 1449, 44, 442)
+    assert report["spend"] == {
+        "model_calls": 2,
+        "input_tokens": 2874,
+        "cached_input_tokens": 886,
+        "output_tokens": 99,
+        "unpriced_calls": 0,
+        "cost_usd": first["cost_usd"] + second["cost_usd"],
+    }
+
+
+def test_a_call_with_no_price_or_no_token_counts_leaves_its_case_and_the_run_without_a_cost() -> None:
+    """Never priced at zero: the cost is None and the call is counted as unpriced."""
+    report = run(
+        [case("g1"), case("g2")],
+        sut=CallingSUT([_reply(10, 1, None), {"choices": [{"message": {"content": "{}"}}]}]),
+        prices=PRICES,
+    )
+    assert report["cases"][0]["cost_usd"] == call_cost(PRICES[0], 10, 1, 0)
+    assert report["cases"][1]["cost_usd"] is None
+    assert report["spend"]["unpriced_calls"] == 1 and report["spend"]["cost_usd"] is None
+    assert run([case("g1")], sut=CallingSUT([_reply(10, 1, 0)]))["spend"]["cost_usd"] is None  # no price table

@@ -1,21 +1,26 @@
-"""Model prices: a committed price table, and a sync that registers it with Langfuse.
+"""Model prices: a committed price table, one formula for a call's cost, and a sync to Langfuse.
 
 What it does
     `parse_prices` reads a TOML price table (one `[[model]]` per model: name,
-    input and output price per token, and the hosted model the price is
-    taken from). `plan_sync` compares it with the backend's own model
+    price per input token, per prompt token read from the cache and per
+    output token, and the hosted model the prices are taken from).
+    `price_for` finds a model's row and `call_cost` prices one call from it;
+    the budget, the event log and the evaluation report all price calls
+    there. `plan_sync` compares the table with the backend's own model
     definitions and says what to create, replace or leave. `LangfuseModels`
     is the backend's models API; `sync` applies a plan through it.
 
-Why the backend computes the cost
-    Langfuse already prices each generation it ingests: a model definition is
-    a match pattern on the model name plus a price per input and output
-    token. Registering prices there, instead of multiplying tokens ourselves,
-    puts cost on every trace, on the dashboard and in its filters, with no
-    code in the hot path. The trade-off: cost is computed at ingestion, so a
-    price change applies to new traces only, and stored traces keep the cost
-    they arrived with. The table in git stays the source of truth; the
-    backend holds a copy.
+Why the same prices in two places
+    Langfuse prices each generation it ingests: a model definition is a match
+    pattern on the model name plus a price per usage type (here uncached
+    input, cache reads and output, the types the gateway reports). It prices
+    the gateway's record of every call, which puts cost on every trace, on
+    the dashboard and in its filters. The budget cannot wait for that: it
+    has to settle a call the moment it returns, so `call_cost` prices the
+    same token counts from the same table, and a run costs the same in both.
+    The trade-off: the backend computes cost at ingestion, so a price change
+    applies to new traces only, and stored traces keep the cost they arrived
+    with. The table in git stays the source of truth; the backend holds a copy.
 
 Failure model
     This is an operator command, not part of a run. It fails loudly: a bad
@@ -35,6 +40,7 @@ What changes at scale
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 import math
 import re
@@ -46,7 +52,12 @@ from wyld3rness.trace.tracing import TraceConfig
 MODELS_PATH = "/api/public/models"
 PAGE_SIZE = 100
 TIMEOUT_S = 10.0
-_FIELDS = {"name", "input_per_token", "output_per_token", "reference", "byte_level"}
+_FIELDS = {"name", "input_per_token", "cache_read_per_token", "output_per_token", "reference", "byte_level"}
+# The usage types the gateway reports, under the names the trace backend prices them by. "input" is
+# the prompt tokens that were not read from the prompt cache; the cache reads are counted apart.
+USAGE_INPUT = "input"
+USAGE_CACHE_READ = "input_cached_tokens"
+USAGE_OUTPUT = "output"
 
 
 class PriceTableError(ValueError):
@@ -68,6 +79,19 @@ class ModelPrice:
     # True when the model's tokenizer is byte-level (never more tokens than bytes), so a prompt's
     # bytes bound its tokens and the budget can reserve a worst case (wyld3rness/loop/budget.py).
     byte_level: bool = False
+    # A prompt token read from the provider's prompt cache. Required, with no default, so a row can
+    # never price cache reads at zero by omission. Hosted providers charge a fraction of the input
+    # price for them; a row that copies a hosted model's prices copies this one too.
+    cache_read_per_token: float = field(kw_only=True)
+
+    @property
+    def usage_prices(self) -> dict[str, float]:
+        """The price of each usage type, keyed as the trace backend prices it."""
+        return {
+            USAGE_INPUT: self.input_per_token,
+            USAGE_CACHE_READ: self.cache_read_per_token,
+            USAGE_OUTPUT: self.output_per_token,
+        }
 
     @property
     def match_pattern(self) -> str:
@@ -76,6 +100,32 @@ class ModelPrice:
         Escaped and anchored, so `qwen3:4b` can never also price `qwen3:4b-instruct`.
         """
         return f"(?i)^({re.escape(self.name)})$"
+
+
+def price_for(prices: Sequence[ModelPrice], model: str) -> ModelPrice | None:
+    """`model`'s row, matched case-insensitively as the backend matches names, or None. Pure."""
+    return next((p for p in prices if p.name.casefold() == model.casefold()), None)
+
+
+def call_cost(
+    price: ModelPrice, input_tokens: int, output_tokens: int, cached_input_tokens: int | None = None
+) -> float:
+    """One call's cost at `price`: uncached input, cache reads and output, each at its own price. Pure.
+
+    `input_tokens` is every prompt token, cache reads included, as an OpenAI-compatible reply reports
+    it; `cached_input_tokens` is the part read from the cache. None means the server did not say, so
+    every input token is priced as uncached: an overestimate, never an underestimate. The budget,
+    the event log and the evaluation report all price calls here, and the trace backend gets the
+    same prices per usage type, so one run costs the same in each.
+    """
+    cached = cached_input_tokens or 0
+    if not 0 <= cached <= input_tokens:
+        raise ValueError(f"{cached} cached input tokens is not between 0 and the call's {input_tokens} input tokens")
+    return (
+        (input_tokens - cached) * price.input_per_token
+        + cached * price.cache_read_per_token
+        + output_tokens * price.output_per_token
+    )
 
 
 def _price(entry: dict[str, Any], key: str, where: str) -> float:
@@ -89,7 +139,7 @@ def _price(entry: dict[str, Any], key: str, where: str) -> float:
 def parse_prices(text: str) -> list[ModelPrice]:
     """The price table in `text` (TOML), validated. Raises `PriceTableError` on any problem.
 
-    Every entry needs exactly the five fields; a missing or unknown field is
+    Every entry needs exactly the six fields; a missing or unknown field is
     an error, not a default, so a typo cannot silently price a model at zero or
     declare a tokenizer byte-level that is not.
     """
@@ -121,7 +171,10 @@ def parse_prices(text: str) -> list[ModelPrice]:
         if not isinstance(entry["byte_level"], bool):
             raise PriceTableError(f"{where} ({name}): byte_level must be true or false")
         input_price, output_price = _price(entry, "input_per_token", where), _price(entry, "output_per_token", where)
-        prices.append(ModelPrice(name, input_price, output_price, reference, entry["byte_level"]))
+        cache_read = _price(entry, "cache_read_per_token", where)
+        prices.append(
+            ModelPrice(name, input_price, output_price, reference, entry["byte_level"], cache_read_per_token=cache_read)
+        )
     return prices
 
 
@@ -146,11 +199,18 @@ def _same(price: ModelPrice, definition: dict[str, Any]) -> bool:
     def close(a: object, b: float) -> bool:
         return isinstance(a, int | float) and math.isclose(a, b, rel_tol=1e-9, abs_tol=0.0)
 
+    # The backend lists each usage type's price as {"price": x}; a definition with any other usage
+    # type priced is not the table's, so it is replaced.
+    listed = definition.get("prices")
+    if not isinstance(listed, dict) or set(listed) != set(price.usage_prices):
+        return False
     return (
         definition.get("matchPattern") == price.match_pattern
         and definition.get("unit") == "TOKENS"
-        and close(definition.get("inputPrice"), price.input_per_token)
-        and close(definition.get("outputPrice"), price.output_per_token)
+        and all(
+            isinstance(listed[usage], dict) and close(listed[usage].get("price"), value)
+            for usage, value in price.usage_prices.items()
+        )
     )
 
 
@@ -257,8 +317,17 @@ class LangfuseModels:
                 "modelName": price.name,
                 "matchPattern": price.match_pattern,
                 "unit": "TOKENS",
-                "inputPrice": price.input_per_token,
-                "outputPrice": price.output_per_token,
+                # One tier, the default, with a price per usage type: the legacy input and output
+                # prices cannot price cache reads.
+                "pricingTiers": [
+                    {
+                        "name": "Standard",
+                        "isDefault": True,
+                        "priority": 0,
+                        "conditions": [],
+                        "prices": price.usage_prices,
+                    }
+                ],
             },
         )
 

@@ -216,13 +216,16 @@ def test_the_summary_names_the_decider_the_blind_kinds_and_who_answered_each_try
     assert [t["decided_by"] for t in got["tries"]] == ["runbook", "chain"] and got["tries"][1]["cause"] == "retry_storm"
 
 
-PRICE = ModelPrice("m", 0.00000005, 0.0000004, "ref", byte_level=True)
+PRICE = ModelPrice("m", 0.00000005, 0.0000004, "ref", byte_level=True, cache_read_per_token=0.000000005)
 
 
 def test_each_model_call_reserves_its_worst_case_first_and_settles_from_the_reply() -> None:
     budget = Budget(1.0, [PRICE])
-    call = budgeted(lambda model, prompt, **kw: Reply("{}", input_tokens=100, output_tokens=20), budget)
+    call = budgeted(
+        lambda model, prompt, **kw: Reply("{}", input_tokens=100, output_tokens=20, cached_input_tokens=60), budget
+    )
     call("m", "x" * 1000)
-    assert budget.held_usd == pytest.approx(0) and budget.spent_usd == pytest.approx(100 * 5e-8 + 20 * 4e-7)
+    assert budget.held_usd == pytest.approx(0) and budget.spent_usd == pytest.approx(40 * 5e-8 + 60 * 5e-9 + 20 * 4e-7)
+    assert budget.charges[0].cached_input_tokens == 60
     with pytest.raises(BudgetExceeded):
         budgeted(lambda *a, **k: "never called", Budget(1e-9, [PRICE]))("m", "x")

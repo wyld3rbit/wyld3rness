@@ -113,7 +113,7 @@ function stepSummary(d) {
   if (d.event === "opened") return ["incident opened", (b.trigger || {}).rule || ""];
   if (d.event === "closed") return ["closed: " + (b.outcome || ""), ""];
   if (d.event === "failed") return [step + " failed", b.error || ""];
-  if (d.event === "charged") return ["model call charged $" + usd(b.cost_usd), b.model + " · reserved $" + usd(b.reserved_usd) + " · tokens " + fmt(b.input_tokens) + " in, " + fmt(b.output_tokens) + " out · limit $" + usd(b.limit_usd)];
+  if (d.event === "charged") return ["model call charged $" + usd(b.cost_usd), b.model + " · reserved $" + usd(b.reserved_usd) + " · tokens " + fmt(b.input_tokens) + " in" + (b.cached_input_tokens == null ? "" : " (" + fmt(b.cached_input_tokens) + " cached)") + ", " + fmt(b.output_tokens) + " out · limit $" + usd(b.limit_usd)];
   if (d.event === "started") return step.indexOf(":act:") >= 0 ? [step + " sending " + label(b.input), "intent written before it is sent"] : [step + " ...", ""];
   if (step.endsWith(":decide")) { const d = out.detail || {}; const g = d.diagnosis || d.runbook || {}; const by = d.decided_by ? " · decided by " + d.decided_by + (d.passed ? " (" + d.passed.decided_by + ": " + (d.passed.no_proposal || "nothing") + ")" : "") : ""; if (!(out.actions || []).length) return [step + ": nothing proposed", (d.no_proposal || "") + by]; return [step + ": " + (out.actions || []).map(label).join(", "), "cause " + (g.cause || "?") + (d.model_used ? " · " + d.model_used : "") + by]; }
   if (step.endsWith(":check")) { const r = out.refused || [], dr = out.dropped_reasons || []; return [step + ": " + (r.length ? "refused" : dr.length ? "allowed in part" : "allowed"), (r.length ? r : dr).join("; ")]; }
