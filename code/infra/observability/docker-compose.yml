@@ -61,11 +61,15 @@ services:
 
   alloy:
     image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
-    command: [run, --disable-reporting, --server.http.listen-addr=0.0.0.0:12345, --storage.path=/var/lib/alloy, /etc/alloy/config.alloy]
+    command: [run, --disable-reporting, --server.http.listen-addr=0.0.0.0:12345, --storage.path=/var/lib/alloy-data, /etc/alloy/config.alloy]
     volumes:
       - ./config.alloy:/etc/alloy/config.alloy:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - alloy:/var/lib/alloy
+      # Alloy runs as root, with no capabilities, so it can read the root-owned container
+      # log files as their owner and nothing more. The image's own /var/lib/alloy belongs to
+      # another user, which root without capabilities cannot write: its state (where each
+      # file was read up to) goes to a volume of its own, made root-owned.
+      - alloy-data:/var/lib/alloy-data
     networks: [observe]
     read_only: true
     cap_drop: [ALL]
@@ -107,7 +111,7 @@ services:
 volumes:
   prometheus:
   loki:
-  alloy:
+  alloy-data:
   grafana:
 
 networks:
