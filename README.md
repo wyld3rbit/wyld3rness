@@ -72,7 +72,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 |---|---|---|
 | An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod's 8 kinds of fault, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | harness | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
-| Find the cause | code first: a classifier trained on the recorded incidents; the model when code's fix fails | built: on the 40 direct-path cases, reused while the cause search was designed, the cause is right on 38 (95%) against a bar of 36 set before the first run, where a pick with no model gets 39; on the queue path's 40 it is right on 35 (88%) and misses every full disk; the chain beat doing nothing on held-out storms, before the cause search existed |
+| Find the cause | code first: a classifier trained on the recorded incidents; the model when code's fix fails | built: on the 80 recorded cases of both paths, each answered by a classifier that never saw its storm, code's first answer has the cause and the fix right on 80 (100%); the model's cause search, the second answer, has the cause on 73 (91%) and the fix on 69 (86%), missing most full disks on the queue path. These are kinds memory holds; held-out storms, where a kind can be new, are next ([research log](docs/research-log.md)) |
 | Choose a fix, as a typed action | code on the first try, then the model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign, and apply the fix | harness | built: a policy that reads the live system, a one-use pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it, except one case stated before the run, a rollback of a deploy made seconds before the alert (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
@@ -88,7 +88,7 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 The on-call loop runs end to end against simprod, on one machine with local models. The cause search runs on recorded simprod incidents, and crash recovery is shown by tests with stand-ins. No result here comes from a real production system. The main gaps before one are these:
 
-- The diagnosis misses every full disk on the queue path, and no held-out storm has run the current cause search.
+- The model's cause search misses most full disks on the queue path, and no held-out storm has run code's first answer or the current cause search.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
 - No model's weights are pinned by hash, so a model swapped under the same name would change answers without failing a run.
 - The event log is one file on one machine, and an actuator restart loses its kept undos.
