@@ -46,9 +46,12 @@ RUN := uv run --all-packages
 #   5. simprod, the simulated production, rebuilt where its code changed; its services
 #      verify actions with the vault. Inspect it on 127.0.0.1:8100 (docs/simprod.md)
 #   6. the price table registered with Langfuse, so it prices every model call the gateway
-#      traces; last, so a missing price stops nothing else, and skipped when tracing is off
+#      traces; after the services, so a missing price stops nothing else
+#   7. the cost dashboard made from examples/findyfixy/config/dashboard.json, last; 6 and 7
+#      are skipped when tracing is off
 # Safe to run twice: keys and secrets that exist are kept, passes are renewed, unchanged
-# prices and containers are left alone. `--remove-orphans` stops containers of a project
+# prices and containers are left alone, and the dashboard keeps its link while its tiles
+# are rebuilt from the file. `--remove-orphans` stops containers of a project
 # that its compose file no longer names, so a removed service never keeps running.
 up:
 	@colima status >/dev/null 2>&1 || colima start --memory $(COLIMA_MEMORY)
@@ -70,6 +73,7 @@ up:
 	docker compose -f $(APP_COMPOSE) --profile agent build agent
 	docker compose -f $(SIM_COMPOSE) up -d --build --wait --renew-anon-volumes --remove-orphans
 	$(RUN) findyfixy-prices
+	$(RUN) findyfixy-dashboard
 	@echo "Up. Langfuse: http://127.0.0.1:3000 (login: infra/langfuse/.env). simprod: http://127.0.0.1:8100"
 
 # down: stop simprod, FindyFixy's services, Langfuse and the vault, then the VM, and check that

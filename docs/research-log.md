@@ -293,3 +293,56 @@ Evidence: `2026-12-02-d8-cost-sync-fix-commit` (the run), `2026-12-02-d8-cost-ex
 - **Priced once: passes again**, 40 records in 40 of 40 case traces, all the gateway's.
 - **Expected cost and no answer changed: pass again.** The same token counts as run 1 (59,789 input, of which 17,020 cache reads, and 2,231 output), and cause right 14 of 40 (35%), fix right 15 of 40 (38%).
 - **Caller named: still not checked.** The gateway reads its configuration through a single-file mount, and the merge wrote a new file in place of the old one, so the running gateway still sees the old configuration until it restarts.
+
+### Results, run 3: one on-call storm after the gateway restart
+Evidence: `2026-12-02-d8-cost-caller-oncall` (the storm), `2026-12-02-d8-cost-caller-readout` (its charged events against the trace backend).
+
+One storm (`retry_storm`), resolved on the first try and judged the same by the driver (agree). The loop made one model call, so this run checks the path, not a spread.
+
+- **Caller named: passes for `oncall`.** The call's one priced record carries `attributes.gen_ai.agent.name = oncall`, read from the gateway key's metadata. No other record in the storm's window is priced.
+- **Same total: passes.** The incident's one `charged` event (1,671 input tokens, 44 output) costs $0.00010115, and so does the gateway's record of it: a gap of $0.000000000, with the same token counts.
+- **Priced once: passes**, with the record a trace of its own, as the amended protocol expects, since the on-call loop opens no trace.
+- **One note:** the `charged` event carries no `cached_input_tokens`, because the model server reported no cache reads on this cold first call, and the event omits an unset field. The backend's record shows none either.
+
+### What the trace backend's dashboards can show (probe, read-only)
+Evidence: `2026-12-02-d8-langfuse-dashboard-probe` (two runs).
+
+Langfuse v4.72.0 serves its dashboard API under `/api/public/unstable/` (widgets, dashboards and placements), and this project had no dashboard or widget yet. Its metrics API groups cost by model (`providedModelName`) and splits it into `inputCost` and `outputCost`. The input cost includes cache reads: for `qwen3:4b-instruct` the two sum to the total. The API does not group by a metadata key, so cost cannot be split by caller in one chart, but it filters on one. A filter on `attributes.gen_ai.agent.name = oncall` returned the storm's one record. Cost does not group by trace name either: the gateway's records in a joined trace report no trace name, so cost per case or incident comes from the evaluation report and the event log, not from a dashboard grouping.
+
+### Results, run 4: the evaluation after the gateway restart
+Evidence: `2026-12-02-d8-cost-caller-eval` (the run), `2026-12-02-d8-cost-caller-readout` run 2 (the trace backend read).
+
+- **Caller named: passes for `eval`.** All 40 priced records carry `attributes.gen_ai.agent.name = eval`. With run 3's `oncall`, both callers that ran are named, so the gateway reads its key's metadata into the attribute as configured, and part 4's fallback is not needed.
+- **Priced once and same total: pass again.** 40 records in 40 of 40 case traces, and the backend's $0.003096195 equals the report's to the last digit, every case within $0.000000001.
+- **No answer changed: passes again.** Cause right 14 of 40 (35%), fix right 15 of 40 (38%).
+- **Cost moves with the cache, not only with the work.** The same 40 prompts, with the same 59,789 input and 2,231 output tokens, read 17,459 tokens from the prompt cache against 17,020 in runs 1 and 2, so the run cost $0.003096 instead of $0.003116, 0.6% less. Which prefixes are still cached depends on what ran just before, so a cost comparison between two runs has to report cache reads beside the total, or a cache difference reads as a change in the work.
+
+All five measures of the protocol pass, over two evaluation runs and one storm. The storm made one model call, so its check covers the path but gives no spread.
+
+## 2026-12-02 · Protocol: one cost dashboard from a committed file (Day 8, step 2)
+
+### Question
+Does a dashboard made from a committed file show, for a measured run, the same cost the evaluation report and the event log give, split by caller, model and token type, and does a second sync keep the same dashboard?
+
+### Runs
+- `findyfixy-dashboard` twice, each run kept with its evidence: the first creates the dashboard, the second keeps it.
+- A read-back of each tile's own query (its view, metrics, dimensions and filters, as the file holds them) through the backend's metrics API, over two measured windows: run 4's evaluation (20:25:57 to 20:31:02 UTC) and run 3's storm (20:22:13 to 20:25:05 UTC).
+
+### Measures and what passes
+- **Same dashboard:** the second sync reports the same dashboard id and creates no new dashboard.
+- **Totals:** over run 4's window, total cost $0.003096195 and 40 model calls; the `eval` tile equals the total, and the `oncall` and `tools` tiles read nothing. Over run 3's window, the `oncall` tile reads $0.00010115 and the total equals it.
+- **By token type:** over run 4's window, uncached input $0.0021165, cache reads $0.000087295 and output $0.0008924, and tokens 42,330, 17,459 and 2,231.
+- **By model:** one row, `qwen3:4b-instruct`, with 40 calls and the same total.
+- Each within $0.000000001. A tile whose query the backend refuses, or reads otherwise, is reported with its query.
+
+### Results: the cost dashboard
+Evidence: `2026-12-02-d8-dashboard-sync`, `2026-12-02-d8-dashboard-sync-again`, `2026-12-02-d8-dashboard-readout`.
+
+- **Same dashboard: passes.** The first sync created "FindyFixy · model cost" with 9 tiles; the second kept the same dashboard id, removed its 9 widgets and placed 9 new ones.
+- **Totals: pass.** Each stored tile's own query, run through the metrics API: over run 4's window, total $0.003096195 and 40 calls, `eval` the same, `oncall` and `tools` nothing; over run 3's window, `oncall` $0.00010115, equal to the total, and 1 call. The backend's sums carry float noise of $0.000000000003, inside the tolerance.
+- **By token type: passes.** Run 4: uncached input $0.0021165, cache reads $0.000087295, output $0.0008924; tokens 42,330, 17,459 and 2,231. The by-type measures add a `total` row beside the three types, so each by-type chart shows the total as a fourth bar.
+- **By model: passes.** One row, `qwen3:4b-instruct`, 40 calls, 59,789 input and 2,231 output tokens, $0.003096195, and a p95 latency of 5.2 s for the evaluation's calls.
+
+After the code review the sync was changed to build first: it creates the file's widgets, swaps the dashboard's tiles in one update (with placement ids it generates, which the backend accepted), and deletes the old widgets last. Run live (`2026-12-02-d8-dashboard-sync-swap`), it kept the same dashboard and replaced its 9 tiles, and the tiles read back the same numbers. A copy of the file with one bad widget (`2026-12-02-d8-dashboard-bad-widget`) was refused by the backend with HTTP 400, and the dashboard kept its tiles and the widget library its 9 widgets, so a broken file leaves the working dashboard alone and nothing behind. Before the change, the same file would have left the dashboard with 8 of its 9 tiles and the old ones deleted.
+
+The dashboard counts what the gateway priced, so it agrees with the event log and the evaluation report for the same window. It cannot show cost per case or per incident, because the gateway's records in a joined trace carry no trace name, and it cannot split by caller in one chart; those stay in the report and the event log.

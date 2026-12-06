@@ -107,6 +107,7 @@ def test_no_relative_imports() -> None:
 # Every module with a command `main`. ingest, search and the MCP server joined
 # on Day 6: each traces its command, so each reads tracing settings. diagnose
 # joined on Day 7 (step 4): the live path from an alert, which builds the graph.
+# observability.dashboard joined on Day 8: `make up`'s cost dashboard, traced like the price sync.
 ENTRY_POINTS = {
     f"findyfixy.{m}"
     for m in (
@@ -121,6 +122,7 @@ ENTRY_POINTS = {
         "retrieval.search",
         "mcp.server",
         "observability.prices",
+        "observability.dashboard",
         "diagnose",
     )
 }
@@ -190,8 +192,11 @@ def test_no_module_but_llm_builds_a_model_client() -> None:
         assert not clients or path == APP / "llm.py", f"{path.relative_to(APP)} imports {clients}"
 
 
-def test_the_gateway_config_the_keys_and_the_price_table_name_the_same_callers_and_models() -> None:
-    """Three files list the callers and the models; a name missing from one is a 403 or an unpriced call at run time."""
+def test_the_gateway_config_the_keys_the_price_table_and_the_dashboard_name_the_same_callers_and_models() -> None:
+    """Four files list the callers and the models.
+
+    A name missing from one is a 403, an unpriced call, or a cost tile that reads zero.
+    """
     import re
     import tomllib
 
@@ -205,3 +210,14 @@ def test_the_gateway_config_the_keys_and_the_price_table_name_the_same_callers_a
     assert served == priced, "every model the gateway serves has a price row, and only those"
     for allowed in re.findall(r"allowedModels: \[([^\]]*)\]", config):
         assert {m.strip() for m in allowed.split(",")} <= served, "a key may only name models the gateway serves"
+    assert "gen_ai.agent.name: 'apiKey.user'" in config, "the gateway names each record's caller from its key's user"
+    assert set(re.findall(r"^\s+user: (\S+)$", config, flags=re.MULTILINE)) == set(KEY_FILES), (
+        "each key's user is its caller"
+    )
+    from findyfixy.observability.dashboard import read_dashboard
+
+    tiles = read_dashboard().tiles
+    dashboard_callers = {
+        f["value"] for t in tiles for f in t.widget["filters"] if f.get("key") == "attributes.gen_ai.agent.name"
+    }
+    assert dashboard_callers == set(KEY_FILES), "the dashboard has a cost tile for each caller, and only those"

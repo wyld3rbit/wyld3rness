@@ -49,11 +49,9 @@ import re
 import tomllib
 from typing import Any, Protocol
 
-from wyld3rness.trace.tracing import TraceConfig
+from wyld3rness.trace.tracing import API_TIMEOUT_S, TraceConfig
 
 MODELS_PATH = "/api/public/models"
-PAGE_SIZE = 100
-TIMEOUT_S = 10.0
 _FIELDS = {"name", "input_per_token", "cache_read_per_token", "output_per_token", "reference", "byte_level"}
 # The usage types the gateway reports, under the names the trace backend prices them by. "input" is
 # the prompt tokens that were not read from the prompt cache; the cache reads are counted apart.
@@ -290,7 +288,7 @@ class ModelsApi(Protocol):
 class LangfuseModels:
     """Langfuse's `/api/public/models`, authenticated with the project's key pair."""
 
-    def __init__(self, config: TraceConfig, *, timeout_s: float = TIMEOUT_S) -> None:
+    def __init__(self, config: TraceConfig, *, timeout_s: float = API_TIMEOUT_S) -> None:
         """Hold the config. Sends nothing until called."""
         self._config = config
         self._timeout_s = timeout_s
@@ -301,14 +299,7 @@ class LangfuseModels:
 
     def list(self) -> list[dict[str, Any]]:
         """Every definition, page by page (the backend holds about 190 built-in ones)."""
-        definitions: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            reply = self._call("GET", f"{MODELS_PATH}?limit={PAGE_SIZE}&page={page}")
-            definitions.extend(reply["data"])
-            if page >= reply["meta"]["totalPages"]:
-                return definitions
-            page += 1
+        return self._config.request_all(MODELS_PATH, timeout_s=self._timeout_s)
 
     def create(self, price: ModelPrice) -> None:
         """Add a token-priced definition that matches the model name exactly."""
