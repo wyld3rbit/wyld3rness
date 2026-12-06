@@ -1167,3 +1167,32 @@ The two scores fail on different kinds. A combination was not pre-registered and
 Expectation, set before the run: no answer changes, since `filelock` only guards files that the embedding stack downloads and never touches a prompt or a reply. The lock file is answer-affecting, so the change needed a gate run before it could be committed.
 
 Evidence: `d8-filelock-gate` (the gated commit's full output; it was run by the commit hook directly, not through the capture tool, so it has no metadata file). Report `eval-20261205T220750Z` against `eval-20261204T212113Z`: no case differs in cause or fix. The run took 948 s for 80 model calls, $0.010344 at the reference prices. `make audit` then reported none of the 30 advisories.
+
+## 2026-12-05 · Protocol: code answers first, the model second, offline (Day 8, step 3, part 5)
+
+**Question.** If code answers first, with the classifier's cause and that cause's usual fix, and the model answers only after code's fix fails, is the first answer at least as good as the model's, and does a kind code never saw still reach the right fix by the second answer?
+
+**Answer.** See "2026-12-05 · Results: code answers first, the model second, offline (Day 8, step 3, part 5)."
+
+The answer decides whether Day 8, step 3, part 5 builds this order of answers for live incidents (ADR 12-01, Part 10).
+
+**Method.**
+
+- **First answer:** the classifier of part 4, unchanged: the numeric recall's features, all signals, standardized, L2 multinomial logistic regression, C = 1.0. Its top cause, with that cause's usual fix from FindyFixy's catalog. Each target is read from the case: the key with the most requests a second, the shard with the fullest disk, and the latest live deploy.
+- **Known kinds:** leave one storm out over the 217 recorded incidents, as in part 4.
+- **Unseen kinds:** for each case, the classifier is refit without the case's whole kind, so it cannot name it.
+- **Second answer:** the model's saved answer in the frozen report `eval-20261204T224658Z`.
+- **Grading:** as the gate grades, the cause by name and the fix by its exact sorted label, on the 80 gate cases.
+- **Scores:** the first answer right, and right within two answers, with Wilson 95% intervals; the exact McNemar test against the model's first answer. On unseen kinds, also the cases whose wrong first fix has no undo (a new credential): there the loop stops and hands the incident over, so the model never gets its turn.
+
+Script fingerprint 35cef47c4c22, kept with the evidence.
+
+**Expected:** on known kinds, the first answer's cause right on 80 of 80, as in part 4, and its fix close to that, with any loss where a target read from the case is wrong. On unseen kinds, the right fix within two answers about as often as the model alone (69 of 80), less the cases where a first fix with no undo stops the loop.
+
+**Decision rule, set now:** Day 8, step 3, part 5 builds the code-first order if all three hold:
+
+1. On known kinds, the first answer's fix is not worse than the model's: an exact McNemar test, two-sided, with p below 0.05 and code behind, counts as worse.
+2. On unseen kinds, the right fix within two answers is not worse than the model alone's first answer, by the same test.
+3. On unseen kinds, a wrong first fix with no undo stops the loop on at most 4 of the 80 cases (5%).
+
+Otherwise the result is reported and the design reconsidered before any code.
