@@ -16,8 +16,8 @@
                                  services); and the actuator's tokens, made once: the
                                  operator's (actuator/) and one per agent (callers/<name>/);
                                  a key store (kv/) with an empty slot per hosted provider, and a
-                                 pass that may only read it (llm-keys/), for the gateway's key
-                                 writer
+                                 pass that may only read it and look up and renew itself
+                                 (llm-keys/), for the gateway's key writer
       make llm-key PROVIDER=…    `put-key`: asks for a provider's key without echoing it and stores
                                  it in OpenBao; nothing touches a file on the host
 
@@ -29,7 +29,7 @@ out; the root token and the unseal key sit at its top, 0600. What a container
 reads sits in a subfolder of its own, which the container mounts: verify/ (the
 services), actuator/ (the sign pass and the operator's token), callers/<name>/
 (one agent's token; the actuator mounts callers/ whole), llm-keys/ (the gateway's
-key writer's pass, which may only read provider keys). A folder, not a file,
+key writer's pass, which may only read provider keys and look up and renew itself). A folder, not a file,
 is mounted because a pass is renewed by writing a new file and renaming it over
 the old one, and a container that mounted the file keeps the old one, which the
 renewal revokes. Subfolders are 0755 and the files 0644, because a file shared
@@ -83,8 +83,14 @@ LLM_KEYS = "kv/data/llm"  # each provider's key at kv/data/llm/<provider>, field
 POLICIES = {
     "sign": f'path "transit/sign/{KEY}" {{ capabilities = ["update"] }}',
     "verify": f'path "transit/verify/{KEY}" {{ capabilities = ["update"] }}',
-    # The key writer beside the model gateway reads provider keys and nothing else.
-    "llm-keys": f'path "{LLM_KEYS}/*" {{ capabilities = ["read"] }}',
+    # The key writer beside the model gateway reads provider keys and nothing else, plus its own
+    # token: OpenBao Agent looks up a token from a file before it uses it and renews it while it
+    # runs, and a pass made without the default policy is refused both.
+    "llm-keys": (
+        f'path "{LLM_KEYS}/*" {{ capabilities = ["read"] }}\n'
+        'path "auth/token/lookup-self" { capabilities = ["read"] }\n'
+        'path "auth/token/renew-self" { capabilities = ["update"] }'
+    ),
 }
 
 
@@ -141,7 +147,7 @@ class Folder:
 
     @property
     def llm_keys_pass(self) -> Path:
-        """The key writer's pass (0644): it may read kv/data/llm/* and nothing else."""
+        """The key writer's pass (0644): it may read kv/data/llm/*, and look up and renew itself."""
         return self.llm_keys_dir / "token"
 
     def caller(self, name: str) -> Path:
