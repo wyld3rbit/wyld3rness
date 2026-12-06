@@ -28,8 +28,6 @@ DOCS = (
     "code/examples/findyfixy/README.md",
     "code/examples/simprod/README.md",
     "docs/design.md",
-    "docs/harness.md",
-    "docs/findyfixy.md",
     "docs/simprod.md",
     "docs/infra.md",
     "docs/testing.md",
