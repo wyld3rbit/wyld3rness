@@ -1196,3 +1196,23 @@ Script fingerprint 35cef47c4c22, kept with the evidence.
 3. On unseen kinds, a wrong first fix with no undo stops the loop on at most 4 of the 80 cases (5%).
 
 Otherwise the result is reported and the design reconsidered before any code.
+
+## 2026-12-05 · Results: code answers first, the model second, offline (Day 8, step 3, part 5)
+
+**Question.** If code answers first, with the classifier's cause and that cause's usual fix, and the model answers only after code's fix fails, is the first answer at least as good as the model's, and does a kind code never saw still reach the right fix by the second answer?
+
+**Answer.** Yes on all three counts of the decision rule. On known kinds, code's first answer had the fix right on 74 of 80, against the model's 69. On kinds it never saw, the right fix came by the second answer exactly as often as with the model alone, 69 of 80, and no wrong first fix stopped the loop.
+
+Evidence: `d8-code-first-offline` (script, per-case answers).
+
+- **Known kinds, first answer:** cause right on 80 of 80 (Wilson 95% interval 95% to 100%), fix right on 74 of 80 (85% to 97%). The model alone: cause 73, fix 69. Code's fix was right on 6 cases the model missed, and the model on 1 that code missed (exact McNemar p = 0.125).
+- **Known kinds, within two answers:** fix right on 75 of 80 (86% to 97%), against the model alone's 69 (p = 0.031).
+- **Unseen kinds, first answer:** right on none, as it must be: the classifier cannot name a kind it was never trained on.
+- **Unseen kinds, within two answers:** cause right on 73 of 80 and fix on 69 of 80 (77% to 92%), the model's own numbers, with no case lost (p = 1.0).
+- **Wrong first fix with no undo:** 0 of 80 on unseen kinds, so the loop never stopped before the model's turn.
+
+**The decision rule.** All three hold: code's first fix is not worse than the model's on known kinds, the second answer loses nothing on unseen kinds, and no case stops on a fix with no undo.
+
+**An expectation that was wrong, in part.** Code's 6 fix misses on known kinds were all one pattern: a full disk on two shards at once, where the expected fix raises both quotas and the target read raised only the fullest one. The rule picked one shard by design, so this is a gap in the target rule, not in the classifier.
+
+**What it means.** On the kinds memory holds, the first answer comes from code and is better than the model's; on a kind memory lacks, the model still gets its turn and nothing is lost, because the customer check undoes code's wrong fix first. The cost is time: on an unseen kind, the right fix arrives one try later, after one watch of customers. Day 8, step 3, part 5 builds this order. The production rule raises the quota on every shard whose disk is as full as the fullest, a change made after this run from its misses, so its effect is measured by the next gate run, not here.
