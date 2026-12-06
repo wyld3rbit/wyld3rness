@@ -88,7 +88,7 @@ services:
     restart: unless-stopped
 
   # The gateway's key writer (gateway/llm-keys.hcl): OpenBao Agent, with a pass that may only read
-  # provider keys, renders each into the memory-only volume llm-keys, which the gateway mounts
+  # provider keys (and look up and renew itself), renders each into the memory-only volume llm-keys, which the gateway mounts
   # read-only. Uses the vault's own image (code/infra/openbao/), built by `make up` first.
   llm-keys:
     image: wyld3rness-openbao:local
