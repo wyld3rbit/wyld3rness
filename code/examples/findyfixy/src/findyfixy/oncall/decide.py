@@ -48,6 +48,7 @@ from findyfixy.triage.answer import code_answer
 from findyfixy.triage.diagnosis import fix_label
 from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.run import NO_PROPOSAL, Proposal, Try
+from wyld3rness.loop.search import CauseRanker
 from wyld3rness.model import Reply, response_format
 
 MAX_OUTPUT_TOKENS = 400  # a diagnosis reply is about 100 tokens; the cap bounds the budget's worst case
@@ -175,8 +176,9 @@ def _fix_item(label: str) -> dict[str, str]:
 class ClassifierDecider:
     """Code's first answer as a decider: the classifier's top cause and its usual fix, with no model.
 
-    `classifier` ranks causes from signals (findyfixy/retrieval/classify.py
-    `CauseClassifier`); the answer is findyfixy/triage/answer.py
+    `classifier` is any ranker of causes from signals (the harness's
+    `CauseRanker`; FindyFixy's default is findyfixy/wiring.py
+    `cause_ranker`); the answer is findyfixy/triage/answer.py
     `code_answer`, the one the eval grades. It always proposes, so behind
     `Fallthrough` it answers the first try and the model every try after. The
     detail keeps the top causes with their probabilities for the record, never
@@ -187,7 +189,7 @@ class ClassifierDecider:
         self,
         signals: Callable[[], Mapping[str, Any]],
         customers_rate: Callable[[], float],
-        classifier: Any,
+        classifier: CauseRanker,
     ) -> None:
         self._signals, self._rate, self._classifier = signals, customers_rate, classifier
 

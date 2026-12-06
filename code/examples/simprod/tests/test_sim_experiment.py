@@ -8,17 +8,30 @@ import pytest
 
 from simprod import controls
 
+DAY8 = controls.PROTOCOLS["day8"].arms
+
 
 def test_each_storm_gets_a_seeded_permutation_of_every_arm() -> None:
-    orders = controls.arm_orders(37, 16)
-    assert orders == controls.arm_orders(37, 16) and orders != controls.arm_orders(3, 16)
-    assert all(sorted(order) == sorted(controls.ARMS) for order in orders)
+    orders = controls.arm_orders(37, 16, DAY8)
+    assert orders == controls.arm_orders(37, 16, DAY8) and orders != controls.arm_orders(3, 16, DAY8)
+    assert all(sorted(order) == sorted(DAY8) for order in orders)
     assert len({tuple(order) for order in orders}) > 1  # not one fixed order
 
 
+def test_day_7s_protocol_still_draws_the_orders_its_held_out_run_used() -> None:
+    import random
+
+    # Seed 37's run drew from these five arms in this order; adding an arm to another protocol must not move it.
+    day7 = ("nobody", "runbook", "model", "chain", "chain-allowed")
+    rng = random.Random("arm-order:37")
+    assert controls.PROTOCOLS["day7"].arms == day7
+    assert controls.arm_orders(37, 16) == [rng.sample(list(day7), 5) for _ in range(16)]
+
+
 def test_each_loop_arm_adds_its_decider_and_partial_setting_to_the_shared_command() -> None:
-    assert controls.ARMS == ("nobody", "runbook", "model", "chain", "chain-allowed")
+    assert controls.ARMS == ("nobody", "runbook", "code", "model", "chain", "chain-allowed")
     assert controls.arm_argv(["loop"], "runbook") == ["loop", "--decider", "runbook", "--partial", "whole"]
+    assert controls.arm_argv(["loop"], "code") == ["loop", "--decider", "code", "--partial", "whole"]
     assert controls.arm_argv(["loop"], "model") == ["loop", "--decider", "model", "--partial", "whole"]
     assert controls.arm_argv(["loop"], "chain") == ["loop", "--decider", "chain", "--partial", "whole"]
     assert controls.arm_argv(["loop"], "chain-allowed") == ["loop", "--decider", "chain", "--partial", "allowed"]
@@ -30,6 +43,8 @@ def test_every_loop_arm_gets_the_same_blind_kinds() -> None:
     blind = ["retry_storm", "hot_shard"]
     for arm in controls.ARMS[1:]:
         assert controls.arm_argv(["loop"], arm, blind)[-2:] == ["--runbook-blind", "retry_storm,hot_shard"]
+        tail = controls.arm_argv(["loop"], arm, blind, ["disk_full"])[-4:]
+        assert tail == ["--runbook-blind", "retry_storm,hot_shard", "--classifier-blind", "disk_full"]
 
 
 def test_the_blind_kinds_are_drawn_from_the_seed_never_by_hand() -> None:
@@ -40,6 +55,22 @@ def test_the_blind_kinds_are_drawn_from_the_seed_never_by_hand() -> None:
     assert set(blind) <= set(controls.KINDS) and blind == [k for k in controls.KINDS if k in blind]  # KINDS order
     assert set(blind) == set(random.Random("runbook-blind:37").sample(controls.KINDS, 3))
     assert any(controls.runbook_blind(seed) != blind for seed in range(10))
+
+
+def test_code_s_ranker_is_blinded_by_a_draw_of_its_own() -> None:
+    import random
+
+    unseen = controls.classifier_blind(41, 3)
+    assert set(unseen) == set(random.Random("classifier-blind:41").sample(controls.KINDS, 3)) and len(unseen) == 3
+    assert unseen == [k for k in controls.KINDS if k in unseen] and controls.classifier_blind(41, 0) == []
+    assert controls.runbook_blind(41, len(controls.KINDS)) == list(controls.KINDS)  # Day 8: blind to all
+
+
+def test_every_storm_gets_its_own_decoy_deploy_the_same_on_a_rerun() -> None:
+    drawn = controls.storms(3, controls.RATE, 41, path="queue")
+    decoys = [controls.decoy_deploy(s) for s in drawn]
+    assert decoys == [controls.decoy_deploy(s) for s in drawn] and len(set(decoys)) == 3
+    assert all(d.startswith("d-") and d != s.deploy_id for d, s in zip(decoys, drawn, strict=True))
 
 
 def test_the_window_holds_detection_the_deadline_and_the_last_tries_wait_and_hold() -> None:
@@ -71,11 +102,14 @@ def driven(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The experiment with every storm function faked; records what ran and what was saved after each run."""
     seen: dict[str, Any] = {"nobody": [], "loop": [], "saved": []}
 
-    def nobody(storm, arm, rate, wait_s, hold_s, notify=controls.quiet, window_s=None):
+    def nobody(storm, arm, rate, wait_s, hold_s, notify=controls.quiet, window_s=None, prepare=None):
         seen["nobody"].append((storm.id, arm, window_s))
+        seen.setdefault("prepared", []).append(prepare)
         return fake_run("nobody")
 
-    def loop(storm, cmd, incident, rate, wait_s, hold_s, notify=controls.quiet, arm="loop", window_s=None):
+    def loop(
+        storm, cmd, incident, rate, wait_s, hold_s, notify=controls.quiet, arm="loop", window_s=None, prepare=None
+    ):
         seen["loop"].append((storm.id, list(cmd), incident, arm, window_s))
         bad = seen.get("invalid_once") == (storm.id, arm) and not incident.endswith("-retry")
         return fake_run(arm, ["scrape gap 3.0 s"] if bad else None)
@@ -94,19 +128,25 @@ def test_every_storm_runs_every_arm_in_its_order_and_nobody_runs_no_loop(driven:
     report = driven["saved"][-1]
     window = controls.experiment_window_s(controls.WAIT_S, controls.HOLD_S)
     assert report["complete"] and report["seed"] == 3 and report["window_s"] == window
-    assert [o["arms"] for o in report["orders"]] == controls.arm_orders(3, 2)
+    assert report["protocol"] == "day8" and report["path"] == "queue" and report["arms"] == list(DAY8)
+    assert [o["arms"] for o in report["orders"]] == controls.arm_orders(3, 2, DAY8)
     assert [r["arm"] for r in report["runs"]] == [arm for o in report["orders"] for arm in o["arms"]]
     assert len(driven["nobody"]) == 2 and all(w == window for _, _, w in driven["nobody"])
-    blind = controls.runbook_blind(3)
+    blind, unseen = controls.runbook_blind(3, len(controls.KINDS)), controls.classifier_blind(3, 3)
     assert report["blind"] == blind and all(r["blind"] == blind for r in report["runs"])
-    assert all(w == window and cmd == controls.arm_argv(["agent"], arm, blind) for _, cmd, _, arm, w in driven["loop"])
+    assert report["classifier_blind"] == unseen and all(r["classifier_blind"] == unseen for r in report["runs"])
+    assert all(
+        w == window and cmd == controls.arm_argv(["agent"], arm, blind, unseen) for _, cmd, _, arm, w in driven["loop"]
+    )
+    assert all(callable(p) for p in driven["prepared"])  # the decoy is planted before every storm
+    assert {r["decoy"] for r in report["runs"]} == {controls.decoy_deploy(s) for s in controls.storms(2, 200, 3)}
     assert {r["incident"] for r in report["runs"] if r["arm"] == "nobody"} == {None}
 
 
 def test_the_results_are_saved_after_every_run(driven: dict[str, Any]) -> None:
     controls.experiment(["agent"], 2, 3)
     counts = [len(s["runs"]) for s in driven["saved"]]
-    runs = 2 * len(controls.ARMS)
+    runs = 2 * len(DAY8)
     assert counts[:runs] == list(range(1, runs + 1))  # one more run in the file after each, then the complete file
 
 
@@ -114,11 +154,11 @@ def test_a_run_that_cannot_be_judged_is_run_once_more_on_a_new_incident_and_both
     driven: dict[str, Any],
 ) -> None:
     first = controls.storms(1, controls.RATE, 3)[0]
-    driven["invalid_once"] = (first.id, "model")
+    driven["invalid_once"] = (first.id, "code")
     controls.experiment(["agent"], 1, 3)
     report = driven["saved"][-1]
-    assert len(report["runs"]) == len(controls.ARMS) and len(report["not_judged_first"]) == 1
-    retried = next(r for r in report["runs"] if r["arm"] == "model")
+    assert len(report["runs"]) == len(DAY8) and len(report["not_judged_first"]) == 1
+    retried = next(r for r in report["runs"] if r["arm"] == "code")
     assert retried["second_try"] and retried["incident"].endswith("-retry")
     assert report["not_judged_first"][0]["incident"] == retried["incident"].removesuffix("-retry")
 
@@ -127,10 +167,10 @@ def test_the_events_name_each_runs_arm(driven: dict[str, Any], capsys: pytest.Ca
     controls.experiment(["agent"], 1, 3, events=True)
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
     started = [x["arm"] for x in lines if x["event"] == "storm_started"]
-    assert started == controls.arm_orders(3, 1)[0] == [x["arm"] for x in lines if x["event"] == "storm_result"]
+    assert started == controls.arm_orders(3, 1, DAY8)[0] == [x["arm"] for x in lines if x["event"] == "storm_result"]
     assert all(x["incident"] is None for x in lines if x["arm"] == "nobody")
     tagged = [x for x in lines if x["event"] in ("storm_started", "storm_result")]
-    assert all(x["blind"] == controls.runbook_blind(3) for x in tagged)
+    assert all(x["classifier_blind"] == controls.classifier_blind(3, 3) for x in tagged)
 
 
 @pytest.mark.parametrize(
@@ -139,6 +179,8 @@ def test_the_events_name_each_runs_arm(driven: dict[str, Any], capsys: pytest.Ca
         ["experiment", "--loop-cmd", "agent"],  # no seed: the held-out seed never runs by default
         ["experiment", "--loop-cmd", "agent --decider model", "--seed", "3"],  # the arms set the decider
         ["experiment", "--loop-cmd", "agent --runbook-blind hot_shard", "--seed", "3"],  # the draw sets it
+        ["experiment", "--loop-cmd", "agent --classifier-blind hot_shard", "--seed", "3"],  # so for code's ranker
+        ["experiment", "--loop-cmd", "agent", "--seed", "3", "--path", "queue"],  # the protocol sets the path
         ["results"],  # no file
         ["experiment", "--seed", "3"],  # no loop command
     ],
@@ -263,3 +305,31 @@ def test_a_hand_over_that_left_a_setting_changed_is_counted_and_thrown_out_tries
     report = {"runs": [clean, resolved, {"arm": "nobody", "invalid": []}], "not_judged_first": [dirty]}
     g = controls.guardrails(report)
     assert g["loop_runs"] == 3 and g["left_in_force_after_hand_over"] == 1  # a resolved run keeps its fix by design
+
+
+def test_day_8s_protocol_tests_code_first_against_the_chain_and_recovery_on_codes_blind_kinds() -> None:
+    kinds = ["retry_storm", "hot_shard", "disk_full", "hot_shard"]
+    minutes = {"nobody": 10.0, "chain": 5.0, "code": 3.0}
+    runs = [
+        run_record(f"s{i}", kind, arm, m, recovered=not (arm == "code" and kind == "hot_shard" and i == 3))
+        if arm != "nobody"
+        else run_record(f"s{i}", kind, arm, m)
+        for i, kind in enumerate(kinds)
+        for arm, m in minutes.items()
+    ]
+    report = {"seed": 41, "protocol": "day8", "blind": [], "classifier_blind": ["hot_shard"], "runs": runs}
+    report["not_judged_first"] = []
+    got = controls.analyse(report)
+    h1, h2 = got["tests"]["H1"], got["tests"]["H2"]
+    assert got["protocol"] == "day8" and set(got["tests"]) == {"H1", "H2"}
+    assert (h1["under"], h1["baseline"], h1["n"], h1["mean"]) == ("code", "chain", 4, -2.0)
+    assert h1["pass"] is False  # 4 storms cannot reach p < 0.05
+    assert h2["scope"] == "classifier_blind" and h2["n"] == 2 and (h2["wins"], h2["losses"]) == (0, 1)
+    assert h2["pass"] is False  # code recovered one blind storm fewer than the chain
+
+
+def test_a_results_file_that_names_no_protocol_here_is_analysed_as_day_7s() -> None:
+    got = controls.analyse(synthetic(["retry_storm"]))
+    assert got["protocol"] == "day7" and set(got["tests"]) == {"H1", "H2", "H3", "H4"}
+    day6 = {**synthetic(["retry_storm"]), "protocol": "research log entry 019"}  # what Day 6's files name
+    assert controls.analyse(day6)["tests"] == got["tests"]

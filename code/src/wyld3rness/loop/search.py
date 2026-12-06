@@ -54,7 +54,7 @@ from dataclasses import dataclass
 import json
 import math
 import re
-from typing import Any
+from typing import Any, Protocol
 
 MARGIN = 0.2  # top two closer than this: one read before acting
 _LABEL = re.compile(r'(\w+)="([^"]*)"')
@@ -378,3 +378,24 @@ def as_record(ranked: Sequence[Ranked]) -> list[dict[str, Any]]:
         }
         for r in ranked
     ]
+
+
+class CauseRanker(Protocol):
+    """An app's causes ranked from an incident's signals with no model call: the port code answers first through.
+
+    The app's code takes the top cause's usual fix as the first try, and the
+    loop's customer check, not the ranker's confidence, decides whether it
+    stays (ADR 12-01, Parts 10 and 11). Any trained model or ensemble with this
+    method plugs in; FindyFixy's default is a logistic regression over its
+    recorded incidents (findyfixy/retrieval/classify.py), wired in one place
+    (findyfixy/wiring.py `cause_ranker`).
+    """
+
+    def rank(self, signals: Mapping[str, Any], exclude: str | None = None) -> list[tuple[str, float]]:
+        """Every cause the ranker knows with its probability, best first.
+
+        `exclude` is an incident the ranking must not have learned from: the
+        eval passes each case's own id. A ranker trained on data that never
+        held that incident may ignore it.
+        """
+        ...

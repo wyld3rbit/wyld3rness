@@ -57,7 +57,7 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 | Event log | Every step is written before and after it runs, the incident's state is a fold over its events, and one writer holds each incident | `code/src/wyld3rness/record/` (entry: `code/src/wyld3rness/record/journal.py`) |
 | Gather | Reads every source before any model call and names a source that failed | `code/src/wyld3rness/gather.py` |
 | Loop | Asks its deciders in a `Fallthrough` order, code first by default or the runbook, then the model; checks the policy, signs, acts, judges recovery on what customers see, and keeps or undoes | `code/src/wyld3rness/loop/run.py`, `code/src/wyld3rness/loop/policy.py`, `code/src/wyld3rness/loop/verdict.py`, `code/src/wyld3rness/loop/impact.py`, `code/src/wyld3rness/loop/budget.py` |
-| Cause search | Checks each ranked cause against the evidence, with the cause's name hidden from the check; a failed check marks the answer disputed | `code/src/wyld3rness/loop/search.py` |
+| Cause search | Checks each ranked cause against the evidence, with the cause's name hidden from the check; a failed check marks the answer disputed. Also the port code's first answer comes through (`CauseRanker`) | `code/src/wyld3rness/loop/search.py` |
 | Trust boundary | A one-use signed pass per action, the actuator that checks, signs, and acts, the vault's setup, and a probe of what the agent's container can reach | `code/src/wyld3rness/loop/credential.py`, `code/src/wyld3rness/loop/actuator.py`, `code/src/wyld3rness/vault.py`, `code/src/wyld3rness/loop/boundary.py` |
 | Reconcile | Compares what the loop says it did with what the services' own logs say, at close | `code/src/wyld3rness/loop/reconcile.py` |
 | Injection suite | Plants attacks where an outsider writes and counts what gets through | `code/src/wyld3rness/loop/injection.py` |
@@ -70,7 +70,7 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 | Part | Job | Files |
 |---|---|---|
 | Router and contracts | The small-model-first graph, the triage record, and the ranked diagnosis (two or three causes, each with its fix) | `code/examples/findyfixy/src/findyfixy/triage/` (entry: `code/examples/findyfixy/src/findyfixy/triage/graph.py`) |
-| Cause classifier | Code's first answer: the cause named by a logistic regression over the recorded incidents' metric values, and that cause's usual fix with its targets read from the case | `code/examples/findyfixy/src/findyfixy/retrieval/classify.py`, `code/examples/findyfixy/src/findyfixy/triage/answer.py` |
+| Cause classifier | Code's first answer: the cause named by the ranker wired in `cause_ranker` (by default a logistic regression over the recorded incidents' metric values), and that cause's usual fix with its targets read from the case | `code/examples/findyfixy/src/findyfixy/wiring.py`, `code/examples/findyfixy/src/findyfixy/retrieval/classify.py`, `code/examples/findyfixy/src/findyfixy/triage/answer.py` |
 | Cause search | The model's ranked causes, checked against the gathered evidence and the numeric memory (past incidents found by the distance between their recorded metric values), and narrowed to those that pass; in the eval path it is graded as the second answer | `code/examples/findyfixy/src/findyfixy/triage/rank.py`, `code/examples/findyfixy/src/findyfixy/triage/search.py`, `code/examples/findyfixy/src/findyfixy/retrieval/numeric.py` |
 | Model calls | The one place that calls a model, with a key per caller (`oncall`, `eval`, `tools`) | `code/examples/findyfixy/src/findyfixy/llm.py`, `code/examples/findyfixy/src/findyfixy/gateway_keys.py`, `code/examples/findyfixy/gateway/config.yaml` |
 | Memory | simprod's recorded incidents, the ingest, hybrid search, and the reranker | `code/examples/findyfixy/src/findyfixy/recorded.py`, `code/examples/findyfixy/src/findyfixy/retrieval/` (entry: `code/examples/findyfixy/src/findyfixy/retrieval/retrieve.py`) |
@@ -98,6 +98,12 @@ The harness is the package `code/src/wyld3rness/`. FindyFixy, in `code/examples/
 2. Add its row to `code/examples/findyfixy/config/prices.toml`: its three prices, their `reference`, and `byte_level`.
 3. Name it in `SMALL_MODEL` or `LARGE_MODEL` in `code/examples/findyfixy/.env`, and pull it with Ollama.
 4. Run `make up`.
+
+**A cause ranker (code's first answer)**
+
+1. Give your trained model or ensemble the harness's `CauseRanker` method (`code/src/wyld3rness/loop/search.py`): an incident's signals in, every cause it knows with a probability out, best first; ignore `exclude` only if your training data never held that incident.
+2. Return it from `cause_ranker` in `code/examples/findyfixy/src/findyfixy/wiring.py`, leaving out the kinds it is given as `blind`, so the held-out experiment still means what it says. The live loop and the eval both call this function.
+3. Run `make eval-gate`: the ranker is on the eval path, so the gate grades it before it can merge ([ADR 12-01](adr/12-01-agent-boundary.md), Part 11).
 
 **A source to read first**
 

@@ -226,18 +226,21 @@ oncall:
 	$(AGENT_PROBE)
 	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),code)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
 
-# oncall-test: the experiment. Every storm runs under five arms, in an order drawn per storm
-# from SEED: nobody; the runbook alone; the model alone; the chain (the runbook's rule first,
-# the model on every try it does not fix); and the chain with a proposal that has a refused
-# action applied in its allowed part. The runbook is blind to 3 of the 8 kinds, drawn from SEED
-# and printed at the start. Each arm is charged one fixed window of customer minutes from the
-# fault. SEED is required, never a default: 37 is the held-out seed, so it runs only when named.
-# STORMS defaults to 2 of each kind. Needs simprod, the vault, Ollama and the database.
-#   make oncall-test SEED=3 STORMS=2   (the pilot, on the exploration seed)
+# oncall-test: the experiment, under one protocol fixed before its run (simprod/controls.py
+# PROTOCOLS). PROTOCOL=day8, the default: every storm runs under nobody, the chain (the
+# runbook's rule first, the model on every try it does not fix) and code first (code's ranker
+# answers the first try, the model every try after), in an order drawn per storm from SEED, on
+# the queue path, with a deploy that changes nothing planted before each storm. The runbook is
+# blind to all 8 kinds, so the chain is the model alone, and code's ranker to 3, drawn from SEED
+# and printed at the start. PROTOCOL=day7 reruns Day 7's five arms. Each arm is charged one fixed
+# window of customer minutes from the fault. SEED is required, never a default, so a held-out
+# seed runs only when named. STORMS defaults to the protocol's (24 for day8). Needs simprod, the
+# vault, Ollama and the database.
+#   make oncall-test SEED=3 STORMS=3   (the pilot, on the exploration seed)
 oncall-test:
-	@test -n "$(SEED)" || { echo "make oncall-test needs SEED=<n>; it has no default, so a held-out seed never runs by accident. The pilot: make oncall-test SEED=3 STORMS=2"; exit 2; }
+	@test -n "$(SEED)" || { echo "make oncall-test needs SEED=<n>; it has no default, so a held-out seed never runs by accident. The pilot: make oncall-test SEED=3 STORMS=3"; exit 2; }
 	$(AGENT_PROBE)
-	$(RUN) python -m simprod.controls experiment --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall" --seed $(SEED) $(if $(STORMS),--storms $(STORMS))
+	$(RUN) python -m simprod.controls experiment --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall" --seed $(SEED) $(if $(STORMS),--storms $(STORMS)) $(if $(PROTOCOL),--protocol $(PROTOCOL))
 
 # oncall-results: the experiment's analysis, from its saved results file alone: the per-storm
 # table of window minutes and outcomes, every test in the protocol and the guardrails. Reads the

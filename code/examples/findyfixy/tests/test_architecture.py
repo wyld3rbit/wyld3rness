@@ -108,6 +108,7 @@ def test_no_relative_imports() -> None:
 # on Day 6: each traces its command, so each reads tracing settings. diagnose
 # joined on Day 7 (step 4): the live path from an alert, which builds the graph.
 # observability.dashboard joined on Day 8: `make up`'s cost dashboard, traced like the price sync.
+# oncall.__main__ joined on Day 8: it builds code's ranker from the wiring (`cause_ranker`).
 ENTRY_POINTS = {
     f"findyfixy.{m}"
     for m in (
@@ -124,6 +125,7 @@ ENTRY_POINTS = {
         "observability.prices",
         "observability.dashboard",
         "diagnose",
+        "oncall.__main__",
     )
 }
 # The composition root and the configuration it reads.
