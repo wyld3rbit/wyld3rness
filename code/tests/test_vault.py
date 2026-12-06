@@ -13,15 +13,22 @@ from wyld3rness import vault
 class FakeBao:
     """OpenBao's HTTP API as `vault._call` sees it: initialised, unsealed, holding what it was given."""
 
-    def __init__(self, *, has_key: bool, sealed: bool = False) -> None:
-        self.has_key, self.sealed = has_key, sealed
+    def __init__(self, *, has_key: bool, sealed: bool = False, initialized: bool = True) -> None:
+        self.has_key, self.sealed, self.initialized = has_key, sealed, initialized
         self.calls: list[tuple[str, str, Any]] = []
+        self.timeouts: dict[str, float] = {}
         self.issued = 0
 
-    def __call__(self, method: str, path: str, body: dict[str, object] | None, token: str = "") -> dict[str, object]:
+    def __call__(
+        self, method: str, path: str, body: dict[str, object] | None, token: str = "", timeout: float = 5
+    ) -> dict[str, object]:
         self.calls.append((method, path, body))
+        self.timeouts[path] = timeout
         if path.startswith("sys/health"):
-            return {"initialized": True, "sealed": self.sealed}
+            return {"initialized": self.initialized, "sealed": self.sealed}
+        if path == "sys/init":
+            self.initialized = True
+            return {"keys_base64": ["new-unseal"], "root_token": "new-root"}
         if path == "sys/unseal":
             self.sealed = False
             return {}
@@ -109,3 +116,14 @@ def test_a_vault_that_never_becomes_active_stops_set_up(monkeypatch: pytest.Monk
     monkeypatch.setattr(vault, "_health", lambda: {"initialized": True, "sealed": False, "standby": True})
     with pytest.raises(RuntimeError, match="did not become active"):
         vault._await_active(timeout_s=0, sleep=lambda s: None)
+
+
+def test_init_and_unseal_wait_as_long_as_raft_needs_and_keep_the_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Init took 7.2 s here; a 5 s client gave up and the keys were lost. Init and unseal wait minutes."""
+    bao = FakeBao(has_key=False, sealed=True, initialized=False)
+    monkeypatch.setattr(vault, "_call", bao)
+    vault.setup(vault.Folder(tmp_path))
+    assert bao.timeouts["sys/init"] == bao.timeouts["sys/unseal"] == vault.INIT_TIMEOUT_S >= 60
+    assert (tmp_path / "unseal.key").read_text() == "new-unseal" and (tmp_path / "root.token").read_text() == "new-root"
