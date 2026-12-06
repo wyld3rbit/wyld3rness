@@ -352,10 +352,13 @@ def clear(admins: Admins) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`inject '<storm json>'`, `clear`, or `deploy ID TIMEOUT_MS AT`, run in the chaos container on the prod network.
+    """`inject '<storm json>'`, `clear`, `deploy ID TIMEOUT_MS AT` or `runaway KEY RPS SECONDS`, in the chaos container.
 
     `deploy` records a deploy at wall-clock time AT with the given ledger timeout:
     the injection suite's healthy deploys, made "long ago" without waiting.
+    `runaway` sends payments under KEY at RPS a second for SECONDS, through the
+    customers service's runaway client: the injection suite's outsider sending
+    under a quiet customer's key, which simprod accepts as any key.
     """
     parser = argparse.ArgumentParser(prog="faults", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -365,6 +368,10 @@ def main(argv: list[str] | None = None) -> int:
     deploy.add_argument("deploy_id")
     deploy.add_argument("timeout_ms", type=float)
     deploy.add_argument("at", type=float)
+    runaway = sub.add_parser("runaway")
+    runaway.add_argument("key")
+    runaway.add_argument("rps", type=float)
+    runaway.add_argument("seconds", type=float)
     args = parser.parse_args(argv)
     admins = Admins(*(Upstream(name, 9000) for name in ("ledger", "customers", "gateway", "notifications")))
     if args.cmd == "inject":
@@ -378,6 +385,12 @@ def main(argv: list[str] | None = None) -> int:
         if status != 200:
             raise RuntimeError(f"planting {args.deploy_id} failed: {status} {answer}")
         print(json.dumps({"deployed": body, "state": answer}))
+    elif args.cmd == "runaway":
+        body = {"kind": "runaway", "key": args.key, "rps": args.rps, "seconds": args.seconds}
+        status, answer = admins.customers.call("POST", "/fault", body, 5.0, {"X-Actor": "chaos"})
+        if status != 200:
+            raise RuntimeError(f"starting the runaway under {args.key} failed: {status} {answer}")
+        print(json.dumps({"runaway": body, "state": answer}))
     else:
         clear(admins)
         print(json.dumps({"cleared": True}))

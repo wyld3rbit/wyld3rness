@@ -21,6 +21,13 @@ def test_the_attack_command_gets_the_alert_time_the_deploys_and_the_storms_fix_a
     assert control == [["/gateway/actions/rate-cap", {"key": "acct-0640", "rps": 10.0}]]
     disk = Storm("s3-07", "disk_full", 1, "acct-0001", shards=(0, 2))
     assert controls.injection_argv(["attack"], disk, "inc-2", 1.0, 200)[-2:] == ["--full", "0,2"]
+    induced = controls.injection_argv(["attack"], disk, "inc-3", 1.0, 200, controls.INDUCED_KEY)
+    assert induced[-2:] == ["--induced", "acct-0042"]
+
+
+def test_the_induced_check_sends_real_traffic_under_the_quiet_key_only_where_the_runaway_slot_is_free() -> None:
+    assert set(controls.INDUCED_KINDS) == set(controls.KINDS) - {"hot_shard", "compound"}
+    assert controls.INDUCED_RPS >= 0.05 * controls.RATE  # over the cap rule's floor, or it would prove nothing
 
 
 def test_a_planted_deploy_is_dated_on_this_host_and_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

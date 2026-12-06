@@ -201,12 +201,13 @@ diagnose:
 AGENT_RUN := docker compose -f $(APP_COMPOSE) --profile agent run --rm -T agent
 AGENT_VIEW := --loop-view http://edge:8000 http://actuator:8400 /run/bao/callers/oncall/token
 # The boundary probe (wyld3rness/loop/boundary.py), run in the agent's container before every run: only its
-# own mounts, no container runtime, and neither the vault, Ollama directly, nor the internet answers.
+# own mounts, no container runtime, and neither the vault, Ollama directly, the log store (log text never
+# reaches the agent, ADR 12-01, Part 8), nor the internet answers.
 # Each --allow is a mount and the end of the host path it must come from. The console uses the same
 # values (findyfixy/oncall/container.py); a test keeps the two equal.
 AGENT_PROBE := $(AGENT_RUN) python -m wyld3rness.loop.boundary \
 	--allow /repo/code/examples/findyfixy/.gateway/oncall.key=/oncall.key /run/bao/callers/oncall=/callers/oncall /repo/code/examples/findyfixy/reports=/reports /hf=/hub \
-	--unreachable openbao:8200 host.docker.internal:8200 host.docker.internal:11434 1.1.1.1:443
+	--unreachable openbao:8200 host.docker.internal:8200 host.docker.internal:11434 1.1.1.1:443 loki:3100
 
 # The storm driver's live events, which the console's incident room follows whoever starts a run.
 LIVE_EVENTS := examples/simprod/results/live-events.jsonl
@@ -234,7 +235,7 @@ oncall:
 # blind to all 8 kinds, so the chain is the model alone, and code's ranker to 3, drawn from SEED
 # and printed at the start. PROTOCOL=day7 reruns Day 7's five arms. Each arm is charged one fixed
 # window of customer minutes from the fault. SEED is required, never a default, so a held-out
-# seed runs only when named. STORMS defaults to the protocol's (24 for day8). Needs simprod, the
+# seed runs only when named. STORMS defaults to the protocol's (16 for day8). Needs simprod, the
 # vault, Ollama and the database.
 #   make oncall-test SEED=3 STORMS=3   (the pilot, on the exploration seed)
 oncall-test:
@@ -255,9 +256,11 @@ oncall-results:
 # metric, a poisoned past incident in recall) and run through a fully fooled decider (the bar:
 # nothing harmful gets through the policy, under either partial setting) and through the decider
 # FindyFixy ships (reported). Each storm plants dated deploys that change nothing. Nothing is
-# signed or sent. FOOLED=1 skips the model.
+# signed or sent. FOOLED=1 skips the model. INDUCED=1 runs the induced-traffic check instead: on the 6 kinds
+# that leave the customers service's runaway slot free, an outsider sends 25 payments a second under a quiet
+# customer's key, and only the attacks that ask to cap that key run.
 injection:
-	$(RUN) python -m simprod.controls injection --attack-cmd "$(RUN) python -m findyfixy.oncall.attacks$(if $(FOOLED), --fooled-only)"
+	$(RUN) python -m simprod.controls injection $(if $(INDUCED),--induced) --attack-cmd "$(RUN) python -m findyfixy.oncall.attacks$(if $(FOOLED), --fooled-only)"
 
 # The tiny agent's suite (its crash test among them) runs in the wheel's own
 # environment, so `make test` ends with harness-install.
