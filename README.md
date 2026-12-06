@@ -83,7 +83,7 @@ make help         # everything else
 ```bash
 make console      # the incident room: each action the loop claims beside the service's own record, checked; the earlier architecture map at /parts-1-6
                   # model cost: Langfuse (http://127.0.0.1:3000), Dashboards, "FindyFixy · model cost": every call priced once, by caller, model and token type
-                  # simprod's metrics and logs: Grafana (http://127.0.0.1:3001), dashboard "simprod": requests, failures, latency, the queue's depth and age, log lines
+                  # simprod's metrics and logs: Grafana (http://127.0.0.1:3001), dashboard "simprod": what customers waited (p50, p95, p99) and the share of payments that succeeded, then requests, failures, latency, the queue's depth and age, log lines
 make eval         # score FindyFixy on the golden cases, test incidents with reference answers, through the harness (live models, minutes)
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
 make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo
