@@ -72,7 +72,7 @@ from findyfixy.recorded import read_recorded
 from findyfixy.settings import MissingEnvironment, load_env, read_models
 from findyfixy.triage.graph import Recall
 from findyfixy.triage.record import RECALL_K
-from findyfixy.wiring import SharedRetrieval, stage_spans
+from findyfixy.wiring import SharedRetrieval, cause_ranker, stage_spans
 from wyld3rness.eval import cli
 from wyld3rness.eval.attest import Inputs, file_sha256
 from wyld3rness.eval.case import Case
@@ -198,7 +198,6 @@ def open_live_session(
     under the harness's case span, and the scores land on it.
     """
     from findyfixy.llm import asker
-    from findyfixy.retrieval.classify import CauseClassifier
     from findyfixy.retrieval.numeric import NumericMemory
     from findyfixy.triage.graph import build_graph
     from findyfixy.triage.rank import rank_contract
@@ -215,7 +214,7 @@ def open_live_session(
     recorded = read_recorded()
     signals = {r["id"]: r["signals"] for r in recorded}  # each case's own snapshot, which the search checks
     numeric = NumericMemory(recorded)  # past incidents by their numbers, beside the text recall
-    classifier = CauseClassifier(recorded)  # code's first answer (ADR 12-01, Part 10)
+    classifier = cause_ranker()  # code's first answer (ADR 12-01, Parts 10 and 11)
     owned = retrieval is None
     own_tracing = ExitStack()
     shared: SharedRetrieval | None = None

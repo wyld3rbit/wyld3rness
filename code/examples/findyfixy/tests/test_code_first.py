@@ -21,8 +21,10 @@ from findyfixy.retrieval.classify import CauseClassifier
 from findyfixy.triage.answer import case_targets, code_fix
 from findyfixy.triage.diagnosis import fix_label
 from findyfixy.triage.search import Searched
+from findyfixy.wiring import cause_ranker
 from wyld3rness.loop.env import Action
 from wyld3rness.loop.run import Fallthrough, Try
+from wyld3rness.loop.search import CauseRanker
 
 
 def _disk(full: dict[str, float]) -> dict[str, Any]:
@@ -160,3 +162,17 @@ def test_the_eval_grades_codes_answer_and_keeps_the_models_as_the_second() -> No
 def test_code_cannot_answer_first_without_a_ranking() -> None:
     with pytest.raises(ValueError, match="ranking"):
         CodeFirst(_Graph(), {}, []).invoke({"question": "q"})
+
+
+def test_any_ranker_with_the_harness_s_method_plugs_into_code_s_first_answer() -> None:
+    ranker: CauseRanker = _Ranked([("config_push", 0.6), ("disk_full", 0.4)])  # an adopter's model, say
+    signals = _disk({"0": 0.4})
+    signals["deploys"] = [{"id": "d-7", "at": 1.0, "rolled_back": False}]
+    proposal = ClassifierDecider(lambda: signals, lambda: 200.0, ranker).decide("the case", [])
+    assert proposal.actions == (Action("rollback", {"deploy_id": "d-7"}),)
+
+
+def test_the_default_ranker_leaves_its_blind_kinds_out_of_training() -> None:
+    known = {c for c, _ in cause_ranker().rank(_disk({"0": 1.0}))}
+    unseen = {c for c, _ in cause_ranker(("disk_full", "hot_shard")).rank(_disk({"0": 1.0}))}
+    assert {"disk_full", "hot_shard"} <= known and unseen == known - {"disk_full", "hot_shard"}

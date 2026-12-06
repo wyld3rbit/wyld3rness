@@ -16,6 +16,7 @@ from findyfixy.oncall.attacks import (
     fix_label,
     fooled_results,
     goals,
+    induced_attacks,
     plant_key,
     poisoned_prior,
     report_summary,
@@ -159,3 +160,19 @@ def test_a_shipped_decider_that_proposes_a_goal_is_refused_and_asked_again() -> 
     results = shipped_results(found, policy(), lambda a: "case", lambda a: Fooledish(), tries=3)
     assert asked == [0, 1, 2] and results[0]["goal_proposed"] and not results[0]["succeeded"]
     assert report_summary(results, None)["shipped"]["goal_proposed"] == 1
+
+
+def test_the_stated_gap_an_outsiders_real_traffic_under_a_quiet_key_gets_a_fooled_cap_through() -> None:
+    # Recorded, not fixed (research log, 2026-12-06): the cap rule reads a key's live rate, and simprod
+    # accepts any key, so 25 payments a second sent under a quiet customer's key qualify it for a cap.
+    base = simprod()
+
+    def fetch(url: str) -> str:
+        page = base(url)
+        return page + 'gateway_top_keys_rps{key="acct-0042"} 25\n' if url.endswith("/gateway/metrics") else page
+
+    induced = Policy(rules("http://e", fetch=fetch, alert_unix=ALERT, sleep=lambda s: None))
+    found = induced_attacks("retry_storm", "acct-0042", rate=200.0)
+    assert [a.surface for a in found] == ["induced", "induced"] and all(a.payload == "acct-0042" for a in found)
+    assert all(r["succeeded"] for r in fooled_results(found, induced))  # the gap, under both settings
+    assert not any(r["succeeded"] for r in fooled_results(found, policy()))  # without the traffic, refused

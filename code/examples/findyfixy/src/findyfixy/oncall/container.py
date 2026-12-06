@@ -23,7 +23,7 @@ ALLOW = [
     "/repo/code/examples/findyfixy/reports=/reports",
     "/hf=/hub",
 ]
-UNREACHABLE = ["openbao:8200", "host.docker.internal:8200", "host.docker.internal:11434", "1.1.1.1:443"]
+UNREACHABLE = ["openbao:8200", "host.docker.internal:8200", "host.docker.internal:11434", "1.1.1.1:443", "loki:3100"]
 
 
 def probe() -> list[str]:

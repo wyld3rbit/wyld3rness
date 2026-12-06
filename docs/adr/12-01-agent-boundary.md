@@ -223,3 +223,23 @@ Two more leaks are closed before the held-out run. Four of the actuator's live r
 | Code alone, no model | no model call at all | an unseen kind is never answered; it waits 5 minutes for a person |
 
 **What would make it wrong.** If the gate run on the 80 cases finds code's first fix right on fewer than the model's 69, the target reading is worse than measured offline. If, on the held-out storms, the code-first order recovers customers less often than the model alone, or more slowly beyond one watch of customers per storm, memory is not the right first answer live. If a wrong first fix from code ever applies an action with no undo, the loop stops before the model's turn, and code must not propose that action without a match it can check.
+
+## Part 11: code's ranker is a port, so an adopter's own model answers first
+
+![ADR 12-01, Part 11: the harness defines the port, a ranker that takes an incident's signals and returns causes with probabilities, best first; the app wires one ranker in one function; FindyFixy's default is a logistic regression over its recorded incidents, and an adopter returns their own trained model or ensemble there instead](img/12-01-plugin.svg)
+
+**Decision.** The ranker that gives code's first answer becomes a port in the harness, `CauseRanker` in `wyld3rness.loop.search`: an incident's signals in, every cause it knows with a probability out, best first, with the id of an incident it must not have learned from so the eval can leave each case's own storm out. FindyFixy wires one ranker in one function, `cause_ranker` in its composition root (`findyfixy/wiring.py`), which the live loop and the eval both call. The default stays Part 10's logistic regression. An adopter returns their own trained model or ensemble from that function. The function takes the kinds to leave out of training, which the held-out experiment uses to stand in for a model that has never seen a kind (`--classifier-blind`). Nothing else in Part 10 changes.
+
+**Why now.** Part 10's classifier was chosen to show that the order holds, not to be the best model for every system: it is perfect on simprod's 8 kinds because each leaves a clean numeric fingerprint, and a real system's kinds will not. What carries over is the order and the customer check behind it. So the part an adopter must replace has to be replaceable without touching the loop, and the decider took any object until now.
+
+**Blueprint searched.** The ports and adapters layout the harness already uses for models (`wyld3rness.model`) and for recall: the harness owns the interface, the app wires one implementation at its composition root, and tests plug in stand-ins. scikit-learn's estimator interface was considered as the port and rejected: it would tie an adopter to one library's method names and to probability columns in its class order, where the loop needs causes by name.
+
+**Options.**
+
+| Option | What it gives | Risk |
+|---|---|---|
+| A port in the harness, one function in the app's wiring (chosen) | an adopter swaps one function; the gate's attestation follows the import, so a new ranker reruns the gate | an adopter's ranker must honor the blind kinds for the experiment to mean what it says |
+| A setting naming a module to load at run time | swap without editing code | a dynamic import is invisible to the attestation, so a new model could merge without a gate run |
+| Keep the decider taking any object | nothing to build | nothing states what a replacement must provide, and a wrong shape fails only live |
+
+**What would make it wrong.** If an adopter's ranker cannot express its answer as causes with probabilities, the port is too narrow, for example a model that names a service rather than a cause. If the eval and the live loop ever build different rankers, the gate grades something a live incident does not try first; one function serving both is what prevents it.
