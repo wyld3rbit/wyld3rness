@@ -8,7 +8,7 @@
 # Networks. `observe` is internal: Loki and Alloy are on it alone, so nothing
 # outside this stack, the agent included, reaches either. Prometheus also
 # joins FindyFixy's internal `agents` network, where the edge and the agent
-# are: it scrapes the edge there and the agent queries it there; its admin and
+# are: it scrapes the edge there; its admin and
 # write APIs stay off (Prometheus's default). `ui` is an ordinary network only
 # so the two loopback ports can be published; Docker publishes no port from an
 # internal network.

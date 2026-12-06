@@ -60,8 +60,6 @@ up:
 	@colima status >/dev/null 2>&1 || colima start --memory $(COLIMA_MEMORY)
 	@have=$$(colima status --json | python3 -c "import json, sys; print(json.load(sys.stdin)['memory'] // 2**30)"); \
 	  test "$$have" -ge $(COLIMA_MEMORY) || { echo "Colima runs with $$have GB and everything needs $(COLIMA_MEMORY): run make down, then make up"; exit 2; }
-	@# Once: the vault used to run in simprod's project, and its old container would hold port 8200.
-	@docker rm -f simprod-openbao-1 >/dev/null 2>&1 || true
 	$(VAULT) init --callers oncall
 	docker compose -f $(VAULT_COMPOSE) up -d --build --wait --remove-orphans
 	$(VAULT) setup --callers oncall --providers anthropic openai
