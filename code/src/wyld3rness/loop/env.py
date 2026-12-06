@@ -24,7 +24,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+import json
+from typing import Any, Protocol
 
 from wyld3rness.loop.verdict import Second
 
@@ -39,6 +40,28 @@ class Action:
     def label(self) -> str:
         """`name(k=v, ...)`, for logs and prompts."""
         return f"{self.name}({', '.join(f'{k}={v}' for k, v in self.args.items())})"
+
+
+def canonical(action: Action) -> str:
+    """One spelling for equal actions: sorted keys, and every whole float as an int, through dicts and lists. Pure.
+
+    A service may echo 10 as 10.0, and the same action must compare equal
+    wherever the harness matches actions (the actuator's kept undos, the
+    reconciliation of acts with the services' records). simprod keeps its own
+    copy of this rule, because its image cannot import the harness.
+    """
+
+    def normal(value: Any) -> Any:
+        """`value` with every whole float as an int, recursively."""
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        if isinstance(value, dict):
+            return {k: normal(v) for k, v in value.items()}
+        if isinstance(value, list | tuple):
+            return [normal(v) for v in value]
+        return value
+
+    return json.dumps({"name": action.name, "args": normal(dict(action.args))}, sort_keys=True, separators=(",", ":"))
 
 
 @dataclass(frozen=True)

@@ -13,9 +13,13 @@
 # Backends are static: a caller names a model, never an address. No CONNECT, no dynamic backends, no
 # MCP: the v1.7.0 advisories fixed in v1.8.0 cover those features only.
 #
-# Adding a model: one entry under llm.models (a hosted provider takes its key from an environment
-# variable named in params.apiKey), the model in the callers' allowedModels, and a price row in
-# config/prices.toml. Changing a key's list or cap: edit here and run `make up`.
+# Adding a model: one entry under llm.models, the model in the callers' allowedModels, and a price row
+# in config/prices.toml. A hosted provider reads its key from a file in memory-only storage:
+# params.apiKey: {file: /run/llm-keys/anthropic} (or openai). `make llm-key PROVIDER=anthropic`
+# stores the key in OpenBao, and the key writer beside this gateway (llm-keys.hcl) renders it there;
+# agentgateway's schema documents the file form and its source reloads when the file changes;
+# not yet run here with a hosted key. The key never sits in a file on the host or in this
+# file. Changing a key's list or cap: edit here and run `make up`.
 #
 # The gateway expands every dollar-sign variable in this file, comments included, so a comment never
 # writes one out.

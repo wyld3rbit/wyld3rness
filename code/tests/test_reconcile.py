@@ -28,7 +28,7 @@ def test_a_record_no_act_accounts_for_is_unclaimed() -> None:
     assert out.unclaimed == [record(CAP, "c1")] and not out.clean
 
 
-def test_arguments_must_match_exactly() -> None:
+def test_argument_values_must_match() -> None:
     out = reconcile([("try1:act:1", CAP)], [record(Action("rate_cap", {"key": "k", "rps": 20.0}), "c1")])
     assert out.unrecorded == ["try1:act:1"] and len(out.unclaimed) == 1
 
@@ -55,3 +55,13 @@ def test_the_acts_are_read_from_started_events_in_order() -> None:
     events = [ev("started", "try1:observe"), ev("started", "try1:act:1", CAP), ev("finished", "try1:act:1")]
     events += [ev("started", "safe:try1:act:1:undo", UNDO)]
     assert acts_in(events) == [("try1:act:1", CAP), ("safe:try1:act:1:undo", UNDO)]
+
+
+def test_the_same_number_spelled_10_or_10_0_still_matches() -> None:
+    """A service may echo 10 as 10.0: that is the same action (wyld3rness.loop.env.canonical)."""
+    from wyld3rness.loop.env import canonical
+
+    a = Action("rate_cap", {"key": "k", "rps": 10.0, "nested": {"shards": [1.0, 2]}})
+    b = Action("rate_cap", {"nested": {"shards": [1, 2.0]}, "rps": 10, "key": "k"})
+    assert canonical(a) == canonical(b)
+    assert canonical(a) != canonical(Action("rate_cap", {"key": "k", "rps": 10.5}))

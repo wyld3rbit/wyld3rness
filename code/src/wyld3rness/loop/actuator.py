@@ -50,28 +50,12 @@ import urllib.error
 import urllib.request
 
 from wyld3rness.loop.credential import Signer, presents_token
-from wyld3rness.loop.env import Action, Applied, Environment
+from wyld3rness.loop.env import Action, Applied, Environment, canonical
 from wyld3rness.loop.policy import Policy
 from wyld3rness.loop.run import NOT_SENT, decode_action, encode_action
 from wyld3rness.loop.verdict import Second
 
 JSON = dict[str, Any]
-
-
-def _canonical(action: Action) -> str:
-    """One spelling for equal actions, whatever their argument order or number spelling. Pure."""
-
-    def normal(value: Any) -> Any:
-        """`value` with every whole float as an int, recursively, so 10 and 10.0 compare equal."""
-        if isinstance(value, float) and value.is_integer():
-            return int(value)
-        if isinstance(value, dict):
-            return {k: normal(v) for k, v in value.items()}
-        if isinstance(value, list | tuple):
-            return [normal(v) for v in value]
-        return value
-
-    return json.dumps({"name": action.name, "args": normal(dict(action.args))}, sort_keys=True)
 
 
 def encode(applied: Applied) -> JSON:
@@ -167,13 +151,13 @@ class Actuator:
         """Keep `undo` for `caller` in `incident`; nothing when there is none."""
         if undo is not None:
             with self._lock:
-                incident.undos.setdefault(caller, []).append((_canonical(undo), undo))
+                incident.undos.setdefault(caller, []).append((canonical(undo), undo))
 
     @staticmethod
     def _take_undo(incident: _Incident, caller: str, action: Action) -> Action | None:
         """The kept undo equal to `action` for this caller, removed from the kept list; None when there is none."""
         kept = incident.undos.get(caller, [])
-        key = _canonical(action)
+        key = canonical(action)
         for i in range(len(kept) - 1, -1, -1):  # the latest first: undos run last first
             if kept[i][0] == key:
                 return kept.pop(i)[1]

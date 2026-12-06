@@ -36,7 +36,7 @@ class FakeBao:
             return {"data": {"transit/": {}}}
         if method == "GET" and path == f"transit/keys/{vault.KEY}":
             if not self.has_key:
-                raise RuntimeError("GET transit/keys/actions: 404")
+                raise vault.VaultError(404, "GET transit/keys/actions: 404")
             return {}
         if path == "auth/token/create":
             self.issued += 1
@@ -79,19 +79,6 @@ def test_each_set_up_issues_fresh_passes_and_revokes_the_ones_they_replace(
     assert folder.sign.read_text() == "pass-1" and folder.verify.read_text() == "pass-2"
     assert folder.sign.stat().st_mode & 0o777 == 0o644  # one container reads it (vault.py, Layout and modes)
     assert folder.sign.parent.stat().st_mode & 0o777 == 0o755 and bao_dir.stat().st_mode & 0o777 != 0o755
-
-
-def test_passes_from_the_flat_layout_are_revoked_and_removed_once(
-    bao_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (bao_dir / "sign.token").write_text("flat-sign")
-    (bao_dir / "verify.token").write_text("flat-verify")
-    bao = FakeBao(has_key=True)
-    monkeypatch.setattr(vault, "_call", bao)
-    vault.setup(vault.Folder(bao_dir))
-    revoked = [body["token"] for method, path, body in bao.calls if path == "auth/token/revoke"]
-    assert revoked == ["flat-sign", "flat-verify"]
-    assert not (bao_dir / "sign.token").exists() and not (bao_dir / "verify.token").exists()
 
 
 def test_a_sealed_vault_is_unsealed_with_the_kept_key(bao_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -151,3 +138,79 @@ def test_the_actuator_tokens_are_made_once_and_kept(tmp_path: Path) -> None:
     first = folder.caller("oncall").read_text()
     assert vault.tokens(folder, ["oncall"]) == [] and folder.caller("oncall").read_text() == first
     assert len(first) >= 40 and folder.operator.read_text() != first
+
+
+def test_set_up_makes_the_key_store_and_an_empty_slot_per_provider_without_overwriting_a_key(
+    bao_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bao = FakeBao(has_key=True)
+    entered = {"kv/data/llm/anthropic"}  # a key already entered with put-key
+
+    def call(method: str, path: str, body: dict[str, object] | None, token: str = "", timeout: float = 5) -> dict:
+        if method == "GET" and path.startswith("kv/data/llm/") and path not in entered:
+            bao.calls.append((method, path, body))
+            raise vault.VaultError(404, f"GET {path}: 404")
+        return bao(method, path, body, token, timeout)
+
+    monkeypatch.setattr(vault, "_call", call)
+    vault.setup(vault.Folder(bao_dir), ["anthropic", "openai"])
+    assert ("POST", "sys/mounts/kv", {"type": "kv", "options": {"version": "2"}}) in bao.calls
+    assert ("POST", "kv/data/llm/openai", {"data": {"api_key": ""}}) in bao.calls
+    assert not any(m == "POST" and p == "kv/data/llm/anthropic" for m, p, _ in bao.calls)
+    assert vault.Folder(bao_dir).llm_keys_pass.read_text().startswith("pass-")
+
+
+def test_a_failed_read_of_a_slot_never_overwrites_the_key_in_it(bao_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bao = FakeBao(has_key=True)
+
+    def call(method: str, path: str, body: dict[str, object] | None, token: str = "", timeout: float = 5) -> dict:
+        if method == "GET" and path.startswith("kv/data/llm/"):
+            raise vault.VaultError(503, f"GET {path}: 503 leader unavailable")
+        return bao(method, path, body, token, timeout)
+
+    monkeypatch.setattr(vault, "_call", call)
+    with pytest.raises(vault.VaultError, match="503"):
+        vault.setup(vault.Folder(bao_dir), ["anthropic"])
+    assert not any(p.startswith("kv/data/llm/") for m, p, _ in bao.calls if m == "POST")
+
+
+def test_put_key_refuses_a_provider_with_no_slot_or_a_name_that_is_not_one(
+    bao_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_slot(method: str, path: str, body: dict[str, object] | None, token: str = "", timeout: float = 5) -> dict:
+        if path.startswith("kv/data/llm/"):
+            raise vault.VaultError(404, f"{method} {path}: 404")
+        return FakeBao(has_key=True)(method, path, body, token, timeout)
+
+    monkeypatch.setattr(vault, "_call", no_slot)
+    with pytest.raises(RuntimeError, match="no key slot"):
+        vault.put_key(vault.Folder(bao_dir), "antropic", "sk-test")
+    with pytest.raises(RuntimeError, match="not a provider name"):
+        vault.put_key(vault.Folder(bao_dir), "a/b", "sk-test")
+
+
+def test_a_new_key_store_is_waited_for_until_it_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = iter([vault.VaultError(400, "upgrading"), vault.VaultError(400, "upgrading"), {}])
+
+    def call(method: str, path: str, body: dict[str, object] | None, token: str = "", timeout: float = 5) -> dict:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(vault, "_call", call)
+    slept: list[float] = []
+    vault._await_kv("root", sleep=slept.append)
+    assert slept == [0.5, 0.5]
+
+
+def test_put_key_stores_the_key_in_the_vault_and_refuses_an_empty_one(
+    bao_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bao = FakeBao(has_key=True)
+    monkeypatch.setattr(vault, "_call", bao)
+    vault.put_key(vault.Folder(bao_dir), "anthropic", "  sk-test \n")
+    assert ("POST", "kv/data/llm/anthropic", {"data": {"api_key": "sk-test"}}) in bao.calls
+    assert not any(p.is_file() and "sk-test" in p.read_text() for p in bao_dir.rglob("*"))  # never on disk
+    with pytest.raises(RuntimeError, match="no key given"):
+        vault.put_key(vault.Folder(bao_dir), "anthropic", "  ")

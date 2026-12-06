@@ -26,7 +26,7 @@ A runbook's rule answers first when one matches the gathered signals. When none 
 
 Each action goes to an actuator, a separate service: it checks the action against the rules again, reading the live system, has the vault sign it for one use with the agent named in the pass, carries it out, and keeps its undo. The service that runs it checks the pass and the name. The agent holds only a token that lets it ask, never a signing pass, and can undo only what the actuator kept for its own incident. It runs in its own container, with its gateway key, its token and its event log and nothing else, and a probe run inside it before every experiment fails if it can see more. The harness then waits and judges recovery on what customers see, and keeps the change only if it recovers and holds. Otherwise it undoes the change and tells the model what was tried and why it failed. After 5 minutes with no recovery, the harness puts back every change that can be put back and hands the incident to a person.
 
-Every model call goes through one gateway, which holds the provider keys and gives each caller its own key, naming the models it may call and capping its tokens. Planned around that path: an identity broker for the caller, an approval step whose strength depends on the kind of action, and the autonomy level of each kind set from evidence.
+Every model call goes through one gateway, which reads the provider keys from OpenBao (`make llm-key` stores one) and gives each caller its own key, naming the models it may call and capping its tokens. Planned around that path: an identity broker for the caller, an approval step whose strength depends on the kind of action, and the autonomy level of each kind set from evidence.
 
 ### How an app plugs in
 
