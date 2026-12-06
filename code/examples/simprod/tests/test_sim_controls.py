@@ -117,7 +117,7 @@ def test_storms_run_with_the_pinned_gateway_and_the_soak_ledger() -> None:
 
 
 def test_the_compose_defaults_are_the_operating_point() -> None:
-    """What `make sim-up` starts is what the storms run: the same R and the same ledger."""
+    """What `make up` starts is what the storms run: the same R and the same ledger."""
     text = (Path(loadtest.COMPOSE)).read_text()
 
     def default(name: str) -> str:
@@ -217,8 +217,8 @@ def test_the_faults_are_cleared_when_an_arm_raises(monkeypatch) -> None:
 
 
 def test_an_action_that_cannot_be_signed_is_recorded_not_raised(monkeypatch) -> None:
-    def no_pass():
-        raise RuntimeError("no sign pass: run `make sim-up`")
+    def no_pass(folder):
+        raise RuntimeError("no sign pass: run `make up`")
 
     monkeypatch.setattr(controls.vault, "signer", no_pass)
     r = controls.signed_act("/gateway/actions/backoff", {"enabled": True})

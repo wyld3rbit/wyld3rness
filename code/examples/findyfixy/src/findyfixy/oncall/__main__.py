@@ -35,6 +35,7 @@ from findyfixy.oncall.env import CustomerScraper, SimprodEnv
 from findyfixy.oncall.rules import rules
 from findyfixy.paths import PRICES
 from findyfixy.triage.diagnosis import CAUSES
+from wyld3rness import vault
 from wyld3rness.gather import gather
 from wyld3rness.loop.budget import Budget
 from wyld3rness.loop.credential import TransitSigner
@@ -117,7 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="findyfixy-oncall", description=__doc__.splitlines()[0])
     p.add_argument("--incident", required=True, help="the incident id; one log per id")
     p.add_argument("--edge", default=DEFAULT_EDGE)
-    p.add_argument("--vault", default="http://127.0.0.1:8200", help="the vault that signs each action")
+    p.add_argument("--vault", default=vault.HOST_ADDR, help="the vault that signs each action")
     p.add_argument("--sign-pass", type=Path, required=True, help="file holding the sign-only vault pass")
     p.add_argument("--wait", type=float, required=True, help="WAIT, from the environment's pilot")
     p.add_argument("--hold", type=float, required=True, help="HOLD, from the environment's pilot")

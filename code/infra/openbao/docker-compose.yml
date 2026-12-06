@@ -1,0 +1,54 @@
+# The vault: one OpenBao for every credential, started by `make up` (src/wyld3rness/vault.py).
+#
+#   host 127.0.0.1:8200 ──► openbao ◄── bao network (internal: no route out)
+#                                          simprod's services verify actions here
+#
+# This file also owns the `bao` network (Docker name wyld3rness-bao). It is
+# internal, so a container on it alone cannot reach the host or the internet, and
+# Docker publishes no port from it. Only what must talk to the vault joins it: the
+# services that verify actions. simprod's edge does not, so nothing that reaches
+# the edge reaches the services' fault ports or action routes this way. The other
+# compose files join it as an external network, so `make up` starts this one first.
+#
+# Storage. A file on the named volume `baodata` (openbao.hcl): a restart keeps every
+# key and starts sealed, and `make up` unseals it. `docker compose ... down -v`
+# deletes the volume, and with it the signing key and every stored secret; delete
+# .bao/ with it, since its unseal key and passes belong to the old vault.
+#
+# Hardening: read-only root filesystem, no Linux capabilities, no privilege
+# escalation, the image's non-root user, an init process as PID 1.
+
+name: wyld3rness
+
+services:
+  openbao:
+    build: .
+    image: wyld3rness-openbao:local
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    environment:
+      SKIP_SETCAP: "true"
+    volumes:
+      - baodata:/openbao/file
+    networks: [bao, outside]
+    ports:
+      - "127.0.0.1:8200:8200"
+    healthcheck:
+      # Healthy once it serves, sealed or not: `make up` unseals it after compose is up.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8200/v1/sys/health?uninitcode=200&sealedcode=200"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  baodata:
+
+networks:
+  bao:
+    name: wyld3rness-bao
+    internal: true
+  outside: {}

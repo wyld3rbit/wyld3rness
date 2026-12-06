@@ -1,4 +1,4 @@
-"""`make obs-prices`: register FindyFixy's reference price table with the trace backend.
+"""`findyfixy-prices`, run by `make up`: register FindyFixy's reference price table with the trace backend.
 
 Why here and not in the harness
     The harness knows how to parse a price table and talk to Langfuse
@@ -40,8 +40,9 @@ def main() -> None:
         raise SystemExit(f"no price in {PRICES.name} for {', '.join(missing)}: add it, or its calls carry no cost")
     config = read_tracing()
     if config is None:
-        raise SystemExit("tracing is off (no Langfuse keys, or TRACING=off): nothing to register")
-    with command_trace("obs-prices", input=f"{PRICES.name}: {len(prices)} models") as command:
+        print("tracing is off (no Langfuse keys, or TRACING=off): no prices to register")
+        return  # not an error: `make up` runs this on every set-up, tracing or not
+    with command_trace("findyfixy-prices", input=f"{PRICES.name}: {len(prices)} models") as command:
         try:
             plan = sync(prices, LangfuseModels(config))
         except PriceConflict as conflict:

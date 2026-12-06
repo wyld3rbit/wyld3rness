@@ -2,14 +2,30 @@
 
 Services the harness and FindyFixy talk to, but that are part of neither. Each runs as containers from its own compose file, separate from `code/examples/findyfixy/docker-compose.yml`, so it can be stopped without touching the database.
 
+## OpenBao: the vault
+
+One OpenBao holds every credential the harness hands out: the Ed25519 key that signs each action (it never leaves the vault), a pass that may only sign and one that may only verify. `make up` starts it first, because simprod's services verify actions with it.
+
+```
+ host 127.0.0.1:8200 ─► openbao ◄── bao network (internal: no route out) ◄── simprod's gateway, ledger, notifications
+                          └─ storage: the named volume baodata
+```
+
+- `make up` runs `wyld3rness-vault init`, starts `code/infra/openbao/docker-compose.yml`, then `wyld3rness-vault setup`: it initialises an empty vault or unseals a sealed one, makes the signing key once, and issues fresh passes, revoking the ones they replace. The root token, the unseal key and the passes go to `code/infra/openbao/.bao/` (0700, git-ignored, never printed).
+- `wyld3rness-vault check` signs a probe and compares the host's clock with the VM's; every experiment runs it first.
+- Storage persists on the `baodata` volume, so a restart of the VM or the machine keeps the key and starts sealed. `docker compose -f code/infra/openbao/docker-compose.yml down -v` deletes it; delete the vault folder with it, since its unseal key and passes belong to the old vault.
+
+The trade-off: the unseal key and the root token sit on the host's disk, readable by the host's user, so anything that must not reach them does not run as that user's process. Production unseals from a key service and revokes the root token after set-up. The image is OpenBao 2.7.2 pinned by digest, with Alpine fixes at pinned versions ([Dockerfile](../code/infra/openbao/Dockerfile)); the code is `code/src/wyld3rness/vault.py`.
+
 ## Langfuse: the trace backend
 
 Langfuse v4 receives the harness's OpenTelemetry traces and shows them at `http://127.0.0.1:3000`. Six containers: the web app, a worker, Postgres (its own, not FindyFixy's), ClickHouse (traces), Valkey (queues) and MinIO (raw event files).
 
-- `make obs-secrets`: writes `code/infra/langfuse/.env` once, with random secrets and a headless first start (org and project `findyfixy`, its API keys, the login `admin@example.com`). Mode 0600, git-ignored, never overwritten, because the data volumes keep the first passwords.
-- `make obs-up`: starts the stack and waits until every container is healthy. It needs Colima at 8 GB.
-- `make obs-down`: stops it and keeps its data.
-- `make obs-prices`: registers `code/examples/findyfixy/config/prices.toml` with the running stack, so Langfuse prices every model call it receives from then on. Local models cost nothing per token; each gets the price of a hosted model of its size class, named in the table, as a yardstick for comparing runs. Traces stored before keep no cost. Safe to re-run.
+`make up` starts it with everything else, in three steps; `make down` stops it and keeps its data.
+
+- The first time, it writes `code/infra/langfuse/.env` once (`code/infra/langfuse/new_env.py`), with random secrets and a headless first start (org and project `findyfixy`, its API keys, the login `admin@example.com`). Mode 0600, git-ignored, never overwritten, because the data volumes keep the first passwords.
+- It starts the stack and waits until every container is healthy. With Langfuse, the VM needs 8 GB, which `make up` checks.
+- Last, it registers `code/examples/findyfixy/config/prices.toml` with the running stack (`findyfixy-prices`, skipped when tracing is off), so Langfuse prices every model call it receives from then on. Local models cost nothing per token; each gets the price of a hosted model of its size class, named in the table, as a yardstick for comparing runs. Traces stored before keep no cost. Unchanged prices are left alone.
 
 `code/infra/langfuse/docker-compose.yml` is the official file of Langfuse v4.72.0 with a short list of changes at its top: images pinned by digest, the upstream `redis:7` replaced by Valkey (Redis 7.4 is RSALv2/SSPL only, not OSI-licensed), every published port on 127.0.0.1, telemetry off, no default secrets. Upgrade by diffing against the next release's file. `code/tests/test_langfuse_env.py` fails when the file requires a secret the generator does not write, or when a secret falls back to a default.
 

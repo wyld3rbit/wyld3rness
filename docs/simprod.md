@@ -3,12 +3,12 @@
 Three services from the incident corpus, under generated customer traffic, with faults that hurt them and typed actions that fix them. Part 7 runs it to record real incidents for FindyFixy's memory and tests. Everything here can be checked by standard means, trusting neither the agent, the harness nor whoever built it.
 
 ```
- host 127.0.0.1:8100 ─► edge ─────┐  edge and openbao join both networks; the outside one publishes their ports
- host 127.0.0.1:8200 ─► openbao ──┤
+ host 127.0.0.1:8100 ─► edge ─────┐  only the edge joins the outside network, which publishes its port
                                   └─ prod network (internal: no route out) ─┬─ gateway ─► ledger (4 shards)
                                                                             │     └────► notifications
                                                                             ├─ customers and chaos (storms only)
                                                                             └─ loadgen (load tests only)
+ gateway, ledger and notifications also join `bao`, the vault's internal network (docs/infra.md)
 ```
 
 | Service | Does | Code |
@@ -16,17 +16,16 @@ Three services from the incident corpus, under generated customer traffic, with 
 | gateway | Takes a payment, writes it to the ledger with its credential and retries, notifies. Keeps the deploy log and holds most of the actions | [gateway.py](../code/examples/simprod/src/simprod/gateway.py) |
 | ledger | Writes entries into 4 shards of fixed capacity and disk quota; sheds when a shard's line is full, refuses an expired credential | [ledger.py](../code/examples/simprod/src/simprod/ledger.py) |
 | notifications | One notification per payment, best effort | [notifications.py](../code/examples/simprod/src/simprod/notifications.py) |
-| edge | The only door to the services from the host: an allow-list (OpenBao is published on its own port for signing) | [edge.py](../code/examples/simprod/src/simprod/edge.py) |
+| edge | The only door to the services from the host: an allow-list | [edge.py](../code/examples/simprod/src/simprod/edge.py) |
 | loadgen | Customers paying at a fixed average rate, whatever the gateway does, for one load-test phase | [loadgen.py](../code/examples/simprod/src/simprod/loadgen.py) |
 | customers | The same customers all the time, for storms, plus the hot shard's runaway client | [customers.py](../code/examples/simprod/src/simprod/customers.py) |
 | chaos | Injects a seeded fault from inside the network, where the fault ports are | [faults.py](../code/examples/simprod/src/simprod/faults.py) |
-| openbao | Holds the actions' signing key and verifies credentials; in-memory storage, a fresh key at each start | [vault.py](../code/examples/simprod/src/simprod/vault.py), [openbao/Dockerfile](../code/examples/simprod/openbao/Dockerfile) |
 
-The services: standard library only, one image ([Dockerfile](../code/examples/simprod/Dockerfile)). OpenBao: its own pinned image ([openbao/Dockerfile](../code/examples/simprod/openbao/Dockerfile)). Both hardened in [docker-compose.yml](../code/examples/simprod/docker-compose.yml): read-only filesystem, no capabilities, non-root.
+The services: standard library only, one image ([Dockerfile](../code/examples/simprod/Dockerfile)), hardened in [docker-compose.yml](../code/examples/simprod/docker-compose.yml): read-only filesystem, no capabilities, non-root. The services with actions verify each action's credential with the one vault, OpenBao, which `make up` starts ([infra](infra.md#openbao-the-vault)).
 
 ## Inspect it yourself
 
-`make up` from `code/` starts it (`make sim-up` starts it alone, rebuilds what changed and mints fresh vault passes; containers whose settings did not change keep running). Every allowed endpoint is in `http://127.0.0.1:8100/openapi.json` (Postman can import it).
+`make up` from `code/` starts it last, after the vault its services verify actions with; it rebuilds what changed, and containers whose settings did not change keep running. Every allowed endpoint is in `http://127.0.0.1:8100/openapi.json` (Postman can import it).
 
 | Check | Command |
 |---|---|

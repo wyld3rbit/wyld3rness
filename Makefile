@@ -7,12 +7,12 @@
 # its own, so the real commands stay readable in one place each.
 
 .DEFAULT_GOAL := help
-.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative obs-secrets obs-up obs-down obs-prices case diagnose oncall oncall-test oncall-results injection golden ingest audit verify-attestation gate-at-commit gate-at-push check
+.PHONY: help adr-snapshot setup up down console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-freeze eval-compare eval-negative case diagnose oncall oncall-test oncall-results injection golden ingest audit verify-attestation gate-at-commit gate-at-push check
 
 help:
 	@echo "First time:       make setup"
-	@echo "Start / stop:     make up   make down"
-	@echo "Simulated prod:   make sim-up   make sim-down   make load-test   make controls-pilot   make controls   make record-incidents   (inspect on 127.0.0.1:8100)"
+	@echo "Start / stop:     make up   make down   (everything: the vault, Langfuse on 127.0.0.1:3000, the services, simprod on 127.0.0.1:8100)"
+	@echo "Simulated prod:   make load-test   make controls-pilot   make controls   make record-incidents"
 	@echo "On call:          make oncall [STORMS=8] [SEED=3] [DECIDER=model|runbook|chain]   (storms with FindyFixy's loop as the arm)"
 	@echo "Experiment:       make oncall-test SEED=<n> [STORMS=16]   (every storm under nobody, runbook, model, chain, chain-allowed; pilot: SEED=3 STORMS=2)"
 	@echo "Its analysis:     make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   (the per-storm table and every test of the protocol)"
@@ -25,12 +25,11 @@ help:
 	@echo "See test cases:   make golden   make case ID=g07"
 	@echo "Freeze baseline:  make eval-freeze REPORT=examples/findyfixy/reports/eval-<timestamp>.json"
 	@echo "Compare runs:     make eval-compare REPORT=examples/findyfixy/reports/eval-<timestamp>.json"
-	@echo "Trace backend:    make obs-secrets   make obs-up   make obs-down   make obs-prices   (Langfuse on 127.0.0.1:3000)"
 	@echo "Decision records:  make adr-snapshot   (redraw the diagram in each ADR and each decision diagram)"
 	@echo "Before a commit:  make check   make audit"
 
 # Product targets: see code/Makefile for what each one runs.
-setup up down sim-up sim-down load-test controls-pilot controls record-incidents import-incidents eval-baselines console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
+setup up down load-test controls-pilot controls record-incidents import-incidents eval-baselines console triage test test-harness harness-install lint eval-retrieval eval eval-gate eval-baseline eval-negative golden ingest audit verify-attestation gate-at-commit gate-at-push:
 	$(MAKE) -C code $@
 
 # Targets that take a value are forwarded explicitly, because the pattern rule
@@ -76,6 +75,3 @@ check:
 	@$(UV_TOOLS) --offline --with pytest pytest tools -q; rc=$$?; \
 	  if [ $$rc -eq 2 ]; then echo "(cache miss, retrying online)"; $(UV_TOOLS) --with pytest pytest tools -q; else exit $$rc; fi
 	python3 tools/scan_private.py --tree
-
-obs-secrets obs-up obs-down obs-prices:
-	$(MAKE) -C code $@

@@ -25,7 +25,7 @@ What changes at scale
     A shared deployment keeps these in a secret manager and rotates them; the
     INIT_* values only seed an empty instance and are ignored after.
 
-Run: `make obs-secrets` (from code/), or `uv run python infra/langfuse/new_env.py`.
+Run: once by `make up` (from code/), or `uv run python infra/langfuse/new_env.py`.
 """
 
 from __future__ import annotations

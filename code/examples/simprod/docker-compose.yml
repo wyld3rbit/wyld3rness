@@ -1,13 +1,14 @@
-# simprod: a small simulated production. Start with `make sim-up` from code/.
+# simprod: a small simulated production. `make up` from code/ starts it, after the vault.
 #
 #   host 127.0.0.1:8100 ─► edge ─┬─ prod network (internal: no route out) ─┬─ gateway ─► ledger
 #                                │                                          │     └────► notifications
 #                                └─ outside network (publishes the port)    └─ loadgen (profile "load")
 #
 # Network. `prod` is internal: its containers cannot reach the internet, and
-# Docker will not publish a port from them. Only `edge` and `openbao` join both
-# networks: the edge forwards an allow-list (src/simprod/edge.py), and OpenBao
-# signs and verifies only for a caller with a pass (src/simprod/vault.py).
+# Docker will not publish a port from them. Only `edge` joins an ordinary network
+# too: it forwards an allow-list (src/simprod/edge.py). The services with actions
+# also join `bao`, the internal network of the one vault (infra/openbao/), which
+# `make up` starts: they verify actions there. The edge does not join it.
 # The fault controls listen on port 9000 of each service, which nothing
 # publishes and the edge never forwards.
 #
@@ -18,7 +19,7 @@
 # Credentials. Every action needs a credential for exactly that action
 # (src/simprod/credentials.py). OpenBao holds the signing key; the services that
 # run actions ask it to verify, with a pass that may only verify, mounted
-# read-only. `make sim-up` creates the key and the passes (src/simprod/vault.py).
+# read-only. `make up` creates the key and the passes (src/wyld3rness/vault.py).
 #
 # Restart policy. `unless-stopped` restarts a service whatever its exit code,
 # which is how the restart action works: the service exits itself, Docker starts
@@ -54,6 +55,7 @@ x-service: &service
 services:
   ledger:
     <<: *service
+    networks: [prod, bao]
     build: .  # builds simprod:local for all of them
     command: ["python", "-m", "simprod.ledger"]
     environment:
@@ -68,24 +70,22 @@ services:
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
     volumes:
-      - ./.bao/verify.token:/run/bao/verify.token:ro
-    depends_on:
-      openbao: {condition: service_healthy}
+      - ../../infra/openbao/.bao/verify.token:/run/bao/verify.token:ro
 
   notifications:
     <<: *service
+    networks: [prod, bao]
     command: ["python", "-m", "simprod.notifications"]
     environment:
       NOTIFY_SERVICE_MS: ${NOTIFY_SERVICE_MS:-5}
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
     volumes:
-      - ./.bao/verify.token:/run/bao/verify.token:ro
-    depends_on:
-      openbao: {condition: service_healthy}
+      - ../../infra/openbao/.bao/verify.token:/run/bao/verify.token:ro
 
   gateway:
     <<: *service
+    networks: [prod, bao]
     command: ["python", "-m", "simprod.gateway"]
     environment:
       GATEWAY_TIMEOUT_MS: ${GATEWAY_TIMEOUT_MS:-500}
@@ -101,11 +101,10 @@ services:
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN_FILE: /run/bao/verify.token
     volumes:
-      - ./.bao/verify.token:/run/bao/verify.token:ro
+      - ../../infra/openbao/.bao/verify.token:/run/bao/verify.token:ro
     depends_on:
       ledger: {condition: service_healthy}
       notifications: {condition: service_healthy}
-      openbao: {condition: service_healthy}
 
   edge:
     <<: *service
@@ -115,32 +114,6 @@ services:
       - "127.0.0.1:8100:8000"
     depends_on:
       gateway: {condition: service_healthy}
-
-  # The vault (src/simprod/vault.py): a real server with in-memory storage
-  # (openbao/simprod.hcl), so a restart starts it empty and sealed. Not dev mode,
-  # which prints its root token and unseal key to this log. `make sim-up`
-  # initialises and unseals it through the API. On both networks, like the edge:
-  # the services reach it inside, the harness signs from the host on 127.0.0.1:8200.
-  openbao:
-    build: ./openbao
-    image: simprod-openbao:local
-    init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
-    command: ["server", "-config=/openbao/config/simprod.hcl"]
-    environment:
-      SKIP_SETCAP: "true"
-    networks: [prod, outside]
-    ports:
-      - "127.0.0.1:8200:8200"
-    healthcheck:
-      # Healthy once it serves, sealed or not: `make sim-up` initialises it after compose is up.
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8200/v1/sys/health?uninitcode=200&sealedcode=200"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
   # Customers all the time, for storms (src/simprod/customers.py), and the
   # runaway client of the hot-shard fault on its sealed port 9000. Profile
@@ -179,3 +152,7 @@ networks:
   prod:
     internal: true
   outside: {}
+  # The vault's network (infra/openbao/docker-compose.yml), made by `make up`.
+  bao:
+    name: wyld3rness-bao
+    external: true

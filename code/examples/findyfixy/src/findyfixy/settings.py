@@ -75,7 +75,7 @@ def read_models() -> Models:
 def optional_models() -> Models | None:
     """The configured models, or None when small or large is unset.
 
-    For commands that still work without models (`make obs-prices`).
+    For commands that still work without models (the price registration in `make up`).
     """
     small, large = os.environ.get("SMALL_MODEL"), os.environ.get("LARGE_MODEL")
     if not (small and large):
@@ -102,7 +102,7 @@ def read_tracing(stack_env: Path | None = None) -> TraceConfig | None:
     raises `MissingEnvironment` naming the other, because half a config is a
     mistake, not a choice. Otherwise, and only for the local host, the
     project keys the local stack was started with, from `stack_env` (default
-    `code/infra/langfuse/.env`, written by `make obs-secrets`), so nobody
+    `code/infra/langfuse/.env`, written once by `make up`), so nobody
     copies a secret by hand. Those keys are never sent to another host. No
     keys anywhere means off: tracing is optional. `TRACE_USER` names who ran
     it (every trace's `user.id`), default "local" until Day 7's login.
