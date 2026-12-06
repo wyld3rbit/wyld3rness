@@ -47,3 +47,12 @@ def test_unknown_token_counts_are_charged_the_reservation() -> None:
     budget = Budget(1.0, [PRICE])
     r = budget.reserve("qwen3:4b-instruct", "x", 10)
     assert budget.settle(r, None, 5).cost_usd == r.usd and budget.spent_usd == r.usd
+
+
+def test_each_settled_call_is_handed_to_on_charge_once_after_it_is_counted() -> None:
+    seen: list[tuple[float, float]] = []
+    budget = Budget(1.0, [PRICE])
+    budget.on_charge = lambda c: seen.append((c.cost_usd, budget.spent_usd))
+    budget.settle(budget.reserve("qwen3:4b-instruct", "x", 10), 3, 2)
+    budget.settle(budget.reserve("qwen3:4b-instruct", "x", 10), None, None)
+    assert len(seen) == 2 and seen[-1][1] == pytest.approx(budget.spent_usd)  # counted before it is handed on

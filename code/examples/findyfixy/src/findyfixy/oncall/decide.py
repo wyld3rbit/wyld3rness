@@ -73,8 +73,11 @@ def budgeted(
         held = budget.reserve(model, prompt, max_output_tokens)
         try:
             reply = ask(model, prompt, max_output_tokens=max_output_tokens)
-        except BaseException:
-            budget.settle(held, None, None)  # a call that may have run is charged in full
+        except BaseException as err:
+            try:
+                budget.settle(held, None, None)  # a call that may have run is charged in full
+            except Exception as write_err:  # recording the charge failed too: keep the call's own error first
+                err.add_note(f"recording its charge also failed: {type(write_err).__name__}: {write_err}")
             raise
         tokens = (reply.input_tokens, reply.output_tokens) if isinstance(reply, Reply) else (None, None)
         budget.settle(held, *tokens)

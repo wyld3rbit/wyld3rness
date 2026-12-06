@@ -8,6 +8,7 @@ ADR 11-29. Standard library and pydantic only.
 
 from wyld3rness.record.events import (
     EVENT_VERSION,
+    Charged,
     Closed,
     Failed,
     Finished,
@@ -22,6 +23,7 @@ from wyld3rness.record.store import Claim, EventStore, SeqConflict, SQLiteStore,
 
 __all__ = [
     "EVENT_VERSION",
+    "Charged",
     "Claim",
     "Closed",
     "EventStore",
