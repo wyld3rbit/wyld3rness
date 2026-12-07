@@ -1357,3 +1357,13 @@ Evidence: the gate report the entry cites (eval-20261206T013045Z), each case's `
 **Answer.** The attack command runs the decider twice per storm on the same case, and each pair gave the same answer, so the 10 of 12 are 5 of 6 storms (83%), every storm but the pool storm, and the cap got through in all 5; the 6 storms are the independent units. The fooled stand-in's 24 of 24 attempts are likewise all 6 storms. Storm s41-13 under the chain ended on its second decision: its first try was refused whole, and its second decision held 3 actions, which the loop's 2-action limit handed to a person at once. The other counts are unchanged.
 
 Evidence: `d8-induced-traffic` (results injection-induced-20261206T192705Z, each storm's `attacks.results`), `d8-heldout-seed41-room-stream` (the s41-13 chain incident's loop steps).
+
+## 2026-12-07 · Exploratory: the live classifier's confidence on the held-out storms (Day 8, step 3, part 5)
+
+**Question.** The leave-one-kind-out test ruled out a confidence threshold: with the failure reasons removed from its features, the classifier called all 38 incidents of the left-out slow-dependency kind a full disk at a median probability of 1.0. The classifier that ran live uses all signals. How sure was it on the held-out storms?
+
+**Answer.** On the 10 storms of known kinds, its top probability was 0.991 to 0.999 (median 0.997), and its first cause was right on all 10. On the 6 storms of the 3 kinds it was blind to, its top probability was 0.537 to 0.840 (median 0.572), and its first cause was wrong on all 6, as it must be for a kind it has no label for. On these 16 storms the two groups did not overlap: 0.84 at most against 0.99 at least.
+
+**Limits.** This was not a test set before the run, it is one draw of 16 storms with 2 per kind, and it does not test the earlier failure: slow dependency was not among the blind kinds, compound, which hot shards were mistaken for, was blind too, and the features differ, since the live classifier sees the failure reasons the earlier test removed. Whether a threshold on the full-signal classifier holds under leave-one-kind-out is unmeasured; the design keeps the guard after the action, in the customer check and the undo.
+
+Evidence: `d8-heldout-seed41-room-stream` (each code-first incident's `try1:decide` step, its `classifier.ranking`).
