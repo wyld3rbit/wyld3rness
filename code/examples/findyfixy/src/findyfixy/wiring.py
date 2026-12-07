@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from findyfixy.retrieval.ingest import Embedder
     from findyfixy.retrieval.retrieve import Retriever, Stage
     from findyfixy.triage.graph import Recall
+    from wyld3rness.loop.search import CauseRanker
     from wyld3rness.trace.tracing import Tracing
 
 
@@ -45,6 +46,24 @@ def connect() -> "Connection":
     conn = psycopg.connect(database_url(), autocommit=True)
     register_vector(conn)
     return conn
+
+
+def cause_ranker(blind: Sequence[str] = ()) -> "CauseRanker":
+    """The ranker code answers an incident's first try with: swap it here for your own (ADR 12-01, Part 11).
+
+    FindyFixy's default is a logistic regression fit on the recorded incidents
+    (findyfixy/retrieval/classify.py). Any trained model or ensemble with the
+    harness's `CauseRanker` method plugs in by returning it from this function,
+    for the live loop and the eval alike. `blind` names causes to leave out of
+    training: the held-out experiment uses it to stand in for a model that has
+    never seen a kind, so a replacement should honor it too. A plain import
+    here, never a dynamic one, keeps the swapped model inside what the gate's
+    attestation follows, so a new ranker reruns the gate.
+    """
+    from findyfixy.recorded import read_recorded
+    from findyfixy.retrieval.classify import CauseClassifier
+
+    return CauseClassifier([r for r in read_recorded() if r["cause"] not in set(blind)])
 
 
 def build_retriever(

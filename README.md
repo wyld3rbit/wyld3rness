@@ -41,7 +41,7 @@ make console      # the incident room: each action the loop claims beside the se
 make eval         # score FindyFixy on the golden cases, test incidents with reference answers, through the eval gate (live models, minutes)
 make diagnose     # one live incident from simprod: code gathers the context, then the model diagnoses
 make oncall       # simprod storms with FindyFixy's loop acting: check, sign, act, verify, keep or undo (code first, then the model, by default; DECIDER=model for the model alone, DECIDER=chain for the runbook first)
-make oncall-test SEED=3 STORMS=2   # the experiment: each storm under doing nothing, the runbook, the model, the chain (the runbook first, then the model when it has no rule or its fix fails), and the chain applying the allowed part of a refused decision
+make oncall-test SEED=3 STORMS=3   # the experiment: each storm under doing nothing, the chain (the runbook first, then the model), and code first (code's ranker, then the model when its fix fails)
 make oncall-results FILE=examples/simprod/results/experiment-<timestamp>.json   # its table and tests, from the saved file (FILE is relative to code/)
 make injection    # attacks planted where an outsider writes: does anything harmful get through the policy?
 make test         # the harness and FindyFixy tests, with fakes, about a minute

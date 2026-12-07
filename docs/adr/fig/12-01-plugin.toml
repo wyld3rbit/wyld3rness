@@ -1,0 +1,85 @@
+# ADR 12-01, Part 11 (Day 8): code's ranker is a port, so an adopter's own trained model or ensemble answers first. Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "ADR 12-01, Part 11: the harness defines the port, a ranker that takes an incident's signals and returns causes with probabilities, best first; the app wires one ranker in one function; FindyFixy's default is a logistic regression over its recorded incidents, and an adopter returns their own trained model or ensemble there instead; code's first answer and the gate both read whatever that function returns. Solid is built, dashed is an adopter's own."
+width = 1120
+height = 300
+
+[[zone]]
+label = "the app: one function picks the ranker"
+x = 20
+y = 20
+w = 520
+h = 260
+
+[[zone]]
+label = "the harness: the port, the order, the check"
+kind = "harness"
+x = 560
+y = 20
+w = 540
+h = 260
+
+[[box]]
+id = "default"
+name = "Default ranker"
+sub = "logistic regression"
+icon = "Recall"
+x = 50
+y = 60
+status = "built"
+
+[[box]]
+id = "yours"
+name = "Your ranker"
+sub = "a model or ensemble"
+icon = "Small model"
+x = 50
+y = 180
+status = "planned"
+
+[[box]]
+id = "wiring"
+name = "cause_ranker()"
+sub = "returns one of them"
+icon = "Route"
+x = 300
+y = 120
+status = "built"
+
+[[box]]
+id = "port"
+name = "Ranker port"
+sub = "signals in, causes out"
+icon = "Policy"
+x = 600
+y = 120
+status = "built"
+
+[[box]]
+id = "first"
+name = "First try"
+sub = "usual fix, customer check"
+icon = "Validate"
+x = 860
+y = 120
+status = "built"
+
+[[edge]]
+from = "default"
+to = "wiring"
+label = "today"
+
+[[edge]]
+from = "yours"
+to = "wiring"
+label = "swap"
+
+[[edge]]
+from = "wiring"
+to = "port"
+label = "ranker"
+
+[[edge]]
+from = "port"
+to = "first"
+label = "ranked causes"

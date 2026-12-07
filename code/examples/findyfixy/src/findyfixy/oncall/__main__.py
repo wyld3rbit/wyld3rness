@@ -21,8 +21,9 @@ the summary names them. `--decider` is code first (the harness's
 `Fallthrough`: the classifier's answer first, the model on every try after;
 the default, ADR 12-01, Part 10), the model alone, the runbook alone, or the
 chain (the runbook's rule first, the model on what it does not fix);
-`--runbook-blind` removes the runbook's rules for the named causes, fixed for
-the whole run and never told which storm is which.
+`--runbook-blind` removes the runbook's rules for the named causes and
+`--classifier-blind` leaves them out of code's ranker's training, each fixed
+for the whole run and never told which storm is which.
 """
 
 from __future__ import annotations
@@ -68,19 +69,20 @@ def summary(
     decider: str | None = None,
     blind: Sequence[str] = (),
     spend: Mapping[str, Any] | None = None,
+    classifier_blind: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The outcome as one JSON object; times on the wall clock, so the driver can put them on its own. Pure.
 
     With `config`, it also names the loop's settings an experiment compares
     (`partial`, `early`), so a result file says which rules produced it; with
-    `decider`, which decider ran, the causes its runbook was blind to, and for
+    `decider`, which decider ran, the causes its runbook and its ranker were blind to, and for
     each try which decider answered it (`decided_by`: in an order of two, the
     classifier or the runbook, or the model; otherwise the decider itself). With `spend`, what the
     incident's model calls cost against its limit (`wyld3rness.record.spend`; a runbook alone makes none).
     """
     settings: dict[str, Any] = {} if config is None else {"partial": config.partial, "early": config.early}
     if decider is not None:
-        settings.update(decider=decider, runbook_blind=list(blind))
+        settings.update(decider=decider, runbook_blind=list(blind), classifier_blind=list(classifier_blind))
     if spend is not None:
         settings.update(spend)
     return {
@@ -143,6 +145,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="CAUSE,CAUSE",
         help="causes the runbook has no rule for (comma list); code first and the model alone ignore it",
     )
+    p.add_argument(
+        "--classifier-blind",
+        type=blind_kinds,
+        default=(),
+        metavar="CAUSE,CAUSE",
+        help="causes code's ranker is not trained on (comma list), standing in for a model that never saw them; "
+        "only code first reads it",
+    )
     p.add_argument("--budget-usd", type=float, default=BUDGET_USD)
     p.add_argument("--deadline", type=float, default=DEADLINE_S, help="no new try after this many seconds")
     p.add_argument(
@@ -178,10 +188,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.decider == "chain":
             decider = Fallthrough(rulebook, model, "runbook", "model")
         else:
-            from findyfixy.recorded import read_recorded
-            from findyfixy.retrieval.classify import CauseClassifier
+            from findyfixy.wiring import cause_ranker
 
-            code = ClassifierDecider(live_signals, simprod.customers_rate, CauseClassifier(read_recorded()))
+            ranker = cause_ranker(args.classifier_blind)
+            code = ClassifierDecider(live_signals, simprod.customers_rate, ranker)
             decider = Fallthrough(code, model, "classifier", "model")
     signer = ActuatorSigns()  # holds no key: the actuator signs
     config = LoopConfig(
@@ -200,7 +210,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             spend = incident_spend(journal.events)  # from the log, so a restart counts the crashed run's calls too
     finally:
         scraper.stop()
-    print(json.dumps(summary(out, start_unix, config, args.decider, args.runbook_blind, spend)), flush=True)
+    line = summary(out, start_unix, config, args.decider, args.runbook_blind, spend, args.classifier_blind)
+    print(json.dumps(line), flush=True)
     return 0 if out.resolved else 1
 
 
