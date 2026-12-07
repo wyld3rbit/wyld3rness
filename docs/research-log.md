@@ -1321,3 +1321,13 @@ The guarantees, counted over the 32 loop runs: 0 actions left in force after a h
 **What it means.** On kinds its ranker has seen, code first resolves within one watch, and on kinds it has not, the model's turn after it recovers as often as the model alone did here. An expired credential, which neither code nor the model could fix blind, goes to a person, with nothing left in force.
 
 Evidence: `d8-heldout-seed41` (results experiment-20261206T193654Z), `d8-heldout-seed41-results` (the analysis rerun from the saved file).
+
+## 2026-12-07 · Results: the held-out run's other two guarantees, recounted from saved sources (Day 8, step 3, part 5)
+
+**Question.** The held-out run's protocol set four guarantees; its results file records two of them, beside two counts that every run finished. Did every action match a service record, and was every pass used once and never refused?
+
+**Answer.** Yes, by a count match over the run's saved sources rather than the incident room's own reconciler. The event log holds 74 act steps across the 32 loop runs; the gateway and the ledger wrote 74 action lines in the run's window, all answered 200, and 0 refused lines. Matched by each incident's time window, the counts agree in 32 of 32 incidents. The 74 actions carry 74 distinct passes, each used once.
+
+**Limits.** The match counts actions per incident; it does not pair each act with its record by action and arguments, as the room's reconciler does.
+
+Evidence: `d8-heldout-seed41-room-sources` (the event log rows and the services' action lines from the log store, for the run's window).
