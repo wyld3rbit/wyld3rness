@@ -1341,3 +1341,11 @@ Evidence: `d8-heldout-seed41-room-sources` (the event log rows and the services'
 **Limits.** The replay recomputes the checks with the room's code over saved data; the room did not show them live during the run.
 
 Evidence: `d8-heldout-seed41-room-stream` (the rebuilt room stream and its checks), `d8-heldout-seed41` (results experiment-20261206T193654Z, each run's `loop.reason`).
+
+## 2026-12-07 · Correction: where the model's fix misses at the gate fell (Day 8, step 3, part 2)
+
+**Question.** The gate entry for code first says the model's fix misses "were 9 full disks, 1 hot shard and 1 compound fault on the queue path". On which path was each?
+
+**Answer.** Of the 11 misses, 5 full disks and the compound fault were on the queue path; 4 full disks and the hot shard were on the direct path. The counts and the 69 of 80 are unchanged.
+
+Evidence: the gate report the entry cites (eval-20261206T013045Z), each case's `path` and the model's fix in `search.second` against `expected_fix`.
