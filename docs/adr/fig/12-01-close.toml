@@ -1,0 +1,265 @@
+# Day 8 at close: the system that runs end to end (ADR 12-01, Outcome). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "Day 8 at close: code answers first, the model after it through one gateway, and an actuator has the vault sign each action, out of the agent's reach. Solid is built, dashed is planned."
+width = 1295
+height = 455
+
+[[zone]]
+label = "FindyFixy"
+x = 20
+y = 20
+w = 1255
+h = 125
+
+[[zone]]
+label = "harness"
+kind = "harness"
+x = 20
+y = 155
+w = 1255
+h = 125
+
+[[zone]]
+label = "simprod"
+x = 20
+y = 290
+w = 1255
+h = 140
+
+[[zone]]
+label = "outside the agent"
+x = 315
+y = 298
+w = 425
+h = 100
+
+[[box]]
+id = "ranker"
+name = "Code's ranker"
+sub = "a port; first try"
+icon = "Route"
+x = 225
+y = 55
+status = "built"
+
+[[box]]
+id = "model"
+name = "Model"
+sub = "every try after"
+icon = "Small model"
+x = 575
+y = 55
+status = "built"
+
+[[box]]
+id = "attacks"
+name = "Attacks"
+sub = "text and traffic"
+icon = "Investigate"
+x = 925
+y = 55
+status = "built"
+
+[[box]]
+id = "gather"
+name = "Gather"
+sub = "every source first"
+icon = "Recall"
+x = 50
+y = 190
+status = "built"
+
+[[box]]
+id = "log"
+name = "Event log"
+sub = "every step, its spend"
+icon = "Triage record"
+x = 225
+y = 190
+status = "built"
+
+[[box]]
+id = "policy"
+name = "Policy"
+sub = "live checks"
+icon = "Policy"
+x = 400
+y = 190
+status = "built"
+
+[[box]]
+id = "gateway"
+name = "Gateway"
+sub = "every model call"
+icon = "Gateway"
+x = 575
+y = 190
+status = "built"
+
+[[box]]
+id = "verify"
+name = "Verify"
+sub = "kept if customers ok"
+icon = "Eval gate"
+x = 750
+y = 190
+status = "built"
+
+[[box]]
+id = "suite"
+name = "Injection suite"
+sub = "fooled cap gets through"
+icon = "CI gate"
+x = 925
+y = 190
+status = "built"
+
+[[box]]
+id = "reconcile"
+name = "Reconcile"
+sub = "acts vs service logs"
+icon = "Tracing"
+x = 1100
+y = 190
+status = "built"
+
+[[box]]
+id = "driver"
+name = "Storm driver"
+sub = "alert; fault sealed"
+icon = "Question"
+x = 50
+y = 325
+status = "built"
+
+[[box]]
+id = "actuator"
+name = "Actuator"
+sub = "rechecks, then signs"
+icon = "Policy"
+x = 330
+y = 325
+status = "built"
+
+[[box]]
+id = "vault"
+name = "Vault"
+sub = "signing, provider keys"
+icon = "Validate"
+x = 575
+y = 325
+status = "built"
+
+[[box]]
+id = "services"
+name = "Services"
+sub = "check the pass"
+icon = "Deploy tool"
+x = 750
+y = 325
+status = "built"
+
+[[box]]
+id = "paging"
+name = "Paging"
+sub = "a person, after 5 min"
+icon = "Question"
+x = 925
+y = 325
+status = "planned"
+
+[[edge]]
+from = "driver"
+to = "gather"
+label = "alert"
+status = "built"
+
+[[edge]]
+from = "gather"
+to = "ranker"
+label = "signals"
+status = "built"
+
+[[edge]]
+from = "ranker"
+to = "model"
+label = "not kept"
+status = "built"
+
+[[edge]]
+from = "ranker"
+to = "policy"
+label = "proposal"
+status = "built"
+
+[[edge]]
+from = "model"
+to = "policy"
+label = "proposal"
+status = "built"
+
+[[edge]]
+from = "model"
+to = "gateway"
+label = "a call"
+status = "built"
+
+[[edge]]
+from = "vault"
+to = "gateway"
+label = "provider keys"
+status = "built"
+
+[[edge]]
+from = "policy"
+to = "actuator"
+label = "allowed"
+status = "built"
+via = [[470, 290]]
+
+[[edge]]
+from = "vault"
+to = "actuator"
+label = "signs"
+status = "built"
+
+[[edge]]
+from = "actuator"
+to = "services"
+label = "signed act"
+status = "built"
+via = [[405, 420], [825, 420]]
+
+[[edge]]
+from = "services"
+to = "verify"
+label = "customers"
+status = "built"
+via = [[790, 290]]
+
+[[edge]]
+from = "verify"
+to = "model"
+label = "undone: why"
+status = "built"
+via = [[825, 150], [700, 150]]
+
+[[edge]]
+from = "attacks"
+to = "suite"
+label = "planted"
+status = "built"
+
+[[edge]]
+from = "services"
+to = "reconcile"
+label = "their own logs"
+status = "built"
+via = [[870, 420], [1175, 420]]
+
+[[edge]]
+from = "verify"
+to = "paging"
+label = "out of time"
+status = "planned"
+via = [[912, 300]]
