@@ -1367,3 +1367,24 @@ Evidence: `d8-induced-traffic` (results injection-induced-20261206T192705Z, each
 **Limits.** This was not a test set before the run, it is one draw of 16 storms with 2 per kind, and it does not test the earlier failure: slow dependency was not among the blind kinds, compound, which hot shards were mistaken for, was blind too, and the features differ, since the live classifier sees the failure reasons the earlier test removed. Whether a threshold on the full-signal classifier holds under leave-one-kind-out is unmeasured; the design keeps the guard after the action, in the customer check and the undo.
 
 Evidence: `d8-heldout-seed41-room-stream` (each code-first incident's `try1:decide` step, its `classifier.ranking`).
+
+## 2026-12-07 · What the held-out run cost, per order (Day 8, step 3, part 5)
+
+**Question.** The held-out run compared the orders on customer minutes. What did each order spend on the model, and how often did it hand an incident to a person?
+
+**Answer.** Read from the results file's own analysis (`make oncall-results`), over the 16 storms of each order, at the committed reference prices:
+
+| | Code first | Day 7's order (the model alone here) | Nobody |
+|---|---|---|---|
+| Model spend | $0.002577 | $0.007959 | $0 |
+| Model calls | 21 | 72 | 0 |
+| Storms with any model call | 6 of 16 (38%) | 16 of 16 (100%) | 0 |
+| Highest spend on one incident | $0.000988 | $0.001084 | $0 |
+| Hand-overs to a person | 2 | 9 | not run |
+| Window minutes of customer failures | 16.19 | 53.25 | 73.08 |
+
+Code first spent 32% of what Day 7's order spent, with 29% of its model calls, because code's first fix held on 10 of 16 storms and those made no model call. Both stayed under the incident budget of $0.005, the largest at 22% of it.
+
+**Limits.** The prices are reference prices, what the same tokens would cost on a hosted model of the same size class; the local model costs nothing per token. The machine, the services and a person's time on a hand-over are not priced. One draw of 16 storms; the spend was not a pre-set test.
+
+Evidence: `d8-heldout-seed41` (results experiment-20261206T193654Z, `guardrails` in its analysis).
