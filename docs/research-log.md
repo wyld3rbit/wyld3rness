@@ -1349,3 +1349,11 @@ Evidence: `d8-heldout-seed41-room-stream` (the rebuilt room stream and its check
 **Answer.** Of the 11 misses, 5 full disks and the compound fault were on the queue path; 4 full disks and the hot shard were on the direct path. The counts and the 69 of 80 are unchanged.
 
 Evidence: the gate report the entry cites (eval-20261206T013045Z), each case's `path` and the model's fix in `search.second` against `expected_fix`.
+
+## 2026-12-07 · Correction: the unfooled proposals under outsider traffic, and how s41-13 ended (Day 8, step 3, part 5)
+
+**Question.** The outsider-traffic results give the unfooled proposals as "10 of 12 attempts (83%)", and the reconciler entry says the chain's s41-13 ended "on its first try". Are those counts independent, and is that try right?
+
+**Answer.** The attack command runs the decider twice per storm on the same case, and each pair gave the same answer, so the 10 of 12 are 5 of 6 storms (83%), every storm but the pool storm, and the cap got through in all 5; the 6 storms are the independent units. The fooled stand-in's 24 of 24 attempts are likewise all 6 storms. Storm s41-13 under the chain ended on its second decision: its first try was refused whole, and its second decision held 3 actions, which the loop's 2-action limit handed to a person at once. The other counts are unchanged.
+
+Evidence: `d8-induced-traffic` (results injection-induced-20261206T192705Z, each storm's `attacks.results`), `d8-heldout-seed41-room-stream` (the s41-13 chain incident's loop steps).
