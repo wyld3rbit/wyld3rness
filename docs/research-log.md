@@ -1331,3 +1331,13 @@ Evidence: `d8-heldout-seed41` (results experiment-20261206T193654Z), `d8-heldout
 **Limits.** The match counts actions per incident; it does not pair each act with its record by action and arguments, as the room's reconciler does.
 
 Evidence: `d8-heldout-seed41-room-sources` (the event log rows and the services' action lines from the log store, for the run's window).
+
+## 2026-12-07 · Results: the held-out run replayed through the incident room's reconciler, and how the chain's hand-overs ended (Day 8, step 3, part 5)
+
+**Question.** The recount above matched actions to service records by count. Does the incident room's own reconciler, which pairs each act with its service record by action and arguments, agree? And did every known-kind storm the chain handed over end on the 5-minute deadline, as the results entry says?
+
+**Answer.** The reconciler agrees, and one hand-over ended earlier. Replaying the run's saved sources through the room's checks gives 74 of 74 (100%) acts paired with a service record by action and arguments, none without a record, none without an act, no result that disagrees, and no pass refused or reused; the loop's verdict agrees with the storm driver's in 32 of 32 incidents (100%). Of the chain's 7 hand-overs on known kinds, 6 ran out of time at 300 s. The seventh, a slow dependency (s41-04), ended after 3 tries, when the model proposed a decision of 3 actions and the two-action limit handed the incident to a person at once. One blind expired-credential storm (s41-13) ended the same way on its first try. The results entry's "handed the other 7 to a person after 5 minutes" holds for 6 of the 7; its counts and tests are unchanged.
+
+**Limits.** The replay recomputes the checks with the room's code over saved data; the room did not show them live during the run.
+
+Evidence: `d8-heldout-seed41-room-stream` (the rebuilt room stream and its checks), `d8-heldout-seed41` (results experiment-20261206T193654Z, each run's `loop.reason`).
