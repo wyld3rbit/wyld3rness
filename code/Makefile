@@ -217,13 +217,14 @@ LIVE_EVENTS := examples/simprod/results/live-events.jsonl
 # verifies on what customers see, keeps or undoes and retries, every step in the event log. The
 # driver judges each storm with its own scraper and compares (agree). STORMS and
 # SEED default to one storm of each kind from the pilot's seed (never a held-out
-# one); DECIDER=runbook runs the no-model runbook instead, DECIDER=chain the runbook
-# first and the model on what it does not fix. Needs `make up` (simprod, the vault, the
-# actuator, the database) and Ollama.
+# one). By default code answers first (a classifier trained on the recorded incidents, then
+# its cause's usual fix) and the model answers every try after; DECIDER=model runs the model
+# alone, DECIDER=runbook the no-model runbook, DECIDER=chain the runbook first and the model on
+# what it does not fix. Needs `make up` (simprod, the vault, the actuator, the database) and Ollama.
 #   make oncall STORMS=2 DECIDER=runbook
 oncall:
 	$(AGENT_PROBE)
-	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),model)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
+	$(RUN) python -m simprod.controls loop --events-file $(LIVE_EVENTS) $(AGENT_VIEW) --loop-cmd "$(AGENT_RUN) python -m findyfixy.oncall --decider $(or $(DECIDER),code)" $(if $(STORMS),--storms $(STORMS)) $(if $(SEED),--seed $(SEED))
 
 # oncall-test: the experiment. Every storm runs under five arms, in an order drawn per storm
 # from SEED: nobody; the runbook alone; the model alone; the chain (the runbook's rule first,

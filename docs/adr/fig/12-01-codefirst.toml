@@ -1,0 +1,118 @@
+# ADR 12-01, Part 10 (Day 8, step 3, part 5): code answers first from memory, the model answers when code's fix fails (ADR 12-01). Drawn by tools/diagram.py; edit this file, not the picture.
+# A box is solid when its code exists, dashed when it is planned.
+caption = "ADR 12-01, Part 10: a classifier trained on the recorded incidents names the cause and code takes that cause's usual fix, with each target read from the case; the fix goes through the policy and the customer check as every fix does; when customers do not recover it is undone, and the model answers next, told what code tried and what customers showed. Solid is built, dashed is planned."
+width = 1120
+height = 460
+
+[[zone]]
+label = "first try: code"
+kind = "harness"
+x = 20
+y = 20
+w = 520
+h = 420
+
+[[zone]]
+label = "the loop, unchanged"
+x = 560
+y = 20
+w = 540
+h = 420
+
+[[box]]
+id = "case"
+name = "Gathered case"
+sub = "metrics and deploys, now"
+icon = "Question"
+x = 50
+y = 60
+status = "built"
+
+[[box]]
+id = "classifier"
+name = "Classifier"
+sub = "learned from 217 incidents"
+icon = "Recall"
+x = 300
+y = 60
+status = "built"
+
+[[box]]
+id = "fix"
+name = "Usual fix"
+sub = "targets read from the case"
+icon = "Triage record"
+x = 300
+y = 280
+status = "built"
+
+[[box]]
+id = "policy"
+name = "Policy, pass, apply"
+sub = "the same as every fix"
+icon = "Policy"
+x = 600
+y = 60
+status = "built"
+
+[[box]]
+id = "customers"
+name = "Customer check"
+sub = "keep, or undo"
+icon = "Validate"
+x = 860
+y = 60
+status = "built"
+
+[[box]]
+id = "model"
+name = "Model"
+sub = "told what code tried"
+icon = "Small model"
+x = 860
+y = 280
+status = "built"
+
+[[box]]
+id = "person"
+name = "Hand over"
+sub = "after 5 minutes"
+icon = "Human review"
+x = 600
+y = 280
+status = "built"
+
+[[edge]]
+from = "case"
+to = "classifier"
+label = "numbers"
+
+[[edge]]
+from = "classifier"
+to = "fix"
+label = "top cause"
+
+[[edge]]
+from = "fix"
+to = "policy"
+label = "try 1"
+
+[[edge]]
+from = "policy"
+to = "customers"
+label = "applied"
+
+[[edge]]
+from = "customers"
+to = "model"
+label = "undone"
+
+[[edge]]
+from = "model"
+to = "policy"
+label = "try 2"
+
+[[edge]]
+from = "model"
+to = "person"
+label = "out of time"

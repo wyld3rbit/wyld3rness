@@ -117,5 +117,5 @@ strict = true
 
 # Libraries that ship no type information.
 [[tool.mypy.overrides]]
-module = ["rank_bm25", "pgvector.*", "sentence_transformers.*"]
+module = ["rank_bm25", "pgvector.*", "sentence_transformers.*", "sklearn.*"]
 ignore_missing_imports = true

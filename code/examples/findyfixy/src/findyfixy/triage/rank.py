@@ -10,8 +10,7 @@ Why several causes, each with its own fix
     One cause with a confidence gives code nothing to test: the confidence did
     not track being right (Day 7). Two or three causes, each with the service
     it blames and the fix it implies, can each be checked against the live
-    system, and the next one is ready when the first fix does not hold, with
-    no second model call.
+    system.
 
 Why at most two actions
     The loop applies at most two actions together. The single diagnosis
