@@ -1386,3 +1386,21 @@ The spend is the full-precision figure behind the results entry's rounded one. C
 **Limits.** The prices are reference prices, what the same tokens would cost on a hosted model of the same size class; the local model costs nothing per token. The machine, the services and a person's time on a hand-over are not priced. One draw of 16 storms; the spend was not a pre-set test.
 
 Evidence: `d8-heldout-seed41-results` (the spend, from the analysis `make oncall-results` prints), `d8-heldout-seed41` (results experiment-20261206T193654Z: each run's `loop.model_calls` and `loop.spent_usd`, summed).
+
+## 2026-12-07 · Exploratory: the held-out run's model work in tokens and model time, per order (Day 8, step 3, part 5)
+
+**Question.** The entry above prices each order's model use. In quantities that do not depend on a price, how much model work did each order do, how much of it bought a fix, and where did the difference fall?
+
+**Answer.** From the event log's charge records, one per model call (tokens as the gateway reported them; model time from the step's start to its charge):
+
+| Over the 16 storms of each order | Code first | Day 7's order | Code first as a share |
+|---|---|---|---|
+| Tokens, input and output | 48,577 | 154,240 | 31% |
+| Model time | 795 s | 2,766 s | 29% |
+| Storms fixed per 100,000 tokens | 28.8 | 4.5 | 6.4 times as many |
+
+The difference fell on the known kinds, where code first made no call (entry above) and Day 7's order spent 115,004 tokens and 2,079 s of model time on its 10 storms, a median of 15,215 tokens a storm. The 5-minute deadline bounds a storm's model work: the largest storm used 20,779 tokens. On the 6 storms of unseen kinds, both orders called the model, at a median of 3,201 tokens a storm under code first and 4,041 under Day 7's order. Code first's total there was higher, 48,577 tokens against 39,236, because of one storm: on s41-13 Day 7's order handed over on its second decision, after 3,955 tokens, and code first ran 19,014 tokens to the deadline. Without s41-13, code first used 29,563 tokens and Day 7's order 35,281.
+
+**Limits.** One draw of 16 storms, not a pre-set test. Model time is wall time from the loop to a local model on the host, with the services in a 2-CPU container virtual machine, so its seconds hold for this setup only; its shares hold where calls cost about the same, as they did here (a median of 37 s a call under code first, 36 s under Day 7's order).
+
+Evidence: `d8-heldout-seed41-room-sources` (the event log's `charged` rows: `input_tokens`, `output_tokens`, and `at` against the step's `started` row), `d8-heldout-seed41` (results experiment-20261206T193654Z: `recovered`, `window_minutes`, `storm.kind` in `classifier_blind`).
