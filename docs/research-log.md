@@ -1307,7 +1307,7 @@ H1 uses the exact sign-flip test on the paired differences with a seeded bootstr
 | H1: code first vs the chain, window minutes, all 16 storms | mean −2.32 min a storm, 95% interval [−3.58, −1.16], sign-flip p = 0.0004; recovered 7 won, 0 lost (exact p = 0.016) | p < 0.05 and mean < 0 | pass |
 | H2: code first vs the chain, recovered, the 6 blind storms | 0 won, 0 lost; mean −0.04 min, interval [−0.10, 0.02] | losses ≤ wins | pass |
 
-The guarantees, counted over the 32 loop runs: 0 actions left in force after a hand-over, 0 runs over budget, 0 runs without a loop summary, 0 runs not judged. Zero in 32 bounds each rate below 8.9% (one-sided 95%). Model spend: $0.0080 under the chain over 16 runs, $0.0026 under code first over the 6 runs where the model answered. The other two the protocol set, passes refused or reused and actions with no matching service record, were not counted for this run.
+The guarantees, counted over the 32 loop runs: 0 actions left in force after a hand-over, 0 runs over budget, 0 runs without a loop summary, 0 runs not judged. Zero in 32 bounds each rate at or below 8.9% (one-sided 95%). Model spend: $0.0080 under the chain over 16 runs, $0.0026 under code first over the 6 runs where the model answered. The other two the protocol set, passes refused or reused and actions with no matching service record, were not counted for this run.
 
 **Per storm, by kind.**
 
@@ -1326,7 +1326,7 @@ Evidence: `d8-heldout-seed41` (results experiment-20261206T193654Z), `d8-heldout
 
 **Question.** The held-out run's protocol set four guarantees; its results file records two of them, beside two counts that every run finished. Did every action match a service record, and was every pass used once and never refused?
 
-**Answer.** Yes, by a count match over the run's saved sources rather than the incident room's own reconciler. The event log holds 74 act steps across the 32 loop runs; the gateway and the ledger wrote 74 action lines in the run's window, all answered 200, and 0 refused lines. Matched by each incident's time window, the counts agree in 32 of 32 incidents. The 74 actions carry 74 distinct passes, each used once.
+**Answer.** Yes, by a count match over the run's saved sources rather than the incident room's own reconciler. The event log holds 74 act steps across the 32 loop runs, 52 actions and 22 undos; the gateway and the ledger wrote 74 action lines in the run's window, all answered 200, and 0 refused lines. Matched by each incident's time window, the counts agree in 32 of 32 incidents. The 74 actions and undos carry 74 distinct passes, each used once.
 
 **Limits.** The match counts actions per incident; it does not pair each act with its record by action and arguments, as the room's reconciler does.
 
