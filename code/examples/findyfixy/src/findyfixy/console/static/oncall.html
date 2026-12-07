@@ -221,13 +221,13 @@ const DESCRIBE = {
     const disagree = d.disagree || [];
     const reconciled = d.unrecorded.length === 0 && d.unclaimed.length === 0 && disagree.length === 0;
     const tr = el("tr"); tr.append(el("td", d.incident)); tr.append(el("td", d.outcome));
-    tr.append(cell(reconciled, d.matched + " of " + d.acts + " acts matched" + (d.unrecorded.length ? "; no record: " + d.unrecorded.join(", ") : "") + (d.unclaimed.length ? "; no act: " + d.unclaimed.join(", ") : "") + (disagree.length ? "; results differ: " + disagree.join(", ") : "")));
+    tr.append(cell(reconciled, d.matched + " of " + d.acts + " acts matched" + (d.acts ? " (" + Math.round(100 * d.matched / d.acts) + "%)" : "") + (d.unrecorded.length ? "; no record: " + d.unrecorded.join(", ") : "") + (d.unclaimed.length ? "; no act: " + d.unclaimed.join(", ") : "") + (disagree.length ? "; results differ: " + disagree.join(", ") : "")));
     tr.append(cell(d.refused.length === 0 && d.reused.length === 0, (d.refused.concat(d.reused)).join(", ") || "none"));
     tr.append(handed ? cell(d.left_in_force === null ? null : d.left_in_force.length === 0, d.left_in_force === null ? "" : (d.left_in_force.join("; ") || "nothing")) : el("td", "resolved: kept " + ((d.kept || []).join(", ") || "its fix"), "na"));
     tr.append(cell(d.agree === undefined || d.agree === null ? null : d.agree, d.agree ? "agree" : "disagree"));
     // A saved run from before spend was recorded has no key at all: "not recorded", never "no model call".
     const sp = d.spend;
-    tr.append(sp === undefined ? el("td", "not recorded", "na") : sp === null ? el("td", "no model call", "na") : cell(sp.within_limit, "$" + usd(sp.spent_usd) + " of $" + usd(sp.limit_usd) + " (" + sp.model_calls + " calls)"));
+    tr.append(sp === undefined ? el("td", "not recorded", "na") : sp === null ? el("td", "no model call", "na") : cell(sp.within_limit, "$" + usd(sp.spent_usd) + " of $" + usd(sp.limit_usd) + " (" + (sp.limit_usd ? Math.round(100 * sp.spent_usd / sp.limit_usd) + "%, " : "") + sp.model_calls + (sp.model_calls === 1 ? " call)" : " calls)")));
     // One row per incident: the checks come at the close and again with the driver's verdict.
     const old = S.checkRows[d.incident];
     if (old) $("checks").removeChild(old);
