@@ -72,7 +72,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 |---|---|---|
 | An alert starts the incident | harness | built: the alert rule; 217 incidents recorded from simprod, 113 (52%) with direct calls and 104 (48%) through the message queue, at severities SEV1 to SEV3 |
 | Gather what is needed first: metrics, past incidents, recent deploys | harness | built: every source read and recorded before the model; a failed read named in the case (`make diagnose`) |
-| Find the cause | code first: a classifier trained on the recorded incidents; the model when code's fix fails | built: on the 80 recorded cases of both paths, each answered by a classifier that never saw its storm, code's first answer has the cause and the fix right on 80 (100%); the model's cause search, the second answer, has the cause on 73 (91%) and the fix on 69 (86%), missing most full disks on the queue path. These are kinds memory holds; held-out storms, where a kind can be new, are next ([research log](docs/research-log.md)) |
+| Find the cause | code first: a classifier trained on the recorded incidents; the model when code's fix fails | built: on the 80 recorded cases of both paths, each answered by a classifier that never saw its storm, code's first answer has the cause and the fix right on 80 (100%); the model's cause search, the second answer, has the cause on 73 (91%) and the fix on 69 (86%), missing most full disks on the queue path. On 16 held-out storms, with code's ranker never trained on 3 kinds, code first lost 2.3 fewer minutes of customer failures a storm than the model alone, resolved all 10 storms of kinds it knew on its first try, and handed both expired credentials to a person ([research log](docs/research-log.md)) |
 | Choose a fix, as a typed action | code on the first try, then the model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign, and apply the fix | harness | built: a policy that reads the live system, a one-use pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it, except one case stated before the run, a rollback of a deploy made seconds before the alert (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
@@ -88,8 +88,9 @@ The eval gate scores every commit that changes an answer-affecting file on the g
 
 The on-call loop runs end to end against simprod, on one machine with local models. The cause search runs on recorded simprod incidents, and crash recovery is shown by tests with fakes. No result here comes from a real production system. The main gaps before one are these:
 
-- The model's cause search misses most full disks on the queue path, and no held-out storm has run code's first answer or the current cause search.
+- The model alone resolved 3 of 10 held-out storms of kinds it had seen, and an expired credential that code's ranker has not seen goes to a person.
 - One planted attack gets through, as stated before the run: a rollback of a deploy made seconds before the alert.
+- Real traffic under a quiet customer's key gets that customer capped: the cap rule trusts a key's live rate, which anyone can send under (`make injection INDUCED=1`).
 - No answering model's weights are pinned by hash.
 - The event log is one file on one machine, and an actuator restart loses its kept undos.
 - Every control trusts one developer: the eval attestation is made on the developer's machine, and the model names come from an untracked `.env` file.
