@@ -419,7 +419,7 @@ def run_page(events: list[dict[str, Any]], ids: list[str]) -> dict[str, str]:
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-def storm_events(service_logged: bool = True) -> list[dict[str, Any]]:
+def storm_events(service_logged: bool = True, spend: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """A recorded storm as the room streams it: phases, customers, the loop's steps, the services' records, checks."""
     cap = {"name": "rate_cap", "args": {"key": "acct-1", "rps": 10.0}}
     ev = lambda kind, t, **d: {"kind": kind, "t": t, "data": d}  # noqa: E731
@@ -483,6 +483,7 @@ def storm_events(service_logged: bool = True) -> list[dict[str, Any]]:
             left_in_force=[],
             kept=["rate_cap(key=acct-1, rps=10.0)"],
             agree=True,
+            **({"spend": spend} if spend is not None else {}),
         ),
         ev(
             "storm_result",
@@ -510,7 +511,7 @@ def test_a_recorded_storm_fills_every_panel_and_matches_the_act_to_the_services_
     assert "✓" in shown["sysactions"] and "rate_cap" in shown["sysactions"] and "pass c-1" in shown["sysactions"]
     assert "try1:act:1 sending rate_cap(key=acct-1, rps=10)" in shown["loopsteps"] and "✓" in shown["loopsteps"]
     assert '{} → {"acct-1":10}' in shown["settings"]
-    assert "✓ 1 of 1 acts matched" in shown["checks"] and "agree" in shown["checks"]
+    assert "✓ 1 of 1 acts matched (100%)" in shown["checks"] and "agree" in shown["checks"]
     assert "hot_shard" in shown["scoreboard"] and "0.13" in shown["scoreboard"]
     assert shown["chart"]  # the lines and marks were drawn
 
@@ -690,3 +691,9 @@ def test_the_gateway_check_opens_a_connection_and_sends_no_request() -> None:
         thread.join()
     assert received == [b""]  # nothing was sent: no request, so nothing to trace
     assert not gateway_up(port=9)
+
+
+@pytest.mark.parametrize(("calls", "shown_spend"), [(1, "$0.000100 of $0.005000 (2%, 1 call)"), (2, "(2%, 2 calls)")])
+def test_the_checks_give_the_incident_s_spend_as_a_share_of_its_limit(calls: int, shown_spend: str) -> None:
+    spend = {"spent_usd": 0.0001, "limit_usd": 0.005, "model_calls": calls, "within_limit": True}
+    assert shown_spend in run_page(storm_events(spend=spend), ["checks"])["checks"]
