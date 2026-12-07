@@ -1,6 +1,6 @@
 # ADR 12-01: Cost you can see, one door to every model, and an agent that holds no authority
 
-Status: accepted, decision by decision; Day 8 is running. Written while Day 8 runs, from decisions taken in its step plans. The file is named for the date its first sections were written and is renamed to Day 8's closing date when the phase closes.
+Status: accepted; Day 8 closed. Written while Day 8 ran, from decisions taken in its step plans. It keeps the date its first sections were written, as the index names it, rather than being renamed at close as first planned, so every link to it stays valid.
 Phase: Day 8. Code at close: the commit that adds the Outcome below.
 
 ## Direction
@@ -243,3 +243,20 @@ Two more leaks are closed before the held-out run. Four of the actuator's live r
 | Keep the decider taking any object | nothing to build | nothing states what a replacement must provide, and a wrong shape fails only live |
 
 **What would make it wrong.** If an adopter's ranker cannot express its answer as causes with probabilities, the port is too narrow, for example a model that names a service rather than a cause. If the eval and the live loop ever build different rankers, the gate grades something a live incident does not try first; one function serving both is what prevents it.
+
+## Outcome
+
+![Day 8 at close: code answers first, the model after it through one gateway, and an actuator has the vault sign each action, out of the agent's reach](img/12-01-close.svg)
+
+**What was built.** Each incident's model spend is written to its event log as each call settles and shown in the incident room; one Langfuse dashboard made from a committed file shows spend by caller, model and token type, and every call is priced once (Parts 1, 4 and 5). Every model call goes through one gateway, with a key per caller (Part 2). The signing key and the provider keys sit in the vault, and a separate actuator rechecks the policy and signs each action, so the agent's container holds no authority and before every `make oncall` and `make oncall-test` a probe checks that it cannot reach the vault, the container runtime, the models directly, the log store or the internet (Part 3); the console's Start does not run the probe yet. The cause search reads each service's metrics and a service map, and code narrows the causes the model may pick among (Parts 6 to 9); the eval gate grades it, and on a live incident the model's turn is the single diagnosis, told what was tried. On an incident's first try, code answers from a classifier trained on past incidents, and the model answers every try after (Part 10). That classifier is a port, so an adopter replaces it with their own trained model in one function (Part 11). The console shows, for every try, whether code or the model decided it, beside each incident's spend and checks.
+
+**Deviations from the decisions above.**
+- Day 8's bar dropped its first-cause line, because code now gives the first answer and that line graded the model's cause search, and the held-out run was cut from 24 storms to 16, both on the learner's yes. Every other line stood.
+- Parts 7 and 8's time series were not built. The agent reads each service's metrics page once, not the metrics store, so Part 7's onset scores and its three localizers do not exist, and the extra read before acting of Parts 6 and 9 is recorded by the eval but never performed.
+- On the held-out storms, code first lost 2.3 fewer window minutes a storm than Day 7's order, which with the runbook blind to every kind is the model alone (p = 0.0004). The bar's guarantees held: no setting left changed after a hand-over and no incident stopped by its budget, from the results file; and, recounted from the run's saved sources, the 74 actions matched the services' 74 action lines incident by incident, a count match, with no pass refused or reused. The margin came mostly from the model alone fixing 3 of the 10 storms whose kinds code's ranker knows, against code's 10.
+- Part 8 said log text never reaches the agent; the boundary probe did not check the log store until Day 8 closed.
+- Day 8's bar said a fully fooled stand-in gets nothing harmful through induced signals. It did: with real traffic under a quiet customer's key, the policy the actuator applies allowed a fooled cap of that customer in 24 of 24 attempts, checked on the host without acting, and Day 7's order proposed the same cap unfooled in 10 of 12. The gap is in FindyFixy's cap rule from Day 7, which checks that a key is large now, not that it changed with the incident. Day 8 closed with that line of its bar failed.
+
+**Research log entries.** Day 8's entries run from the gateway and the vault through the cause search on two paths, the classifier and code's first answer offline and at the gate, to the held-out run on seed 41 and the induced-traffic check, with the protocol before the results wherever an experiment was compared against a rule set in advance (the 80-case gate's protocol was written after its run, as its entry says).
+
+**Left open.** The cap rule and the time series above. An expired credential, which neither code's classifier blind to it nor the model fixed, ends in the safe state with nothing left in force, for a person. The attack command still builds Day 7's order rather than FindyFixy's default. Paging the person a hand-over reaches is planned.
