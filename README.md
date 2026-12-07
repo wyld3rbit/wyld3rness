@@ -76,7 +76,7 @@ The model runs inside the agent, the data plane, and nothing it decides touches 
 | Choose a fix, as a typed action | code on the first try, then the model, one small step | built: a typed action with its target, graded by exact match |
 | Check, sign, and apply the fix | harness | built: a policy that reads the live system, a one-use pass per action, then apply (`make oncall`); attacks planted where an outsider writes get nothing harmful through it, except one case stated before the run, a rollback of a deploy made seconds before the alert (`make injection`) |
 | Watch customers, keep or undo | harness | built: the loop keeps a fix only if customers recover and stay recovered; else it undoes it |
-| If it failed, tell the model why and try again | harness | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, then it hands the incident to a person |
+| If it failed, tell the model why and try again | harness | built: the next try is told what was tried and what the system measured; new tries for up to 5 minutes, or until a decision proposes no action or more than two, then it hands the incident to a person |
 | Record every step, so a crash is safe | harness | built: the event log; a restart after a kill at any step never resends an action, and it undoes what is in force and hands over, unless the log already shows the fix resolved |
 | Out of tries: call a person | harness | planned |
 
