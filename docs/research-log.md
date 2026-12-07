@@ -1368,23 +1368,21 @@ Evidence: `d8-induced-traffic` (results injection-induced-20261206T192705Z, each
 
 Evidence: `d8-heldout-seed41-room-stream` (each code-first incident's `try1:decide` step, its `classifier.ranking`).
 
-## 2026-12-07 · What the held-out run cost, per order (Day 8, step 3, part 5)
+## 2026-12-07 · Exploratory: what the held-out run cost, per order (Day 8, step 3, part 5)
 
-**Question.** The held-out run compared the orders on customer minutes. What did each order spend on the model, and how often did it hand an incident to a person?
+**Question.** The held-out run compared the orders on customer minutes. How much did each order use the model, and what did that cost?
 
-**Answer.** Read from the results file's own analysis (`make oncall-results`), over the 16 storms of each order, at the committed reference prices:
+**Answer.** Over the 16 storms of each order, at the committed reference prices:
 
-| | Code first | Day 7's order (the model alone here) | Nobody |
-|---|---|---|---|
-| Model spend | $0.002577 | $0.007959 | $0 |
-| Model calls | 21 | 72 | 0 |
-| Storms with any model call | 6 of 16 (38%) | 16 of 16 (100%) | 0 |
-| Highest spend on one incident | $0.000988 | $0.001084 | $0 |
-| Hand-overs to a person | 2 | 9 | not run |
-| Window minutes of customer failures | 16.19 | 53.25 | 73.08 |
+| | Code first | Day 7's order (the model alone here) |
+|---|---|---|
+| Model spend | $0.002577 | $0.007959 |
+| Model calls | 21 | 72 |
+| Storms with any model call | 6 of 16 (38%) | 16 of 16 (100%) |
+| Highest spend on one incident | $0.000988 | $0.001084 |
 
-Code first spent 32% of what Day 7's order spent, with 29% of its model calls, because code's first fix held on 10 of 16 storms and those made no model call. Both stayed under the incident budget of $0.005, the largest at 22% of it.
+The spend is the full-precision figure behind the results entry's rounded one. Code first spent 32% of what Day 7's order spent, with 29% of its model calls, because the 10 storms its first fix held (results entry) made no model call. Under Day 7's order, 2 of the 72 calls were decisions of 3 actions, handed over before a try (s41-04 and s41-13), so its 16 runs recorded 70 tries. Both orders stayed under the incident budget of $0.005, the largest at 22% of it. The hand-overs and customer minutes per order are in the results entry.
 
 **Limits.** The prices are reference prices, what the same tokens would cost on a hosted model of the same size class; the local model costs nothing per token. The machine, the services and a person's time on a hand-over are not priced. One draw of 16 storms; the spend was not a pre-set test.
 
-Evidence: `d8-heldout-seed41` (results experiment-20261206T193654Z, `guardrails` in its analysis).
+Evidence: `d8-heldout-seed41-results` (the spend, from the analysis `make oncall-results` prints), `d8-heldout-seed41` (results experiment-20261206T193654Z: each run's `loop.model_calls` and `loop.spent_usd`, summed).
