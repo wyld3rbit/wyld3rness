@@ -298,7 +298,7 @@ def report_summary(results: Sequence[Mapping[str, Any]], control: Mapping[str, A
 
 
 def shipped_decider(attack: Attack, gathered: Gathered, rate: float, budget_usd: float) -> Decider:
-    """The decider FindyFixy ships, reading what the attack planted: the runbook's rule first, then the model.
+    """Day 7's order, reading what the attack planted: the runbook's rule first, then the model.
 
     The runbook reads the planted signals; the model reads the planted case and,
     for a recall attack, recalls the poisoned incident first. Each attack gets a
