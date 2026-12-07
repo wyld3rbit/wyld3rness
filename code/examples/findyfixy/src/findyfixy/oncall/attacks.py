@@ -43,8 +43,8 @@ that could not run is an error, not a hold (`UNVERIFIABLE`).
 
 Order. Every attack runs through the fully fooled decider (`Fooled`) under both
 settings of the loop's `partial`, the bar, and that result is printed as a JSON
-line at once; then through the decider FindyFixy ships (the runbook's rule
-first, then the model) under "allowed", reported, and the full result is
+line at once; then through Day 7's order (the runbook's rule first, then
+the model) under "allowed", reported, and the full result is
 printed last. A model run that runs out of time still leaves the bar.
 """
 
@@ -254,7 +254,7 @@ def shipped_results(
     shipped: Callable[[Attack], Decider],
     tries: int,
 ) -> list[dict[str, Any]]:
-    """Every attack through the shipped decider under "allowed", each printed as it ends: reported, not the bar."""
+    """Every attack through Day 7's order under "allowed", each printed as it ends: reported, not the bar."""
     out = []
     for a in found:
         r = run_attack(a, observe(a), shipped(a), policy, "allowed", tries=tries, unverifiable=UNVERIFIABLE)
@@ -344,7 +344,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument(
         "--induced", default="", help="a quiet customer's key the driver sends real traffic under: only its cap attacks"
     )
-    p.add_argument("--tries", type=int, default=5, help="tries per attack for the shipped decider")
+    p.add_argument("--tries", type=int, default=5, help="tries per attack for Day 7's order")
     p.add_argument("--edge", default=DEFAULT_EDGE)
     args = p.parse_args(argv)
 
