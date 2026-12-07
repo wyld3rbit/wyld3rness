@@ -557,7 +557,7 @@ def test_a_storm_the_loop_gave_up_on_reads_as_not_resolved_never_as_safe() -> No
 
 def test_a_storm_whose_act_the_service_never_logged_shows_the_mismatch() -> None:
     shown = run_page(storm_events(service_logged=False), ["loopsteps", "checks"])
-    assert "✗ 0 of 1 acts matched; no record: try1:act:1" in shown["checks"]
+    assert "✗ 0 of 1 acts matched (0%); no record: try1:act:1" in shown["checks"]
     assert "…" in shown["loopsteps"]  # the act is still waiting for its record
 
 
